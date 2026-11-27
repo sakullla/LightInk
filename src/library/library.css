@@ -2692,16 +2692,19 @@ html:not([data-android]):not([data-touch-primary]) .lightink-library-continue-cu
   align-items: stretch;
   gap: 10px;
   width: 100%;
+  text-align: left;
+}
+
+.lightink-library-item:not(.lightink-library-item--list) {
   min-height: 0 !important;
   padding: 0 !important;
   border: none !important;
   border-radius: 0 !important;
   background: transparent !important;
-  text-align: left;
 }
 
-.lightink-library-item:hover,
-.lightink-library-item.is-selected {
+.lightink-library-item:not(.lightink-library-item--list):hover,
+.lightink-library-item:not(.lightink-library-item--list).is-selected {
   background: transparent !important;
 }
 
@@ -8112,11 +8115,11 @@ html:not([data-android]):not([data-touch-primary])
 /* 克制书房悬浮抬起：无多余斜倾，层次清晰。 */
 html:not([data-android]):not([data-touch-primary])
   .lightink-library[data-library-nav='shelf']
-  .lightink-library-item:hover
+  .lightink-library-item:not(.lightink-library-item--list):hover
   .lightink-library-cover,
 html:not([data-android]):not([data-touch-primary])
   .lightink-library[data-library-nav='shelf']
-  .lightink-library-item:focus-visible
+  .lightink-library-item:not(.lightink-library-item--list):focus-visible
   .lightink-library-cover {
   transform: translateY(-4px);
   box-shadow:
@@ -8125,7 +8128,9 @@ html:not([data-android]):not([data-touch-primary])
     0 20px 34px -16px color-mix(in srgb, var(--lightink-fg) 34%, transparent);
 }
 
-.lightink-library[data-library-nav='shelf'] .lightink-library-item.is-selected .lightink-library-cover {
+.lightink-library[data-library-nav='shelf']
+  .lightink-library-item:not(.lightink-library-item--list).is-selected
+  .lightink-library-cover {
   transform: translateY(-4px);
   box-shadow:
     0 0 0 2.5px var(--lightink-accent),
@@ -9316,21 +9321,43 @@ html:not([data-android]):not([data-touch-primary])
   outline-offset: 2px;
 }
 
-/* 紧凑列表视图 */
+/* 紧凑列表视图（桌面 + 触屏同级特指度，覆写书墙 grid 与 148px/180px 卡片宽度限制） */
 html:not([data-android]):not([data-touch-primary])
   .lightink-library[data-library-nav='shelf']
-  .lightink-library-items.lightink-library-cover-wall[data-view-mode='list'],
+  .lightink-library-home-books
+  .lightink-library-items[data-view-mode='list'],
+:is(html[data-android], html[data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-home-books
+  .lightink-library-items[data-view-mode='list'],
 .lightink-library-items[data-view-mode='list'] {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
+:is(html[data-android], html[data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-home-books
+  .lightink-library-items[data-view-mode='list'] {
+  padding: 2px 16px calc(48px + var(--lightink-safe-bottom, 0px));
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-items[data-view-mode='list']
+  > .lightink-library-item-shell--list,
+:is(html[data-android], html[data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-items[data-view-mode='list']
+  > .lightink-library-item-shell--list,
 .lightink-library-item-shell--list {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 6px;
   width: 100%;
+  max-width: none;
   border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-panel, 10px);
   background: var(--lightink-bg-elevated);
@@ -9367,16 +9394,24 @@ html:not([data-android]):not([data-touch-primary])
   position: static;
 }
 
-.lightink-library-item--list:hover {
+html:not([data-android]):not([data-touch-primary]) .lightink-library-item--list:hover {
   background: color-mix(in srgb, var(--lightink-fg) 4%, transparent);
 }
 
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library-item--list
+  .lightink-library-cover--thumb,
+:is(html[data-android], html[data-touch-primary])
+  .lightink-library-item--list
+  .lightink-library-cover--thumb,
 .lightink-library-cover--thumb {
   width: 34px;
   height: 48px;
   min-width: 34px;
   aspect-ratio: auto;
   border-radius: 3px 5px 5px 3px;
+  font-size: 13px;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--lightink-fg) 14%, transparent);
 }
 
 .lightink-library-cover--thumb .lightink-library-cover-kind {
@@ -9431,6 +9466,9 @@ html:not([data-android]):not([data-touch-primary])
   white-space: nowrap;
 }
 
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library-item-shell--list
+  .lightink-library-item-menu,
 .lightink-library-item-shell--list .lightink-library-item-menu {
   position: static;
   opacity: 1;

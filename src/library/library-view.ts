@@ -1026,6 +1026,8 @@ export interface LibraryView {
   toggle(): Promise<void>;
   refresh(): Promise<void>;
   retranslate(): void;
+  /** R1：聚焦并选中本地书架搜索框（供宿主捕获态 Ctrl/Cmd+F 委派）；不可用时返回 false。 */
+  focusSearch(): boolean;
   /** R1：重开首次运行引导（帮助菜单事件路径；不检查 done 标记）。 */
   openOnboarding(): void;
   destroy(): void;
@@ -3737,6 +3739,10 @@ export function createLibraryView(
     selectToggleButton.classList.toggle('is-active', multiSelectActive);
     selectToggleButton.setAttribute('aria-pressed', String(multiSelectActive));
     itemList.dataset.viewMode = localShelf ? shelfViewMode : 'grid';
+    itemList.classList.toggle(
+      'lightink-library-cover-wall',
+      localShelf ? shelfViewMode === 'grid' : catalogActive(),
+    );
     itemList.setAttribute('aria-multiselectable', localShelf && multiSelectActive ? 'true' : 'false');
     root.dataset.libraryMultiSelect = localShelf && multiSelectActive ? 'true' : 'false';
   }
@@ -5892,10 +5898,17 @@ export function createLibraryView(
       checkbox.type = 'checkbox';
       checkbox.name = 'membership';
       checkbox.value = entry.group.id;
-      const allAssigned = itemIds.every((itemId) =>
-        memberships.some((m) => m.itemId === itemId && m.groupId === entry.group.id),
-      );
+      let hits = 0;
+      for (const itemId of itemIds) {
+        if (memberships.some((m) => m.itemId === itemId && m.groupId === entry.group.id)) {
+          hits += 1;
+        }
+      }
+      const allAssigned = itemIds.length > 0 && hits === itemIds.length;
+      const partialAssigned = hits > 0 && hits < itemIds.length;
       checkbox.checked = allAssigned;
+      checkbox.indeterminate = partialAssigned;
+      checkbox.dataset.mixed = partialAssigned ? 'true' : 'false';
       const text = doc.createElement('span');
       text.textContent = entry.group.name;
       label.append(checkbox, text);
@@ -8545,47 +8558,70 @@ export function createLibraryView(
     const draggedGroup = event.dataTransfer?.getData('application/x-lightink-library-group') ?? '';
     if (draggedGroup !== '') void moveCustomGroup(draggedGroup, undefined, groups.length);
   });
+  membershipForm.addEventListener('change', (event) => {
+    if (
+      event.target instanceof HTMLInputElement &&
+      event.target.name === 'membership' &&
+      event.target.dataset.mixed === 'true'
+    ) {
+      event.target.dataset.mixed = 'false';
+      event.target.indeterminate = false;
+    }
+  });
   membershipForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const groupIds = Array.from(
-      membershipOptions.querySelectorAll<HTMLInputElement>('input[name="membership"]:checked'),
-    ).map((input) => input.value);
+    const allCheckboxes = Array.from(
+      membershipOptions.querySelectorAll<HTMLInputElement>('input[name="membership"]'),
+    );
+    const groupIds = allCheckboxes.filter((input) => input.checked).map((input) => input.value);
     if (membershipBatchItemIds !== null) {
+      const addGroupIds = new Set<string>();
+      const removeGroupIds = new Set<string>();
+      for (const checkbox of allCheckboxes) {
+        if (checkbox.dataset.mixed === 'true') continue;
+        if (checkbox.checked) addGroupIds.add(checkbox.value);
+        else removeGroupIds.add(checkbox.value);
+      }
       const targetIds = membershipBatchItemIds;
       const targets = targetIds
         .map((id) => items.find((candidate) => candidate.item.id === id))
         .filter((entry): entry is DisplayItem => entry !== undefined);
       closeMembershipEditor();
-      if (groupIds.length === 0) {
+      if (addGroupIds.size === 0 && removeGroupIds.size === 0) {
         deps.notify(`${labels().batchAddToGroup}: ${labels().batchNothingChanged}`, 'warning');
         return;
       }
       await runBatchAndReport(labels().batchAddToGroup, targets, async (display) => {
+        const current = new Set(
+          memberships
+            .filter((entry) => entry.itemId === display.item.id)
+            .map((entry) => entry.groupId),
+        );
+        const toAdd = Array.from(addGroupIds).filter((groupId) => !current.has(groupId));
+        const toRemove = Array.from(removeGroupIds).filter((groupId) => current.has(groupId));
+        if (toAdd.length === 0 && toRemove.length === 0) {
+          return 'skipped';
+        }
         if (deps.library.setGroupMember !== undefined) {
-          for (const groupId of groupIds) {
+          for (const groupId of toAdd) {
             await deps.library.setGroupMember(groupId, display.item.id, true);
-            if (
-              !memberships.some(
-                (entry) => entry.groupId === groupId && entry.itemId === display.item.id,
-              )
-            ) {
-              memberships.push({ groupId, itemId: display.item.id });
-            }
+            memberships.push({ groupId, itemId: display.item.id });
+          }
+          for (const groupId of toRemove) {
+            await deps.library.setGroupMember(groupId, display.item.id, false);
+            memberships = memberships.filter(
+              (entry) => !(entry.groupId === groupId && entry.itemId === display.item.id),
+            );
           }
           return 'succeeded';
         }
         if (deps.library.setItemGroups !== undefined) {
-          const merged = Array.from(
-            new Set([
-              ...memberships
-                .filter((entry) => entry.itemId === display.item.id)
-                .map((entry) => entry.groupId),
-              ...groupIds,
-            ]),
-          );
-          await deps.library.setItemGroups(display.item.id, merged);
+          for (const groupId of toAdd) current.add(groupId);
+          for (const groupId of toRemove) current.delete(groupId);
+          const nextGroupIds = Array.from(current);
+          await deps.library.setItemGroups(display.item.id, nextGroupIds);
           memberships = memberships.filter((entry) => entry.itemId !== display.item.id);
-          memberships.push(...merged.map((groupId) => ({ groupId, itemId: display.item.id })));
+          memberships.push(...nextGroupIds.map((groupId) => ({ groupId, itemId: display.item.id })));
           return 'succeeded';
         }
         return 'skipped';
@@ -8757,6 +8793,13 @@ export function createLibraryView(
     if (doc.querySelector('.lightink-modal-overlay:not([hidden])') !== null) return true;
     return false;
   };
+  const focusSearch = (): boolean => {
+    if (root.hidden || activeSection !== 'shelf' || catalogActive()) return false;
+    if (hasOpenLibraryOverlay()) return false;
+    searchInput.focus();
+    searchInput.select();
+    return true;
+  };
   const onDocumentKeyDown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented) return;
     if (root.hidden || activeSection !== 'shelf' || catalogActive()) return;
@@ -8775,10 +8818,10 @@ export function createLibraryView(
       !event.shiftKey;
     if (!isSlash && !isFind) return;
     if (isEditableKeyTarget(event.target)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    searchInput.focus();
-    searchInput.select();
+    if (focusSearch()) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
   };
   doc.addEventListener('keydown', onDocumentKeyDown);
   detailBackdrop.addEventListener('click', () => closeDetail());
@@ -8886,6 +8929,7 @@ export function createLibraryView(
     },
     refresh: initialLoad,
     retranslate,
+    focusSearch,
     openOnboarding: openOnboardingGuideDialog,
     destroy() {
       requestGeneration += 1;

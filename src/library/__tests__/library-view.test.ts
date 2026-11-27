@@ -10090,4 +10090,162 @@ describe('LibraryView R3: local/managed book metadata editing in detail panel', 
     expect(loadReadingProgress(progressStorage, '/books/bg1.epub')?.status).toBe('finished');
     view.destroy();
   });
+
+  it('uses tri-state common/partial/remove semantics in batch group editor without clobbering partial memberships', async () => {
+    const b1 = localItem({ id: 'local:/books/tri1.epub', title: 'Tri One', updatedAt: 200 });
+    const b2 = localItem({ id: 'local:/books/tri2.epub', title: 'Tri Two', updatedAt: 100 });
+    const { deps, library } = collectionDependencies({ items: [b1, b2] });
+    const g1 = await library.createGroup!('共有组');
+    const g2 = await library.createGroup!('部分组');
+    const g3 = await library.createGroup!('新增组');
+    await library.setItemGroups!(b1.id, [g1.id, g2.id]);
+    await library.setItemGroups!(b2.id, [g1.id]);
+    vi.mocked(library.setGroupMember!).mockClear();
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+    await view.show();
+
+    host.querySelector<HTMLButtonElement>('[data-library-select-toggle]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-batch-action="select-all"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-batch-action="group"]')!.click();
+
+    const box1 = document.querySelector<HTMLInputElement>(
+      `.lightink-library-membership-options input[value="${g1.id}"]`,
+    )!;
+    const box2 = document.querySelector<HTMLInputElement>(
+      `.lightink-library-membership-options input[value="${g2.id}"]`,
+    )!;
+    const box3 = document.querySelector<HTMLInputElement>(
+      `.lightink-library-membership-options input[value="${g3.id}"]`,
+    )!;
+
+    expect(box1.checked).toBe(true);
+    expect(box1.indeterminate).toBe(false);
+    expect(box1.dataset.mixed).toBe('false');
+    expect(box2.checked).toBe(false);
+    expect(box2.indeterminate).toBe(true);
+    expect(box2.dataset.mixed).toBe('true');
+    expect(box3.checked).toBe(false);
+    expect(box3.indeterminate).toBe(false);
+    expect(box3.dataset.mixed).toBe('false');
+
+    // Uncheck g1 (remove from both), check g3 (add to both), leave g2 mixed (untouched)
+    box1.checked = false;
+    box1.dispatchEvent(new Event('change', { bubbles: true }));
+    box3.checked = true;
+    box3.dispatchEvent(new Event('change', { bubbles: true }));
+    document
+      .querySelector<HTMLFormElement>('.lightink-library-membership-dialog')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+
+    expect(library.setGroupMember).toHaveBeenCalledWith(g1.id, b1.id, false);
+    expect(library.setGroupMember).toHaveBeenCalledWith(g1.id, b2.id, false);
+    expect(library.setGroupMember).toHaveBeenCalledWith(g3.id, b1.id, true);
+    expect(library.setGroupMember).toHaveBeenCalledWith(g3.id, b2.id, true);
+    expect(library.setGroupMember).not.toHaveBeenCalledWith(g2.id, expect.anything(), expect.anything());
+
+    // Partial group g2 still contains b1 and not b2
+    collectionButton(host, '部分组').click();
+    await settle();
+    expect(itemRow(host, b1.id)).toBeTruthy();
+    expect(host.querySelector(`[data-item-id="${b2.id}"]`)).toBeNull();
+    view.destroy();
+  });
+
+  it('exposes focusSearch() for host capture-phase Ctrl+F delegation and respects active section, modals, and visibility', async () => {
+    const book = localItem({ id: 'local:/books/focus.epub', title: 'Focus Book', updatedAt: 100 });
+    const deps = dependencies({
+      library: { ...dependencies().library, listItems: vi.fn(async () => [book]) },
+      opds: {
+        ...dependencies().opds,
+        listSources: vi.fn(async () => [source]),
+        browse: vi.fn(async () => feed({ entries: [] })),
+      },
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+
+    // Hidden before show() -> returns false
+    expect(view.focusSearch()).toBe(false);
+
+    await view.show();
+    const searchInput = host.querySelector<HTMLInputElement>('.lightink-library-search input')!;
+    searchInput.value = 'abc';
+    searchInput.blur();
+    expect(view.focusSearch()).toBe(true);
+    expect(document.activeElement).toBe(searchInput);
+    expect(searchInput.selectionStart).toBe(0);
+    expect(searchInput.selectionEnd).toBe(3);
+
+    // Open modal overlay -> returns false
+    host.querySelector<HTMLButtonElement>('.lightink-library-group-add')!.click();
+    expect(view.focusSearch()).toBe(false);
+    document
+      .querySelector<HTMLElement>('.lightink-library-group-modal')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    // Manage section -> returns false
+    host.querySelector<HTMLButtonElement>('[data-library-nav-item="manage"]')!.click();
+    await settle();
+    expect(view.focusSearch()).toBe(false);
+
+    // Remote catalog -> returns false
+    host.querySelector<HTMLButtonElement>(`[data-source-id="${source.id}"]`)!.click();
+    await settle();
+    expect(view.focusSearch()).toBe(false);
+
+    view.destroy();
+  });
+
+  it('removes cover-wall class in compact list mode and keeps desktop/touch list CSS cascade intact', async () => {
+    const book = localItem({
+      id: 'local:/books/list-css.epub',
+      title: 'List CSS Book',
+      authors: ['Author'],
+      updatedAt: 100,
+    });
+    const deps = dependencies({
+      library: { ...dependencies().library, listItems: vi.fn(async () => [book]) },
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+    await view.show();
+
+    const itemList = host.querySelector<HTMLElement>('.lightink-library-items')!;
+    expect(itemList.classList.contains('lightink-library-cover-wall')).toBe(true);
+
+    host.querySelector<HTMLButtonElement>('[data-view-mode="list"]')!.click();
+    expect(itemList.dataset.viewMode).toBe('list');
+    expect(itemList.classList.contains('lightink-library-cover-wall')).toBe(false);
+
+    host.querySelector<HTMLButtonElement>('[data-view-mode="grid"]')!.click();
+    expect(itemList.dataset.viewMode).toBe('grid');
+    expect(itemList.classList.contains('lightink-library-cover-wall')).toBe(true);
+
+    const css = readFileSync(resolve(process.cwd(), 'src/library/library.css'), 'utf-8');
+    // .lightink-library-item !important rules must exempt list rows
+    expect(css).toMatch(/\.lightink-library-item:not\(\.lightink-library-item--list\)\s*\{[^}]*padding:\s*0 !important/);
+    // Both desktop and touch override shelf home-books grid for list mode
+    expect(css).toMatch(
+      /:is\(html\[data-android\], html\[data-touch-primary\]\)\s*\.lightink-library\[data-library-nav='shelf'\]\s*\.lightink-library-home-books\s*\.lightink-library-items\[data-view-mode='list'\][\s\S]*?display:\s*flex;\s*flex-direction:\s*column;/,
+    );
+    // List shell forces row direction and removes max-width cap on desktop & touch
+    expect(css).toMatch(
+      /\.lightink-library-item-shell--list\s*\{[^}]*flex-direction:\s*row;[^}]*max-width:\s*none;/,
+    );
+    // Desktop list menu stays visible (out-specifying desktop opacity: 0)
+    expect(css).toMatch(
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s*\.lightink-library-item-shell--list\s*\.lightink-library-item-menu[\s\S]*?opacity:\s*1;/,
+    );
+    // Touch thumb dimensions are scoped to beat touch .lightink-library-cover width: 100%
+    expect(css).toMatch(
+      /:is\(html\[data-android\], html\[data-touch-primary\]\)\s*\.lightink-library-item--list\s*\.lightink-library-cover--thumb[\s\S]*?width:\s*34px;\s*height:\s*48px;/,
+    );
+    view.destroy();
+  });
 });
