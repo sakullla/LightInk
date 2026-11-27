@@ -3327,6 +3327,39 @@ describe('CBZ chrome overlay and system bars (R4)', () => {
     expect(typographyBtn.getAttribute('aria-label')).toBe('Typography');
     await handle.destroy();
   });
+
+  it('places the comic @media (pointer: coarse) block after the base .lightink-reader-comic-back rule', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/reader/reader.css'), 'utf-8');
+    const baseBackMatch = /\n\.lightink-reader-comic-back\s*\{/.exec(css);
+    expect(baseBackMatch).not.toBeNull();
+    const baseBackIndex = baseBackMatch!.index;
+
+    const coarseBlockPattern = /@media\s*\(pointer:\s*coarse\)\s*\{([\s\S]*?)\n\}/g;
+    const coarseBlocks: Array<{ index: number; body: string }> = [];
+    let match: RegExpExecArray | null;
+    while ((match = coarseBlockPattern.exec(css)) !== null) {
+      coarseBlocks.push({ index: match.index, body: match[1] ?? '' });
+    }
+
+    const earlyComicCoarse = coarseBlocks.filter(
+      (block) => block.index < baseBackIndex && /\.lightink-reader-comic-/.test(block.body),
+    );
+    expect(earlyComicCoarse).toHaveLength(0);
+
+    const lateComicCoarse = coarseBlocks.filter(
+      (block) => block.index > baseBackIndex && /\.lightink-reader-comic-/.test(block.body),
+    );
+    expect(lateComicCoarse.length).toBeGreaterThanOrEqual(1);
+    const body = lateComicCoarse.map((block) => block.body).join('\n');
+    expect(body).toMatch(/\.lightink-reader-comic-topbar\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(body).toMatch(
+      /\.lightink-reader-comic-back\s*\{[^}]*width:\s*48px[^}]*height:\s*48px[^}]*font-size:\s*0/,
+    );
+    expect(body).toMatch(/\.lightink-reader-comic-page\s*\{[^}]*padding:\s*0 10px/);
+    expect(body).toMatch(
+      /\.lightink-reader-comic-modes\s*\{[^}]*flex-wrap:\s*nowrap[^}]*overflow-x:\s*auto/,
+    );
+  });
 });
 
 describe('syncSystemBarsVisible', () => {

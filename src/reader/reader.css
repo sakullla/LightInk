@@ -1237,64 +1237,6 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter,
     flex: 1 1 calc(25% - 8px);
     order: -1;
   }
-
-  .lightink-reader-comic-topbar {
-    top: calc(6px + var(--lightink-safe-top, 0px));
-    left: max(8px, var(--lightink-safe-left, 0px));
-    right: max(8px, var(--lightink-safe-right, 0px));
-    flex-wrap: wrap;
-    gap: 6px;
-    max-width: 100%;
-    overflow-x: clip;
-    padding: 6px 8px;
-    -webkit-app-region: no-drag;
-  }
-
-  .lightink-reader-comic-bottombar {
-    left: max(8px, var(--lightink-safe-left, 0px));
-    right: max(8px, var(--lightink-safe-right, 0px));
-    bottom: calc(8px + var(--lightink-safe-bottom, 0px));
-    padding: 8px 12px 10px;
-  }
-
-  .lightink-reader-comic-title {
-    flex: 1 1 6rem;
-    min-width: 0;
-  }
-
-  .lightink-reader-comic-back {
-    width: 48px;
-    height: 48px;
-    padding: 0;
-    gap: 0;
-    justify-content: center;
-    font-size: 0;
-    line-height: 0;
-  }
-
-  .lightink-reader-comic-back::before {
-    width: 1.25rem;
-    height: 1.25rem;
-  }
-
-  .lightink-reader-comic-tool-group {
-    flex: 0 0 auto;
-    gap: 6px;
-  }
-
-  .lightink-reader-comic-back,
-  .lightink-reader-comic-page,
-  .lightink-reader-comic-tool,
-  .lightink-reader-comic-error button {
-    min-width: 48px;
-    min-height: 48px;
-    touch-action: manipulation;
-  }
-
-  .lightink-reader-comic-slider {
-    min-height: 48px;
-    touch-action: manipulation;
-  }
 }
 
 /* 流式滚动：行长优先用阅读偏好 --lightink-reader-measure。
@@ -2484,6 +2426,90 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
 
   .lightink-reader-comic-tool-group {
     flex: 0 0 auto;
+  }
+}
+
+/* 漫画粗指针触屏适配：必须置于漫画基础样式与 @media (max-width: 640px) 之后，
+   确保同特异性 (0,1,0) 规则在运行期切入 coarse pointer 时完整胜出。 */
+@media (pointer: coarse) {
+  .lightink-reader-comic-topbar {
+    top: calc(6px + var(--lightink-safe-top, 0px));
+    left: max(8px, var(--lightink-safe-left, 0px));
+    right: max(8px, var(--lightink-safe-right, 0px));
+    flex-wrap: wrap;
+    gap: 6px;
+    max-width: 100%;
+    overflow-x: clip;
+    padding: 6px 8px;
+    -webkit-app-region: no-drag;
+  }
+
+  .lightink-reader-comic-title {
+    flex: 1 1 6rem;
+    min-width: 0;
+  }
+
+  .lightink-reader-comic-back {
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+    font-size: 0;
+    line-height: 0;
+  }
+
+  .lightink-reader-comic-back::before {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .lightink-reader-comic-page {
+    padding: 0 10px;
+  }
+
+  .lightink-reader-comic-bottombar {
+    left: max(8px, var(--lightink-safe-left, 0px));
+    right: max(8px, var(--lightink-safe-right, 0px));
+    bottom: calc(8px + var(--lightink-safe-bottom, 0px));
+    padding: 8px 12px 10px;
+  }
+
+  .lightink-reader-comic-modes {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 8px;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .lightink-reader-comic-modes::-webkit-scrollbar {
+    display: none;
+  }
+
+  .lightink-reader-comic-tool-group {
+    flex: 0 0 auto;
+    gap: 6px;
+  }
+
+  .lightink-reader-comic-back,
+  .lightink-reader-comic-page,
+  .lightink-reader-comic-tool,
+  .lightink-reader-comic-error button {
+    min-width: 48px;
+    min-height: 48px;
+    touch-action: manipulation;
+  }
+
+  .lightink-reader-comic-slider {
+    min-height: 48px;
+    touch-action: manipulation;
   }
 }
 
