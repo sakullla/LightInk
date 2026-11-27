@@ -9350,7 +9350,15 @@ html:not([data-android]):not([data-touch-primary])
 :is(html[data-android], html[data-touch-primary])
   .lightink-library[data-library-nav='shelf']
   .lightink-library-items[data-view-mode='list']
-  > .lightink-library-item-shell--list,
+  > .lightink-library-item-shell--list {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: none;
+}
+
 .lightink-library-item-shell--list {
   display: flex;
   flex-direction: row;
@@ -9399,9 +9407,11 @@ html:not([data-android]):not([data-touch-primary]) .lightink-library-item--list:
 }
 
 html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
   .lightink-library-item--list
   .lightink-library-cover--thumb,
 :is(html[data-android], html[data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
   .lightink-library-item--list
   .lightink-library-cover--thumb,
 .lightink-library-cover--thumb {
@@ -9411,6 +9421,7 @@ html:not([data-android]):not([data-touch-primary])
   aspect-ratio: auto;
   border-radius: 3px 5px 5px 3px;
   font-size: 13px;
+  transform: none;
   box-shadow: 0 1px 3px color-mix(in srgb, var(--lightink-fg) 14%, transparent);
 }
 
@@ -9425,8 +9436,13 @@ html:not([data-android]):not([data-touch-primary])
   padding: 0;
 }
 
-.lightink-library-item--list .lightink-library-item-text > strong {
+.lightink-library[data-library-nav='shelf']
+  .lightink-library-item--list
+  .lightink-library-item-text
+  > strong {
+  display: block;
   overflow: hidden;
+  -webkit-line-clamp: unset;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13.5px;

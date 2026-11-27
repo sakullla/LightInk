@@ -10234,17 +10234,30 @@ describe('LibraryView R3: local/managed book metadata editing in detail panel', 
     expect(css).toMatch(
       /:is\(html\[data-android\], html\[data-touch-primary\]\)\s*\.lightink-library\[data-library-nav='shelf'\]\s*\.lightink-library-home-books\s*\.lightink-library-items\[data-view-mode='list'\][\s\S]*?display:\s*flex;\s*flex-direction:\s*column;/,
     );
-    // List shell forces row direction and removes max-width cap on desktop & touch
+    // High-specificity shell layout rule only overrides layout (no border/background),
+    // so .lightink-library-item-shell--list.is-checked wins cleanly on desktop & touch.
+    const highSpecShellMatch = css.match(
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s*\.lightink-library\[data-library-nav='shelf'\]\s*\.lightink-library-items\[data-view-mode='list'\]\s*>\s*\.lightink-library-item-shell--list,[\s\S]*?\{([^}]*)\}/,
+    );
+    expect(highSpecShellMatch).not.toBeNull();
+    expect(highSpecShellMatch?.[1]).toMatch(/flex-direction:\s*row;/);
+    expect(highSpecShellMatch?.[1]).toMatch(/max-width:\s*none;/);
+    expect(highSpecShellMatch?.[1]).not.toMatch(/background\s*:/);
+    expect(highSpecShellMatch?.[1]).not.toMatch(/border\s*:/);
     expect(css).toMatch(
-      /\.lightink-library-item-shell--list\s*\{[^}]*flex-direction:\s*row;[^}]*max-width:\s*none;/,
+      /\.lightink-library-item-shell--list\.is-checked\s*\{[^}]*border-color:\s*var\(--lightink-accent\);[^}]*background:/,
     );
     // Desktop list menu stays visible (out-specifying desktop opacity: 0)
     expect(css).toMatch(
       /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s*\.lightink-library-item-shell--list\s*\.lightink-library-item-menu[\s\S]*?opacity:\s*1;/,
     );
-    // Touch thumb dimensions are scoped to beat touch .lightink-library-cover width: 100%
+    // Desktop & touch thumb dimensions are qualified with [data-library-nav='shelf'] to beat (0,4,0) cover rule
     expect(css).toMatch(
-      /:is\(html\[data-android\], html\[data-touch-primary\]\)\s*\.lightink-library-item--list\s*\.lightink-library-cover--thumb[\s\S]*?width:\s*34px;\s*height:\s*48px;/,
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s*\.lightink-library\[data-library-nav='shelf'\]\s*\.lightink-library-item--list\s*\.lightink-library-cover--thumb,[\s\S]*?:is\(html\[data-android\], html\[data-touch-primary\]\)\s*\.lightink-library\[data-library-nav='shelf'\]\s*\.lightink-library-item--list\s*\.lightink-library-cover--thumb[\s\S]*?width:\s*34px;\s*height:\s*48px;/,
+    );
+    // List title single-line ellipsis is qualified with [data-library-nav='shelf'] to beat 2-line clamp
+    expect(css).toMatch(
+      /\.lightink-library\[data-library-nav='shelf'\]\s*\.lightink-library-item--list\s*\.lightink-library-item-text\s*>\s*strong\s*\{[^}]*display:\s*block;[^}]*-webkit-line-clamp:\s*unset;[^}]*white-space:\s*nowrap;/,
     );
     view.destroy();
   });
