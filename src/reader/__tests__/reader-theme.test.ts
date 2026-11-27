@@ -162,18 +162,28 @@ describe('library shelf themes', () => {
   it('maps shelf themes onto native caption colors', () => {
     expect(libraryNativeWindowChrome('gallery')).toEqual({
       dark: false,
-      caption: '#f2efe8',
-      text: '#2a261f',
+      caption: '#f6f7f9',
+      text: '#1c2128',
     });
     expect(libraryNativeWindowChrome('paper')).toEqual({
       dark: false,
-      caption: '#f6eadc',
-      text: '#3a2f24',
+      caption: '#faf8f4',
+      text: '#25231f',
+    });
+    expect(libraryNativeWindowChrome('moss')).toEqual({
+      dark: false,
+      caption: '#f2f6f4',
+      text: '#1c2823',
+    });
+    expect(libraryNativeWindowChrome('walnut')).toEqual({
+      dark: true,
+      caption: '#1a1715',
+      text: '#ece6de',
     });
     expect(libraryNativeWindowChrome('ink')).toEqual({
       dark: true,
-      caption: '#14161a',
-      text: '#d5dae2',
+      caption: '#12151a',
+      text: '#e3e8f0',
     });
   });
 
@@ -185,7 +195,9 @@ describe('library shelf themes', () => {
     const overlay = document.createElement('div');
     adoptLibraryOverlayTheme(overlay, host);
     mountLibraryOverlay(overlay, host);
-    expect(overlay.style.getPropertyValue('--lightink-bg-elevated')).toBe('#fffcf8');
+    expect(overlay.style.getPropertyValue('--lightink-bg-elevated')).toBe('#ffffff');
+    expect(overlay.style.getPropertyValue('--lightink-border-strong')).toBe('#c5cedb');
+    expect(overlay.style.getPropertyValue('--lightink-shadow-strong')).toContain('rgba(17, 21, 28');
     expect(overlay.dataset.libraryTheme).toBe('gallery');
     expect(overlay.parentElement).toBe(document.body);
     overlay.remove();

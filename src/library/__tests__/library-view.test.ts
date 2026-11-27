@@ -1126,7 +1126,7 @@ describe('LibraryView my-books home', () => {
     view.destroy();
   });
 
-  it('puts a quick-import tile at the end of the local cover wall', async () => {
+  it('omits the dashed import tile on a non-empty local cover wall and imports via the header button', async () => {
     const book = localItem();
     const imported = localItem({
       id: 'local:/books/new.epub',
@@ -1149,20 +1149,21 @@ describe('LibraryView my-books home', () => {
     await view.show();
 
     const tiles = Array.from(host.querySelectorAll('.lightink-library-item'));
-    const importTile = host.querySelector<HTMLButtonElement>('.lightink-library-item--import');
-    expect(importTile).not.toBeNull();
-    expect(importTile?.getAttribute('aria-label')).toBe('导入本地书籍');
-    expect(importTile?.title).toBe('导入本地书籍');
-    expect(importTile?.querySelector('strong')?.textContent).toBe('导入');
-    expect(tiles[tiles.length - 1]).toBe(importTile);
+    expect(host.querySelector('.lightink-library-item--import')).toBeNull();
+    expect(tiles).toHaveLength(1);
     expect((tiles[0] as HTMLElement | undefined)?.dataset.itemId).toBe(book.id);
 
+    const headerImport = host.querySelector<HTMLButtonElement>('.lightink-library-header-import');
+    expect(headerImport).not.toBeNull();
+    expect(headerImport?.getAttribute('aria-label')).toBe('导入本地书籍');
+    expect(headerImport?.title).toBe('导入本地书籍');
+
     items = [book, imported];
-    importTile!.click();
+    headerImport!.click();
     await settle();
     expect(onImportLocal).toHaveBeenCalledTimes(1);
     expect(itemRow(host, imported.id).textContent).toContain('新导入的书');
-    expect(host.querySelector('.lightink-library-item--import')).not.toBeNull();
+    expect(host.querySelector('.lightink-library-item--import')).toBeNull();
     view.destroy();
   });
 
@@ -3260,7 +3261,7 @@ describe('LibraryView my-books home', () => {
     expect(itemRow(host, older.id).textContent).not.toContain('已读');
     expect(itemRow(host, unread.id)).toBeTruthy();
     expect(itemRow(host, grouped.id)).toBeTruthy();
-    expect(host.querySelector('.lightink-library-item--import')).not.toBeNull();
+    expect(host.querySelector('.lightink-library-item--import')).toBeNull();
 
     const groupFilter = host.querySelector<HTMLInputElement>('.lightink-library-group-filter')!;
     groupFilter.value = '没有这个分组';
@@ -8985,9 +8986,32 @@ describe('LibraryView home visual system (R2)', () => {
     const overlay = document.createElement('div');
     adoptLibraryOverlayTheme(overlay, root);
     expect(overlay.dataset.libraryTheme).toBe('gallery');
-    expect(overlay.style.getPropertyValue('--lightink-accent-ink').toLowerCase()).toBe('#a8431a');
+    expect(overlay.style.getPropertyValue('--lightink-accent-ink').toLowerCase()).toBe('#163e6c');
+    expect(overlay.style.getPropertyValue('--lightink-border-strong').toLowerCase()).toBe('#c5cedb');
+    expect(overlay.style.getPropertyValue('--lightink-shadow-strong')).toContain('rgba(17, 21, 28');
     custom.remove();
     root.remove();
+  });
+
+  it('fixes the continue-meter typo, removes ungated header !important and stiff jacket outline box', () => {
+    const css = homeCss();
+    const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    // 拼写缺陷已修复，桌面继续阅读主卡的进度条完整撑满文字列。
+    expect(stripped).not.toMatch(/\.lightink-library-meter(?![\w-])/);
+    expect(stripped).toMatch(
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-library\[data-library-nav='shelf'\]\s+\.lightink-library-continue\s+\.lightink-library-continue-meter\s*\{[^}]*width:\s*100%/,
+    );
+    // 封面纸光层不再带僵硬内缩双细线框。
+    const glaze = ruleBodies(stripped, /\.lightink-library-cover-glaze(?![\w-])/);
+    expect(glaze.length).toBeGreaterThan(0);
+    for (const block of glaze) {
+      expect(block).not.toMatch(/outline-offset:\s*-11px/);
+      expect(block).not.toMatch(/outline:\s*1px solid/);
+    }
+    // 顶栏导入/AI 按钮不再使用无桌面门控的 display: inline-flex !important。
+    expect(stripped).not.toMatch(
+      /\.lightink-library-header-import,\s*\.lightink-library-header-assistant\s*\{[^}]*display:\s*inline-flex\s*!important/,
+    );
   });
 
   it('uses the same title-keyed jacket placeholder on the continue strip and the wall', async () => {

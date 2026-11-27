@@ -517,8 +517,10 @@ describe('library shelf preset tokens', () => {
       expect(block).toContain(`--lightink-accent-ink: ${theme.accentInk}`);
       expect(block).toContain(`--lightink-muted: ${theme.muted}`);
       expect(block).toContain(`--lightink-border: ${theme.border}`);
+      expect(block).toContain(`--lightink-border-strong: ${theme.borderStrong}`);
       expect(block).toContain(`--lightink-accent: ${theme.accent}`);
       expect(block).toContain(`--lightink-accent-soft: ${theme.accentSoft}`);
+      expect(block).toContain(`--lightink-shadow-strong: ${theme.shadowStrong}`);
       expect(block).toContain(`--lightink-danger: ${theme.danger}`);
       expect(block).toContain(`color-scheme: ${theme.colorScheme}`);
       expect(block).not.toMatch(/--lightink-[\w-]+\s*:[^;]*!important/);

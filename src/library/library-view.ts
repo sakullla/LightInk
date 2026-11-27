@@ -5488,29 +5488,9 @@ export function createLibraryView(
     continueHost.hidden = false;
   }
 
-  function shouldShowImportTile(): boolean {
-    return activeSection === 'shelf' && !catalogActive() && searchInput.value.trim() === '';
-  }
-
-  function renderImportTile(): HTMLButtonElement {
-    const tile = button(doc, '', 'lightink-library-item lightink-library-item--import');
-    tile.dataset.libraryAction = 'import';
-    tile.setAttribute('role', 'option');
-    tile.setAttribute('aria-label', labels().importLocal);
-    tile.title = labels().importLocal;
-    const cover = doc.createElement('div');
-    cover.className = 'lightink-library-cover lightink-library-cover--import';
-    cover.appendChild(createNavIcon(doc, NAV_ICON_PATHS.plus, 'lightink-library-import-plus'));
-    const caption = doc.createElement('span');
-    caption.className = 'lightink-library-item-text';
-    const captionText = doc.createElement('strong');
-    captionText.textContent = labels().importShort;
-    caption.append(captionText);
-    tile.append(cover, caption);
-    tile.addEventListener('click', () => {
-      void importLocalBook();
-    });
-    return tile;
+  /** 非空本地书墙不再末尾渲染虚线导入磁贴（R10）：仅空书库呈现引导卡，非空书库由顶栏导入按钮与拖放承担。 */
+  function shouldShowHomeEmpty(filtered: boolean): boolean {
+    return !filtered && activeSection === 'shelf' && !catalogActive() && items.length === 0;
   }
 
   /** 空书库引导：导入本地书籍或添加书库源，不显示空骨架。 */
@@ -5586,10 +5566,8 @@ export function createLibraryView(
         selectedCustomGroupId !== null ||
         selectedSmartGroupId !== null ||
         selectedTagId !== null;
-      if (!filtered && shouldShowImportTile()) {
-        // 书库本身为空才出引导卡；有书但当前没有可画条目时仍只留墙末导入磁贴。
-        if (items.length === 0) itemList.appendChild(renderHomeEmpty());
-        else itemList.appendChild(renderImportTile());
+      if (shouldShowHomeEmpty(filtered)) {
+        itemList.appendChild(renderHomeEmpty());
         detail.hidden = true;
         return;
       }
@@ -5648,6 +5626,7 @@ export function createLibraryView(
         : null;
     syncWallJacketFaces(shown, heroId);
     let renderedCatalogGroup: string | undefined;
+    let renderedWallCount = 0;
     for (const display of shown) {
       if (heroId !== null && display.item.id === heroId) continue;
       if (
@@ -5668,9 +5647,10 @@ export function createLibraryView(
           ? renderCoverCard(display, { selectOnClick: true })
           : renderCoverCard(display),
       );
+      renderedWallCount += 1;
     }
-    if (shouldShowImportTile()) {
-      itemList.appendChild(renderImportTile());
+    if (activeSection === 'shelf' && renderedWallCount === 0 && !catalogActive()) {
+      shelfHead.hidden = true;
     }
     if (selected === null) detail.hidden = true;
     mountCatalogMoreSentinel();
