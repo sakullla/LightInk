@@ -1975,3 +1975,146 @@ describe('reader conceal bar R15 detach', () => {
     expect(reattached.panel.querySelector('[data-conceal-scene]')).toBeTruthy();
   });
 });
+
+describe('scrubber preview bubble, bookmark tick labels, and chapter nav (ADR-4)', () => {
+  it('shows real-time preview on scrubber hover and drag while preserving 3 footer children', () => {
+    const describeProgress = vi.fn((fraction: number) => ({
+      title: `第 ${Math.max(1, Math.min(10, Math.floor(fraction * 10) + 1))} 章`,
+      percent: `${Math.round(fraction * 100)}%`,
+    }));
+    const onSeekProgress = vi.fn();
+    const { chrome } = mount({ describeProgress, onSeekProgress });
+    chrome.setProgress({
+      chapterTitle: '第一章',
+      location: '1 / 10',
+      progress: 0.1,
+      bookmarkTicks: [0.3],
+      bookmarkTickLabels: ['跳到书签 · 第三章 · 摘录'],
+    });
+    expect([...chrome.footer.children].map((node) => node.className)).toEqual([
+      'lightink-reader-chrome-chapter',
+      'lightink-reader-chrome-scrubber',
+      'lightink-reader-chrome-footer-stats',
+    ]);
+    expect(chrome.footer.querySelector('[data-reader-chrome-action]')).toBeNull();
+
+    const scrubber = chrome.footer.querySelector<HTMLElement>('.lightink-reader-chrome-scrubber')!;
+    const preview = scrubber.querySelector<HTMLElement>('.lightink-reader-chrome-scrubber-preview')!;
+    const slider = scrubber.querySelector<HTMLInputElement>('.lightink-reader-chrome-progress')!;
+    expect(preview.hidden).toBe(true);
+
+    vi.spyOn(scrubber, 'getBoundingClientRect').mockReturnValue({
+      left: 100,
+      right: 300,
+      top: 0,
+      bottom: 28,
+      width: 200,
+      height: 28,
+      x: 100,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const moveEvent = new MouseEvent('pointermove', { bubbles: true, clientX: 200 });
+    scrubber.dispatchEvent(moveEvent);
+    expect(preview.hidden).toBe(false);
+    expect(preview.querySelector('.lightink-reader-chrome-scrubber-preview-title')?.textContent).toBe(
+      '第 6 章',
+    );
+    expect(
+      preview.querySelector('.lightink-reader-chrome-scrubber-preview-percent')?.textContent,
+    ).toBe('50%');
+
+    // Near left edge clamps alignment so bubble does not overflow viewport
+    scrubber.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 105 }));
+    expect(preview.dataset.align).toBe('start');
+
+    scrubber.dispatchEvent(new MouseEvent('pointerleave', { bubbles: true }));
+    expect(preview.hidden).toBe(true);
+
+    // Dragging updates preview and hides on release outside scrubber
+    slider.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 260 }));
+    slider.value = '800';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(onSeekProgress).toHaveBeenCalledWith(0.8);
+    expect(preview.hidden).toBe(false);
+    expect(
+      preview.querySelector('.lightink-reader-chrome-scrubber-preview-percent')?.textContent,
+    ).toBe('80%');
+    window.dispatchEvent(new Event('pointerup'));
+    expect(preview.hidden).toBe(true);
+
+    // Bookmark tick carries rich title/aria-label and shows preview on focus
+    const bookmarkTick = scrubber.querySelector<HTMLButtonElement>(
+      '.lightink-reader-chrome-tick--bookmark',
+    )!;
+    expect(bookmarkTick.title).toBe('跳到书签 · 第三章 · 摘录');
+    expect(bookmarkTick.getAttribute('aria-label')).toBe('跳到书签 · 第三章 · 摘录');
+    bookmarkTick.dispatchEvent(new FocusEvent('focus'));
+    expect(preview.hidden).toBe(false);
+    expect(preview.querySelector('.lightink-reader-chrome-scrubber-preview-title')?.textContent).toBe(
+      '跳到书签 · 第三章 · 摘录',
+    );
+    bookmarkTick.dispatchEvent(new FocusEvent('blur'));
+    expect(preview.hidden).toBe(true);
+  });
+
+  it('renders prev/next chapter buttons inside footerChapter without altering chapter textContent or 3-child contract', () => {
+    const onPrevChapter = vi.fn();
+    const onNextChapter = vi.fn();
+    const { chrome } = mount({ onPrevChapter, onNextChapter });
+    chrome.setProgress({
+      chapterTitle: '序章',
+      location: '1 / 5',
+      progress: 0,
+      canPrevChapter: false,
+      canNextChapter: true,
+    });
+    expect([...chrome.footer.children].map((node) => node.className)).toEqual([
+      'lightink-reader-chrome-chapter has-chapter-nav',
+      'lightink-reader-chrome-scrubber',
+      'lightink-reader-chrome-footer-stats',
+    ]);
+    expect(chrome.footer.querySelector('[data-reader-chrome-action]')).toBeNull();
+    expect(chrome.footer.querySelector('.lightink-reader-chrome-chapter')?.textContent).toBe('序章');
+
+    const prevBtn = chrome.footer.querySelector<HTMLButtonElement>(
+      '[data-reader-chapter-nav="prev"]',
+    )!;
+    const nextBtn = chrome.footer.querySelector<HTMLButtonElement>(
+      '[data-reader-chapter-nav="next"]',
+    )!;
+    expect(prevBtn.disabled).toBe(true);
+    expect(nextBtn.disabled).toBe(false);
+    prevBtn.click();
+    nextBtn.click();
+    expect(onPrevChapter).not.toHaveBeenCalled();
+    expect(onNextChapter).toHaveBeenCalledTimes(1);
+
+    chrome.setProgress({
+      chapterTitle: '终章',
+      location: '5 / 5',
+      progress: 1,
+      canPrevChapter: true,
+      canNextChapter: false,
+      prevChapterLabel: '上一页',
+      nextChapterLabel: '下一页',
+    });
+    expect(prevBtn.disabled).toBe(false);
+    expect(nextBtn.disabled).toBe(true);
+    expect(prevBtn.getAttribute('aria-label')).toBe('上一页');
+    expect(nextBtn.getAttribute('aria-label')).toBe('下一页');
+    prevBtn.click();
+    expect(onPrevChapter).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps PDF scrubber visible in reader.css while preserving explicit progress-bar=off opt-out', () => {
+    const readerCss = readFileSync(resolve(process.cwd(), 'src/reader/reader.css'), 'utf-8');
+    expect(readerCss).not.toMatch(
+      /\.lightink-reader:has\(\.lightink-reader-pages\[data-reader-format='pdf'\]\)\s*\.lightink-reader-chrome-footer\s*\.lightink-reader-chrome-scrubber/,
+    );
+    expect(readerCss).toMatch(
+      /html\[data-reader-progress-bar='off'\]\s*\.lightink-reader-chrome-footer\s*\.lightink-reader-chrome-scrubber/,
+    );
+  });
+});

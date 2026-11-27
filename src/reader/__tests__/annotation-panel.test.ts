@@ -1723,4 +1723,77 @@ describe('annotation-panel 搜索 scan 文案与 30s 超时（T4）', () => {
     panel.destroy();
     vi.useRealTimers();
   });
+
+  it('renders optional export button only when onExport is provided and disables it when empty', () => {
+    const onExport = vi.fn();
+    const panel = createAnnotationPanel({
+      t: t as never,
+      onJump: () => undefined,
+      onExport,
+    });
+    document.body.appendChild(panel.element);
+
+    const exportBtn = panel.element.querySelector<HTMLButtonElement>(
+      '.lightink-reader-sidebar-export',
+    )!;
+    expect(exportBtn).not.toBeNull();
+    expect(exportBtn.disabled).toBe(true);
+    exportBtn.click();
+    expect(onExport).not.toHaveBeenCalled();
+
+    // Tombstone-only list still counts as 0 live annotations
+    panel.render([{ ...annotations[0]!, deletedAt: 99, updatedAt: 99 }]);
+    expect(exportBtn.disabled).toBe(true);
+
+    // Live annotations enable export
+    panel.render(annotations);
+    expect(exportBtn.disabled).toBe(false);
+    exportBtn.click();
+    expect(onExport).toHaveBeenCalledTimes(1);
+    panel.destroy();
+  });
+
+  it('shows local filter counts and an empty-state clear button that resets kind, color, and query', () => {
+    const panel = createAnnotationPanel({
+      t: t as never,
+      onJump: () => undefined,
+    });
+    document.body.appendChild(panel.element);
+    panel.render(annotations);
+
+    const status = panel.element.querySelector<HTMLElement>('.lightink-reader-sidebar-search-status')!;
+    // Unfiltered: status stays quiet
+    expect(status.textContent).toBe('');
+
+    // Kind filter shows matched/total
+    openScope(panel.element);
+    scopeOption(panel.element, 'highlight').click();
+    expect(status.textContent).toBe('1/3');
+    expect(status.dataset.searchEmpty).toBe('false');
+
+    // Filtering to 0 matches shows 0/3 and clear-filter button without mutating empty text
+    const input = panel.element.querySelector<HTMLInputElement>(
+      '.lightink-reader-sidebar-note-search-input',
+    )!;
+    input.value = '不存在的词';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(status.textContent).toBe('0/3');
+    expect(status.dataset.searchEmpty).toBe('true');
+    expect(panel.element.querySelector('.lightink-reader-sidebar-empty')?.textContent).toBe(
+      'reader.search.empty',
+    );
+    const clearBtn = panel.element.querySelector<HTMLButtonElement>(
+      '.lightink-reader-sidebar-clear-filters',
+    )!;
+    expect(clearBtn).not.toBeNull();
+    expect(clearBtn.textContent).toBe('annotation.filter.clear');
+
+    // Clicking clear resets query, kind, and color and restores all 3 live items
+    clearBtn.click();
+    expect(input.value).toBe('');
+    expect(status.textContent).toBe('');
+    expect(panel.element.querySelectorAll('.lightink-reader-sidebar-item')).toHaveLength(3);
+    expect(panel.element.querySelector('.lightink-reader-sidebar-clear-filters')).toBeNull();
+    panel.destroy();
+  });
 });

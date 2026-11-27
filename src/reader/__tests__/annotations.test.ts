@@ -15,6 +15,7 @@ import {
   mergeAnnotationsByHash,
   parseAnnotations,
   removeAnnotation,
+  restoreAnnotation,
   resolveAnnotationColor,
   serializeAnnotations,
   updateAnnotationNote,
@@ -560,6 +561,40 @@ describe('updateAnnotationNote / removeAnnotation', () => {
     const merged = mergeAnnotations(sample, local);
     expect(merged.find((a) => a.id === 'n1')?.deletedAt).toBeDefined();
     expect(filterAnnotations(merged).map((a) => a.id)).toEqual(['h1', 'b1', 'c1']);
+  });
+
+  it('restoreAnnotation 清除 deletedAt 并递增 updatedAt，与 mergeAnnotations LWW 兼容', () => {
+    const original = sample.find((a) => a.id === 'n1')!;
+    const removed = removeAnnotation(sample, 'n1');
+    const tombstone = removed.find((a) => a.id === 'n1')!;
+    const sameMs = tombstone.updatedAt!;
+
+    // 即使撤销发生在同一毫秒内，updatedAt 也必须严格大于 tombstone 时钟
+    const restoredList = restoreAnnotation(removed, original, sameMs);
+    const restored = restoredList.find((a) => a.id === 'n1')!;
+    expect(restored.deletedAt).toBeUndefined();
+    expect(restored.updatedAt).toBe(sameMs + 1);
+    expect(restored.note).toBe(original.note);
+    expect(restored.locator).toEqual(original.locator);
+    expect(filterAnnotations(restoredList).map((a) => a.id)).toContain('n1');
+
+    // LWW 同步合并：恢复记录时钟更新，胜过远端旧 tombstone
+    const merged = mergeAnnotations(restoredList, removed);
+    const winner = merged.find((a) => a.id === 'n1')!;
+    expect(winner.deletedAt).toBeUndefined();
+    expect(winner.updatedAt).toBe(sameMs + 1);
+
+    // 序列化往返保持有效
+    expect(parseAnnotations(serializeAnnotations(restoredList)).find((a) => a.id === 'n1')).toEqual(
+      restored,
+    );
+
+    // 列表中不存在该 id 时安全追加而不修改原数组
+    const withoutN1 = sample.filter((a) => a.id !== 'n1');
+    const later = original.createdAt + 5000;
+    const appended = restoreAnnotation(withoutN1, original, later);
+    expect(withoutN1).toHaveLength(sample.length - 1);
+    expect(appended.find((a) => a.id === 'n1')?.updatedAt).toBe(later);
   });
 });
 

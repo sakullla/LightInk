@@ -9,7 +9,9 @@
  */
 
 import {
+  filterAnnotations,
   removeAnnotation,
+  restoreAnnotation,
   updateAnnotationNote,
   type Annotation,
   type AnnotationColor,
@@ -142,7 +144,10 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
     added: null,
     removed: null,
   };
-  const pendingToast: Record<ToastKind, Annotation | null> = {
+  const pendingToast: Record<
+    ToastKind,
+    { readonly annotation: Annotation; readonly generation: number } | null
+  > = {
     added: null,
     removed: null,
   };
@@ -160,8 +165,27 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
     }
     return kind === 'added' ? 'bookmark.toast.added' : 'bookmark.toast.removed';
   };
+  const syncAnnotationBadge = (): void => {
+    ctx.readerChrome?.setAnnotationBadge(filterAnnotations(ctx.annotations).length);
+  };
+  const restoreRemovedAnnotation = (snapshot: Annotation, generation: number): void => {
+    if (ctx.destroyed) {
+      return;
+    }
+    if (ctx.sessionLoad !== undefined && generation !== ctx.sessionLoad.generation()) {
+      return;
+    }
+    ctx.annotations = restoreAnnotation(ctx.annotations, snapshot);
+    renderHighlights();
+    renderSidebarAnnotations();
+    ctx.bookmarks.syncBookmarkIndicators();
+    ctx.bookmarks.syncChromeBookmarkState();
+    syncAnnotationBadge();
+    void saveAnnotations();
+  };
   const dispatchAnnotationToast = (kind: ToastKind, annotation: Annotation): void => {
-    pendingToast[kind] = annotation;
+    const generation = ctx.sessionLoad?.generation?.() ?? 0;
+    pendingToast[kind] = { annotation, generation };
     if (toastTimers[kind] !== null) {
       return; // 窗口内多次派发：保留最后一次，到时一并派发（last-write-wins）
     }
@@ -169,15 +193,27 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
       toastTimers[kind] = null;
       const target = pendingToast[kind];
       pendingToast[kind] = null;
-      if (target === null || ctx.destroyed) {
+      if (
+        target === null ||
+        ctx.destroyed ||
+        (ctx.sessionLoad !== undefined && target.generation !== ctx.sessionLoad.generation())
+      ) {
         return;
       }
-      showToast(
-        'success',
-        ctx.t(annotationToastKey(target, kind)),
-        undefined,
-        { locale: readerAidLocale(ctx.t) },
-      );
+      const locale = readerAidLocale(ctx.t);
+      if (kind === 'removed') {
+        showToast('success', ctx.t(annotationToastKey(target.annotation, kind)), undefined, {
+          locale,
+          action: {
+            label: ctx.t('edit.undo'),
+            onClick: () => restoreRemovedAnnotation(target.annotation, target.generation),
+          },
+        });
+        return;
+      }
+      showToast('success', ctx.t(annotationToastKey(target.annotation, kind)), undefined, {
+        locale,
+      });
     }, ANNOTATION_TOAST_THROTTLE_MS);
   };
 
@@ -264,8 +300,9 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
     renderSidebarAnnotations();
     ctx.bookmarks.syncBookmarkIndicators();
     ctx.bookmarks.syncChromeBookmarkState();
+    syncAnnotationBadge();
     void saveAnnotations();
-    if (removed !== null && removed.kind !== 'bookmark') {
+    if (removed !== null && removed.deletedAt === undefined) {
       host.notifyAnnotationChanged?.('removed', removed);
     }
   };
@@ -725,6 +762,7 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
     renderSidebarAnnotations();
     ctx.bookmarks.syncBookmarkIndicators();
     ctx.bookmarks.syncChromeBookmarkState();
+    syncAnnotationBadge();
     void saveAnnotations();
     if (annotation.kind !== 'bookmark') {
       host.notifyAnnotationChanged?.('added', annotation);
@@ -873,6 +911,15 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
     ctx.sidebar = createAnnotationPanel({
       t: ctx.t,
       onClose: () => setSidebarVisible(false),
+      ...(ctx.deps.exportAnnotations !== undefined
+        ? {
+            onExport: () =>
+              ctx.deps.exportAnnotations?.({
+                title: ctx.loadedTitle,
+                annotations: ctx.annotations,
+              }),
+          }
+        : {}),
       // 漫画等位图格式无文本层：正文搜索固定为「不支持」空态（能力矩阵声明）。
       isDocumentSearchUnsupported: () => {
         if (ctx.loadedExt === '') {
@@ -1137,6 +1184,7 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
     renderHighlights(); // flow/txt 正文与 PDF 文本层（含旧 anchor 数据重渲染）
     ctx.bookmarks.syncBookmarkIndicators(); // 页内书签角标随装载落位
     ctx.bookmarks.syncChromeBookmarkState();
+    syncAnnotationBadge();
     ensureSidebar();
   };
 

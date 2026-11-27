@@ -70,7 +70,6 @@ export function setupReaderBookmarks(ctx: ReaderViewContext): ReaderBookmarksSur
     const existing = bookmarkAtStatePosition(ctx.readerState);
     if (existing !== null) {
       ctx.annotation.removeAnnotationById(existing.id);
-      ctx.annotation.notifyAnnotationChanged('removed', existing);
       return;
     }
     ctx.annotation.appendAnnotation(

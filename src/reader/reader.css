@@ -487,13 +487,66 @@
 }
 
 .lightink-reader-chrome-chapter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
   flex: 0 1 auto;
   max-width: 28%;
+  min-width: 0;
+  font-weight: 560;
+}
+
+.lightink-reader-chrome-chapter-title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 560;
+}
+
+.lightink-reader-chrome-chapter-nav {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--lightink-radius-control);
+  background: transparent;
+  color: var(--lightink-muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.lightink-reader-chrome-chapter-nav[hidden] {
+  display: none;
+}
+
+.lightink-reader-chrome-chapter-nav:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--lightink-fg) 8%, transparent);
+  color: var(--lightink-fg);
+}
+
+.lightink-reader-chrome-chapter-nav:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 2px;
+}
+
+.lightink-reader-chrome-chapter-nav:disabled {
+  opacity: 0.34;
+  cursor: not-allowed;
+}
+
+.lightink-reader-chrome-chapter-nav-icon {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+  pointer-events: none;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-chrome-chapter-nav {
+  min-width: 36px;
+  min-height: 36px;
 }
 
 .lightink-reader-chrome-footer-stats {
@@ -584,6 +637,69 @@
   margin: 0 auto;
   border-radius: 1px;
   background: var(--lightink-accent);
+}
+
+.lightink-reader-chrome-tick--bookmark:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 2px;
+  border-radius: var(--lightink-radius-control);
+}
+
+/* 进度轨实时预览气泡（ADR-4）：悬停/拖动或聚焦书签刻度时浮在进度轨上方。 */
+.lightink-reader-chrome-scrubber-preview {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: min(19rem, calc(100vw - 24px));
+  padding: 0.34rem 0.65rem;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control);
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg);
+  box-shadow: var(--lightink-shadow-pop, 0 8px 22px rgba(0, 0, 0, 0.16));
+  font-size: 0.74rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.lightink-reader-chrome-scrubber-preview[hidden] {
+  display: none;
+}
+
+.lightink-reader-chrome-scrubber-preview[data-align='start'] {
+  transform: translateX(0);
+}
+
+.lightink-reader-chrome-scrubber-preview[data-align='end'] {
+  transform: translateX(-100%);
+}
+
+.lightink-reader-chrome-scrubber-preview-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 550;
+}
+
+.lightink-reader-chrome-scrubber-preview-title[hidden] {
+  display: none;
+}
+
+.lightink-reader-chrome-scrubber-preview-percent {
+  flex: 0 0 auto;
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.lightink-reader-chrome-scrubber-preview-percent[hidden] {
+  display: none;
 }
 
 .lightink-reader-chrome-progress {
@@ -732,25 +848,14 @@
   height: 2px;
 }
 
-/* PDF is always continuous scroll: the page scroller is the progress cue.
-   Hide the seek track (keep page + percent) so it does not overlay the last line. */
+/* Respect explicit user progress-bar-off preference while keeping PDF scrubber active (ADR-4). */
 html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper .lightink-reader-chrome-scrubber,
-html[data-reader-progress-bar='off'] .lightink-reader-chrome-footer .lightink-reader-chrome-scrubber,
-.lightink-reader:has(.lightink-reader-pages[data-reader-format='pdf'])
-  .lightink-reader-chrome-whisper
-  .lightink-reader-chrome-scrubber,
-.lightink-reader:has(.lightink-reader-pages[data-reader-format='pdf'])
-  .lightink-reader-chrome-footer
-  .lightink-reader-chrome-scrubber {
+html[data-reader-progress-bar='off'] .lightink-reader-chrome-footer .lightink-reader-chrome-scrubber {
   display: none;
 }
 
 html[data-reader-progress-bar='off'] .lightink-reader-chrome-chapter,
-html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter,
-.lightink-reader:has(.lightink-reader-pages[data-reader-format='pdf'])
-  .lightink-reader-chrome-chapter,
-.lightink-reader:has(.lightink-reader-pages[data-reader-format='pdf'])
-  .lightink-reader-chrome-whisper-chapter {
+html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   max-width: none;
   flex: 1 1 auto;
 }

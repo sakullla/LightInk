@@ -36,9 +36,11 @@ import {
 import { concealSheet, revealSheet } from '../../ui/touch/sheet-transition.js';
 import {
   formatReaderLocation,
+  readerBookmarkTickItems,
   readerProgressTickFractions,
   remainingText,
   resolveReaderChapterTitle,
+  resolveScrubberPreview,
   stampReadingProgressTitle,
 } from '../reader-progress-ui.js';
 import {
@@ -104,6 +106,8 @@ function readerChromeCopy(
     ...take('reader.chrome.footer', 'footer'),
     ...take('reader.chrome.bookmarkTick', 'bookmarkTick'),
     ...take('reader.chrome.assistant', 'assistant'),
+    ...take('reader.chrome.prevChapter', 'prevChapter'),
+    ...take('reader.chrome.nextChapter', 'nextChapter'),
   };
 }
 
@@ -130,6 +134,10 @@ export interface ReaderChromeWiringSurface {
   watchPageChrome(): void;
   pinChromeDocks(): void;
   syncChromeProgress(): void;
+  goToPrevChapter(): boolean;
+  goToNextChapter(): boolean;
+  openTypographyPanel(): void;
+  isExternalOverlayOpen(): boolean;
   syncChromeRevealAttr(): void;
   closeChromePanel(): boolean;
   /** Touch: drop the tall footer after any overlay (TOC/Aa/search/assistant) closes. */
@@ -304,6 +312,130 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     return span;
   };
 
+  const resolveChapterNavigation = (): {
+    readonly canPrev: boolean;
+    readonly canNext: boolean;
+    readonly prevLabel: string;
+    readonly nextLabel: string;
+    readonly prevItem: { readonly page?: number; readonly chapter?: number } | null;
+    readonly nextItem: { readonly page?: number; readonly chapter?: number } | null;
+  } => {
+    const prevChapterLabel = ctx.t('reader.chrome.prevChapter');
+    const nextChapterLabel = ctx.t('reader.chrome.nextChapter');
+    if (ctx.pdfHandle !== null) {
+      const total = ctx.pdfHandle.controller.totalPages;
+      const current = ctx.pdfHandle.controller.page;
+      if (total <= 1 || current < 1) {
+        return {
+          canPrev: false,
+          canNext: false,
+          prevLabel: ctx.t('reader.chrome.prevPage'),
+          nextLabel: ctx.t('reader.chrome.nextPage'),
+          prevItem: null,
+          nextItem: null,
+        };
+      }
+      const outlinePages = [
+        ...new Set(
+          ctx.readerOutline
+            .map((item) => item.page)
+            .filter(
+              (page): page is number =>
+                typeof page === 'number' && Number.isSafeInteger(page) && page >= 1 && page <= total,
+            ),
+        ),
+      ].sort((left, right) => left - right);
+      if (outlinePages.length >= 2) {
+        let prevPage: number | null = null;
+        for (let i = outlinePages.length - 1; i >= 0; i -= 1) {
+          if (outlinePages[i]! < current) {
+            prevPage = outlinePages[i]!;
+            break;
+          }
+        }
+        const nextPage = outlinePages.find((page) => page > current) ?? null;
+        return {
+          canPrev: prevPage !== null,
+          canNext: nextPage !== null,
+          prevLabel: prevChapterLabel,
+          nextLabel: nextChapterLabel,
+          prevItem: prevPage === null ? null : { page: prevPage },
+          nextItem: nextPage === null ? null : { page: nextPage },
+        };
+      }
+      const prevPage = current > 1 ? current - 1 : null;
+      const nextPage = current < total ? current + 1 : null;
+      return {
+        canPrev: prevPage !== null,
+        canNext: nextPage !== null,
+        prevLabel: ctx.t('reader.chrome.prevPage'),
+        nextLabel: ctx.t('reader.chrome.nextPage'),
+        prevItem: prevPage === null ? null : { page: prevPage },
+        nextItem: nextPage === null ? null : { page: nextPage },
+      };
+    }
+    if (ctx.cbzHandle === null && ctx.flowChapterCount > 0) {
+      const total = ctx.flowChapterCount;
+      const currentIndex =
+        ctx.readerState.locationKind === 'chapter' && ctx.readerState.current > 0
+          ? Math.min(total - 1, Math.max(0, ctx.readerState.current - 1))
+          : Math.min(total - 1, Math.max(0, ctx.dom.firstVisibleChapter()));
+      const prevIndex = currentIndex > 0 ? currentIndex - 1 : null;
+      const nextIndex = currentIndex < total - 1 ? currentIndex + 1 : null;
+      return {
+        canPrev: prevIndex !== null,
+        canNext: nextIndex !== null,
+        prevLabel: prevChapterLabel,
+        nextLabel: nextChapterLabel,
+        prevItem: prevIndex === null ? null : { chapter: prevIndex },
+        nextItem: nextIndex === null ? null : { chapter: nextIndex },
+      };
+    }
+    return {
+      canPrev: false,
+      canNext: false,
+      prevLabel: prevChapterLabel,
+      nextLabel: nextChapterLabel,
+      prevItem: null,
+      nextItem: null,
+    };
+  };
+
+  const stepChapter = (direction: -1 | 1): boolean => {
+    if (ctx.destroyed) {
+      return false;
+    }
+    const nav = resolveChapterNavigation();
+    const target = direction < 0 ? nav.prevItem : nav.nextItem;
+    if (target === null) {
+      return false;
+    }
+    if (target.chapter !== undefined) {
+      ctx.jumpToOutlineItem({
+        level: 1,
+        text: '',
+        anchor: target.chapter,
+        chapter: target.chapter,
+      });
+    } else if (target.page !== undefined) {
+      ctx.jumpToOutlineItem({
+        level: 1,
+        text: '',
+        anchor: target.page,
+        page: target.page,
+      });
+    } else {
+      return false;
+    }
+    if (ctx.chromePanel === 'toc') {
+      renderTocPanel();
+    }
+    return true;
+  };
+
+  const goToPrevChapter = (): boolean => stepChapter(-1);
+  const goToNextChapter = (): boolean => stepChapter(1);
+
   const syncChromeProgress = (): void => {
     const kind = ctx.readerState.locationKind;
     const current = ctx.readerState.current;
@@ -315,13 +447,25 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
           ? ctx.t('reader.progress.chapterOf', { current: String(current), total: String(total) })
           : formatReaderLocation(current, total);
     const ticks = readerProgressTickFractions(ctx.readerOutline, total, kind, ctx.annotations);
+    const bookmarkTickItems = readerBookmarkTickItems(
+      ctx.annotations,
+      total,
+      ctx.readerOutline,
+      ctx.t,
+    );
+    const chapterNav = resolveChapterNavigation();
     ctx.readerChrome?.setProgress({
       chapterTitle: resolveReaderChapterTitle(ctx.readerState, ctx.readerOutline, locationFallback),
       bookTitle: ctx.loadedTitle,
       location,
       progress: ctx.readerState.progress,
       ticks: ticks.chapters,
-      bookmarkTicks: ticks.bookmarks,
+      bookmarkTicks: bookmarkTickItems.map((item) => item.fraction),
+      bookmarkTickLabels: bookmarkTickItems.map((item) => item.label),
+      canPrevChapter: chapterNav.canPrev,
+      canNextChapter: chapterNav.canNext,
+      prevChapterLabel: chapterNav.prevLabel,
+      nextChapterLabel: chapterNav.nextLabel,
     });
     // T7：流式按章节总数 / PDF 按页总数派生"还剩"。漫画与无效输入由
     // remainingText 返 null。chapter 计数与 PDF 页数都来自当前 state，
@@ -762,6 +906,14 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       button.classList.toggle('is-open', open);
       button.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
+    const comicTypeButton = ctx.pageHost.querySelector<HTMLButtonElement>(
+      '.lightink-reader-comic-typography',
+    );
+    if (comicTypeButton !== null) {
+      const open = ctx.chromePanel === 'typography';
+      comicTypeButton.classList.toggle('is-open', open);
+      comicTypeButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
   };
 
   if (typeof document !== 'undefined') {
@@ -769,8 +921,15 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
   }
   void refreshAiConfigured();
 
+  const isExternalOverlayOpen = (): boolean =>
+    ctx.sessionAnnotation.sidebarVisibility().visible ||
+    ctx.chromePanel !== null ||
+    assistantOpen() ||
+    ctx.annotation.isLookupPanelVisible();
+
   const releaseImmersiveChrome = (): void => {
     ctx.readerChrome?.dismiss();
+    ctx.cbzHandle?.scheduleChromeHide?.();
     ctx.zoom.refreshViewport();
   };
 
@@ -805,17 +964,14 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
   };
 
   const dismissReaderOverlayStep = (): boolean => {
+    if (ctx.annotation.isLookupPanelVisible()) {
+      ctx.annotation.hideLookupPanel();
+      return true;
+    }
     if (ctx.readerChrome !== null) {
       const closed = ctx.readerChrome.handleEscape();
       syncChromeRevealAttr();
       if (closed) return true;
-    }
-    if (ctx.cbzHandle?.hideChrome() === true) {
-      return true;
-    }
-    if (ctx.annotation.isLookupPanelVisible()) {
-      ctx.annotation.hideLookupPanel();
-      return true;
     }
     if (ctx.selectionToolbar?.isVisible() === true) {
       ctx.annotation.hideSelectionToolbar();
@@ -828,7 +984,13 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     if (closeAssistantPanel()) {
       return true;
     }
-    return closeChromePanel();
+    if (closeChromePanel()) {
+      return true;
+    }
+    if (ctx.cbzHandle?.hideChrome() === true) {
+      return true;
+    }
+    return false;
   };
 
   const onDocumentEscapeCapture = (event: KeyboardEvent): void => {
@@ -1148,12 +1310,13 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     }
     const panel = next === 'toc' ? ctx.tocPanel : ctx.typePanel;
     const action = next === 'toc' ? 'toc' : 'typography';
+    const anchor =
+      action === 'typography' && ctx.cbzHandle !== null
+        ? (ctx.pageHost.querySelector<HTMLElement>('.lightink-reader-comic-typography') ??
+          ctx.root.querySelector<HTMLElement>(`[data-reader-chrome-action="${action}"]`))
+        : ctx.root.querySelector<HTMLElement>(`[data-reader-chrome-action="${action}"]`);
     mountReaderOverlay(panel, ctx.root);
-    positionReaderChromePanel(
-      panel,
-      ctx.root,
-      ctx.root.querySelector(`[data-reader-chrome-action="${action}"]`),
-    );
+    positionReaderChromePanel(panel, ctx.root, anchor);
     if (next === 'toc') {
       renderTocPanel();
       activateReaderTocPanel(ctx.tocPanel);
@@ -1228,6 +1391,14 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       suppressProgressDock: () =>
         ctx.pageHost.dataset.comicReader === 'true' || ctx.root.dataset.comicReader === 'true',
       onSeekProgress: goToProgress,
+      describeProgress: (fraction) =>
+        resolveScrubberPreview(fraction, ctx.readerState, ctx.readerOutline, ctx.t),
+      onPrevChapter: () => {
+        goToPrevChapter();
+      },
+      onNextChapter: () => {
+        goToNextChapter();
+      },
       // Android 16 edge-to-edge：chrome 藏起时同步隐藏系统栏进入沉浸阅读，
       // 唤出时恢复。漫画会话的系统栏由 comic chrome 自己成对管理，跳过防双写；
       // 标签不活跃时（切走）保持系统栏显示，由 setTabActive 统一恢复。
@@ -1267,6 +1438,10 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     watchPageChrome,
     pinChromeDocks,
     syncChromeProgress,
+    goToPrevChapter,
+    goToNextChapter,
+    openTypographyPanel: () => openChromePanel('typography'),
+    isExternalOverlayOpen,
     syncChromeRevealAttr,
     closeChromePanel,
     releaseImmersiveChrome,

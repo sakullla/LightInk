@@ -336,6 +336,22 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
       event.preventDefault();
       return;
     }
+    if (
+      ctx.cbzHandle === null &&
+      !event.isComposing &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !pagingShouldIgnoreTarget(event.target) &&
+      (event.key === '[' || event.key === ']')
+    ) {
+      const moved =
+        event.key === '[' ? ctx.chrome.goToPrevChapter() : ctx.chrome.goToNextChapter();
+      if (moved) {
+        event.preventDefault();
+      }
+      return;
+    }
     // 方向键/空格/PageUp/Down 由窗口级 main.ts 统一翻页（R1：大纲/chrome/空白区
     // 同样生效）。这里只保留 PDF 缩放键；流式章节 iframe 内翻页仍由 flow-renderer 转发。
     const handle = ctx.pdfHandle;
@@ -468,6 +484,7 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
         ctx.sessionAnnotation.beginSession(request.ext, request.target);
         ctx.sidebar?.render(ctx.annotations);
         ctx.bookmarks.syncBookmarkIndicators(); // 旧书角标不得带入新书
+        ctx.readerChrome?.setAnnotationBadge(0);
       },
       settle: settleSession,
       openRemoteSource: ctx.deps.openRemoteSource,

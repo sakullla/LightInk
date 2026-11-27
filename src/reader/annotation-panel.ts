@@ -106,6 +106,8 @@ export interface AnnotationPanelDeps {
   onEditNote?: (annotation: Annotation) => void;
   /** Close the panel from its close button / Escape layering. */
   onClose?: () => void;
+  /** 可选：直达导出本书标注（缺省时不渲染导出按钮）。 */
+  onExport?: () => void | Promise<void>;
   /** Reader-only document search. Markdown hosts and bitmap formats omit this. */
   search?: AnnotationPanelSearch;
   /**
@@ -302,6 +304,22 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
   const title = document.createElement('span');
   title.className = 'lightink-reader-sidebar-title';
   title.textContent = deps.t('annotation.sidebar');
+  let exportButton: HTMLButtonElement | null = null;
+  if (deps.onExport !== undefined) {
+    exportButton = document.createElement('button');
+    exportButton.type = 'button';
+    exportButton.className = 'lightink-reader-sidebar-export';
+    exportButton.textContent = deps.t('annotation.export.button');
+    exportButton.setAttribute('aria-label', deps.t('annotation.export.button'));
+    exportButton.title = deps.t('annotation.export.button');
+    exportButton.disabled = true;
+    exportButton.addEventListener('click', () => {
+      if (exportButton?.disabled === true) {
+        return;
+      }
+      void deps.onExport?.();
+    });
+  }
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'lightink-reader-sidebar-close';
@@ -309,7 +327,11 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
   close.setAttribute('aria-label', deps.t('annotation.closeSidebar'));
   close.setAttribute('title', deps.t('annotation.closeSidebar'));
   close.addEventListener('click', () => deps.onClose?.());
-  header.append(title, close);
+  if (exportButton !== null) {
+    header.append(title, exportButton, close);
+  } else {
+    header.append(title, close);
+  }
 
   const noteField = document.createElement('div');
   noteField.className = 'lightink-reader-sidebar-search lightink-reader-sidebar-note-search';
@@ -818,6 +840,33 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
     list.appendChild(hint);
   };
 
+  /** 重置类型/颜色/关键词筛选，恢复全量标注视图。 */
+  const resetAllFilters = (): void => {
+    clearDocumentSearch();
+    currentFilter = 'all';
+    currentColor = 'all';
+    noteSearchInput.value = '';
+    annotationQuery = '';
+    applyFilter();
+    syncSearchMode();
+    renderCombined();
+  };
+
+  /** 筛选或搜索空态下提供一键清除按钮（独立兄弟项，不改 .lightink-reader-sidebar-empty 文案）。 */
+  const appendClearFilterAction = (): void => {
+    const item = document.createElement('li');
+    item.className = 'lightink-reader-sidebar-empty-action';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'lightink-reader-sidebar-clear-filters';
+    button.textContent = deps.t('annotation.filter.clear');
+    button.addEventListener('click', () => {
+      resetAllFilters();
+    });
+    item.appendChild(button);
+    list.appendChild(item);
+  };
+
   /**
    * 「搜索正文」分类的命中列表增量渲染。全书扫描每批发布都会重进渲染：
    * 整表 replaceChildren 会在手指按下与抬起之间换掉节点，click 只落到列表
@@ -874,6 +923,10 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
     moreRelease?.();
     moreRelease = null;
     clearButton.hidden = noteSearchInput.value === '';
+    const liveCount = filterAnnotations(lastAnnotations).length;
+    if (exportButton !== null) {
+      exportButton.disabled = liveCount === 0;
+    }
     root.classList.toggle('is-searching', lastHits !== null);
     if (lastHits !== null) {
       const current = lastHits.findIndex((hit) => hit.current);
@@ -926,13 +979,14 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
         lastHitsState.searching !== true && lastHitsState.pending !== true,
       );
       appendMore();
-      // 正文范围下空命中且扫描已完成：补一行 hint 引导用户换词。
+      // 正文范围下空命中且扫描已完成：补一行 hint 引导用户换词，并给清空按钮。
       if (
         lastHits.length === 0 &&
         lastHitsState.searching !== true &&
         lastHitsState.pending !== true
       ) {
         appendEmptyHint(deps.t('reader.search.empty.hint'));
+        appendClearFilterAction();
       }
       return;
     }
@@ -947,6 +1001,19 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
           ? currentColor
           : undefined,
     });
+    const hasLocalFilter =
+      currentFilter !== 'all' ||
+      (colorFiltersVisible(currentFilter) && currentColor !== 'all') ||
+      annotationQuery.trim() !== '';
+    if (lastHits === null) {
+      if (hasLocalFilter) {
+        noteStatus.textContent = `${visible.length}/${liveCount}`;
+        noteStatus.dataset.searchEmpty = visible.length === 0 ? 'true' : 'false';
+      } else {
+        noteStatus.textContent = '';
+        noteStatus.dataset.searchEmpty = 'false';
+      }
+    }
     visible.sort(byDocumentPosition);
     for (const child of Array.from(list.children)) {
       if (!(child instanceof HTMLElement)) continue;
@@ -996,7 +1063,6 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
       // 区分无标注、搜索无命中（标注与正文都没有）、类型/颜色筛无匹配。
       // 空态以「过滤后可见」为判定基线：全部记录都是 tombstone 时与
       // 无标注同文案，不再失真为筛选空态。
-      const liveCount = filterAnnotations(lastAnnotations).length;
       empty.textContent =
         lastHits !== null
           ? deps.t('reader.search.empty')
@@ -1022,6 +1088,15 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
         lastHitsState.pending !== true
       ) {
         appendEmptyHint(deps.t('reader.search.empty.hint'));
+      }
+      // 活动筛选/查询导致的空态：追加快捷清除筛选按钮。
+      if (
+        (hasLocalFilter && (liveCount > 0 || annotationQuery.trim() !== '')) ||
+        (lastHits !== null &&
+          lastHitsState.searching !== true &&
+          lastHitsState.pending !== true)
+      ) {
+        appendClearFilterAction();
       }
     }
   };

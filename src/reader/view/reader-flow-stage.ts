@@ -138,6 +138,8 @@ export function setupReaderFlowStage(ctx: ReaderViewContext): ReaderFlowStageSur
     },
     openSearch: (seed) => ctx.search.openSearch(seed),
     advanceReading: (direction) => ctx.advanceReading(direction),
+    goToPrevChapter: () => ctx.chrome.goToPrevChapter(),
+    goToNextChapter: () => ctx.chrome.goToNextChapter(),
     advancePagedWheel: (direction) => {
       if (gatePagedWheel(direction, ctx.advanceReading)) {
         ctx.annotation.hideSelectionToolbar();

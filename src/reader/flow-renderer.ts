@@ -48,6 +48,7 @@ import { effectiveReaderPageTurnEffect } from './reader-prefs.js';
 import {
   DEFAULT_SHORTCUTS,
   matchEvent,
+  pagingShouldIgnoreTarget,
   READER_WHEEL_IGNORE_SELECTOR,
   wheelHitsPinnedReaderOverlay,
   wheelPagingShouldIgnoreEvent,
@@ -1290,6 +1291,9 @@ export interface FlowRendererHooks {
   openSearch(seed?: string): void;
   /** 键盘翻页导航（reader-view advanceReading）。 */
   advanceReading(direction: 1 | -1): boolean;
+  /** 帧内快捷键 `[` / `]` 直达上一章 / 下一章。 */
+  goToPrevChapter?(): boolean;
+  goToNextChapter?(): boolean;
   /** 流式滚动容器（帧内滚动模式 wheel 转发目标，reader-view flowScrollContainer）。 */
   scrollContainer(): HTMLElement;
   /** iframe 内指针移动：映射到宿主坐标后揭示顶栏（图片挡住宿主 pointermove）。 */
@@ -2435,6 +2439,23 @@ export function createFlowRenderer(
           ) {
             event.preventDefault();
             hooks.openSearch(frameWindow.getSelection()?.toString());
+            return;
+          }
+          if (
+            !event.isComposing &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            !pagingShouldIgnoreTarget(event.target) &&
+            (event.key === '[' || event.key === ']')
+          ) {
+            const moved =
+              event.key === '['
+                ? hooks.goToPrevChapter?.() === true
+                : hooks.goToNextChapter?.() === true;
+            if (moved) {
+              event.preventDefault();
+            }
             return;
           }
           if (!event.ctrlKey && !event.metaKey && !event.altKey && isReadingNavKey(event.key)) {

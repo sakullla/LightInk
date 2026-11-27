@@ -259,6 +259,33 @@ export function removeAnnotation(
 }
 
 /**
+ * Restore a previously removed annotation snapshot by id (Undo path, ADR-4):
+ * clears deletedAt and advances updatedAt strictly past the prior clock so
+ * mergeAnnotations LWW converges to the restored live record across devices.
+ */
+export function restoreAnnotation(
+  annotations: readonly Annotation[],
+  snapshot: Annotation,
+  now: number = Date.now(),
+): Annotation[] {
+  const existing = annotations.find((annotation) => annotation.id === snapshot.id);
+  const prevClock = Math.max(
+    annotationUpdatedAt(snapshot),
+    existing === undefined ? 0 : annotationUpdatedAt(existing),
+  );
+  const nextUpdatedAt = Math.max(now, prevClock + 1);
+  const { deletedAt: _dropped, ...base } = snapshot;
+  const restored: Annotation = {
+    ...base,
+    updatedAt: nextUpdatedAt,
+  };
+  if (existing === undefined) {
+    return [...annotations, restored];
+  }
+  return annotations.map((annotation) => (annotation.id === snapshot.id ? restored : annotation));
+}
+
+/**
  * Merge two per-document annotation lists (production sync path). Same id keeps
  * the newer updatedAt (createdAt fallback); tombstones participate in the clock
  * comparison and win ties against a live row (deletion never resurrects);

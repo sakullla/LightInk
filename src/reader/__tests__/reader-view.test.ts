@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 
 import { createReaderView, loadedReaderTitle } from '../reader-view.js';
+import { translate } from '../../i18n/messages.js';
 import { parseTxt } from '../formats/txt.js';
 import {
   applyFrameWheelToScroller,
@@ -3784,5 +3785,361 @@ describe('触屏 chrome 面板 pin 释放（touchSheetPins/键盘观察者对称
     await flushKeyboardMutation();
     expect(typePanel!.style.top).toBe('');
     expect(sidebar!.style.top).toBe('');
+  });
+});
+
+describe('T5 R4/R5: 章节直达与快捷键、PDF 进度预览、标注导出/撤销与漫画宿主接线', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    pdfMock.renderPdfInto.mockReset();
+    cbzMock.renderCbzInto.mockReset();
+    document.body.replaceChildren();
+  });
+
+  it('流式书籍底栏上一章/下一章按钮与 [ / ] 快捷键（含 iframe 转发与边界禁用）', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createReaderView(host, {
+      t: (key, vars) => translate('zh-CN', key, vars),
+      readBytes: async () => new Uint8Array(),
+      parseContent: async () => ({
+        chapters: [
+          { title: '第一章 起点', html: '<p>正文一</p>' },
+          { title: '第二章 旅途', html: '<p>正文二</p>' },
+          { title: '第三章 终点', html: '<p>正文三</p>' },
+        ],
+      }),
+    });
+    await view.load('journey.epub');
+    for (const frame of host.querySelectorAll<HTMLIFrameElement>('.lightink-reader-chapter-frame')) {
+      frame.dispatchEvent(new Event('load'));
+    }
+
+    const prevBtn = host.querySelector<HTMLButtonElement>('[data-reader-chapter-nav="prev"]')!;
+    const nextBtn = host.querySelector<HTMLButtonElement>('[data-reader-chapter-nav="next"]')!;
+    expect(prevBtn.disabled).toBe(true);
+    expect(nextBtn.disabled).toBe(false);
+    expect(view.state.current).toBe(1);
+
+    // 点击下一章按钮前进至第 2 章
+    nextBtn.click();
+    expect(view.state.current).toBe(2);
+    expect(prevBtn.disabled).toBe(false);
+    expect(nextBtn.disabled).toBe(false);
+
+    // 章节 iframe 内按 ] 前进至第 3 章（末章禁用下一章）
+    const activeFrame = host.querySelector<HTMLIFrameElement>(
+      '.lightink-reader-chapter.is-active .lightink-reader-chapter-frame',
+    )!;
+    activeFrame.contentDocument!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: ']', bubbles: true, cancelable: true }),
+    );
+    expect(view.state.current).toBe(3);
+    expect(nextBtn.disabled).toBe(true);
+    expect(prevBtn.disabled).toBe(false);
+
+    // 组合输入期间不触发章节跳转
+    const root = host.querySelector<HTMLElement>('.lightink-reader')!;
+    root.dispatchEvent(
+      new KeyboardEvent('keydown', { key: '[', isComposing: true, bubbles: true, cancelable: true }),
+    );
+    expect(view.state.current).toBe(3);
+
+    // 根元素按 [ 返回第 2 章
+    root.dispatchEvent(
+      new KeyboardEvent('keydown', { key: '[', bubbles: true, cancelable: true }),
+    );
+    expect(view.state.current).toBe(2);
+    await view.destroy();
+  });
+
+  it('PDF 支持进度轨预览气泡、大纲章节步进与 [ / ] 快捷键', async () => {
+    let page = 1;
+    const totalPages = 10;
+    const scrollToPage = vi.fn((next: number) => {
+      page = Math.max(1, Math.min(totalPages, next));
+    });
+    pdfMock.renderPdfInto.mockImplementation(async () => ({
+      controller: {
+        totalPages,
+        get page() {
+          return page;
+        },
+        scale: 1,
+        get canPrev() {
+          return page > 1;
+        },
+        get canNext() {
+          return page < totalPages;
+        },
+        next: () => false,
+        prev: () => false,
+        setPage: () => true,
+        zoomIn: () => false,
+        zoomOut: () => false,
+        resetScale: () => false,
+      },
+      rerender: async () => undefined,
+      scrollToPage,
+      search: async () => [],
+      outline: async () => [
+        { level: 1, text: '导言', anchor: 1, page: 1 },
+        { level: 1, text: '核心原理', anchor: 5, page: 5 },
+        { level: 1, text: '附录', anchor: 9, page: 9 },
+      ],
+      preview: async () => undefined,
+      cancelPreview: () => undefined,
+      destroy: async () => undefined,
+    }));
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createReaderView(host, {
+      t: (key, vars) => translate('zh-CN', key, vars),
+      readBytes: async () => new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+    });
+    await view.load('spec.pdf');
+
+    const prevBtn = host.querySelector<HTMLButtonElement>('[data-reader-chapter-nav="prev"]')!;
+    const nextBtn = host.querySelector<HTMLButtonElement>('[data-reader-chapter-nav="next"]')!;
+    expect(prevBtn.disabled).toBe(true);
+    expect(nextBtn.disabled).toBe(false);
+
+    // 悬停 PDF 进度轨展示目标页码 + 所属大纲标题 + 百分比
+    const scrubber = host.querySelector<HTMLElement>('.lightink-reader-chrome-scrubber')!;
+    vi.spyOn(scrubber, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      right: 200,
+      top: 0,
+      bottom: 28,
+      width: 200,
+      height: 28,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    scrubber.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 120 }));
+    const preview = scrubber.querySelector<HTMLElement>('.lightink-reader-chrome-scrubber-preview')!;
+    expect(preview.hidden).toBe(false);
+    expect(preview.textContent).toContain('第 6 页');
+    expect(preview.textContent).toContain('核心原理');
+    expect(preview.textContent).toContain('60%');
+
+    // 按 ] 跳至下一大纲章（第 5 页），再按 ] 跳至第 9 页并禁用下一章按钮
+    const root = host.querySelector<HTMLElement>('.lightink-reader')!;
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: ']', bubbles: true, cancelable: true }));
+    expect(page).toBe(5);
+    expect(prevBtn.disabled).toBe(false);
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: ']', bubbles: true, cancelable: true }));
+    expect(page).toBe(9);
+    expect(nextBtn.disabled).toBe(true);
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: '[', bubbles: true, cancelable: true }));
+    expect(page).toBe(5);
+    await view.destroy();
+  });
+
+  it('标注面板导出入口、搜索按钮角标同步与删除标注/书签 Toast 撤销恢复', async () => {
+    vi.useFakeTimers();
+    const writes: string[] = [];
+    const exported: Array<{ title: string; count: number }> = [];
+    const initialJson = JSON.stringify({
+      version: 3,
+      annotations: [
+        {
+          id: 'hl-1',
+          kind: 'highlight',
+          locator: {
+            format: 'flow',
+            chapter: 0,
+            start: 0,
+            end: 4,
+            quote: '首段摘录',
+            prefix: '',
+            suffix: '正文内容',
+          },
+          quote: '首段摘录',
+          createdAt: 100,
+        },
+        {
+          id: 'bm-1',
+          kind: 'bookmark',
+          locator: {
+            format: 'flow',
+            chapter: 0,
+            start: 0,
+            end: 0,
+            quote: '',
+            prefix: '',
+            suffix: '',
+          },
+          createdAt: 101,
+        },
+      ],
+    });
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createReaderView(host, {
+      t: (key, vars) => translate('zh-CN', key, vars),
+      readBytes: async () => new Uint8Array(),
+      parseContent: async () => ({
+        chapters: [{ title: '第一章', html: '<p>首段摘录正文内容</p>' }],
+      }),
+      getContentHash: async () => '0123456789abcdef',
+      readAnnotations: async () => initialJson,
+      writeAnnotations: async (_hash, json) => {
+        writes.push(json);
+      },
+      exportAnnotations: ({ title, annotations }) => {
+        exported.push({ title, count: annotations.filter((a) => a.deletedAt === undefined).length });
+      },
+      preferenceStorage: {
+        getItem: (key) => (key === 'lightink.reader.flow.layout' ? 'scroll' : null),
+        setItem: () => undefined,
+      },
+    });
+    await view.load('notes.epub', { bookTitle: '测试书名' });
+    const frame = host.querySelector<HTMLIFrameElement>('.lightink-reader-chapter-frame')!;
+    const frameDoc = frame.contentDocument!;
+    const paragraph = frameDoc.createElement('p');
+    paragraph.textContent = '首段摘录正文内容';
+    frameDoc.body.appendChild(paragraph);
+    view.refreshViewport?.();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(frameDoc.querySelector('mark[data-annotation-id="hl-1"]')).not.toBeNull();
+
+    // 装载后同步搜索按钮角标为 2
+    const searchBtn = host.querySelector<HTMLButtonElement>(
+      '[data-reader-chrome-action="search"]',
+    )!;
+    expect(searchBtn.querySelector('.lightink-reader-chrome-badge--count')?.textContent).toBe('2');
+
+    // 打开侧栏并点击导出入口
+    view.toggleSidebar();
+    const exportBtn = host.querySelector<HTMLButtonElement>('.lightink-reader-sidebar-export')!;
+    expect(exportBtn).not.toBeNull();
+    expect(exportBtn.disabled).toBe(false);
+    exportBtn.click();
+    expect(exported).toEqual([{ title: '测试书名', count: 2 }]);
+
+    // 在面板删除高亮 → 角标降为 1，正文 mark 移除，500ms 后弹出带「撤销」的 toast，点击撤销恢复记录与高亮
+    const hlRow = host.querySelector<HTMLElement>('[data-annotation-id="hl-1"]')!;
+    hlRow.querySelector<HTMLButtonElement>('.lightink-reader-sidebar-remove')!.click();
+    expect(searchBtn.querySelector('.lightink-reader-chrome-badge--count')?.textContent).toBe('1');
+    expect(host.querySelector('[data-annotation-id="hl-1"]')).toBeNull();
+    expect(frameDoc.querySelector('mark[data-annotation-id="hl-1"]')).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(500);
+    const undoBtn = document.querySelector<HTMLButtonElement>('.lightink-toast-action');
+    expect(undoBtn).not.toBeNull();
+    expect(undoBtn!.textContent).toBe('撤销');
+    undoBtn!.click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(searchBtn.querySelector('.lightink-reader-chrome-badge--count')?.textContent).toBe('2');
+    expect(host.querySelector('[data-annotation-id="hl-1"]')).not.toBeNull();
+    expect(frameDoc.querySelector('mark[data-annotation-id="hl-1"]')).not.toBeNull();
+    expect(writes.length).toBeGreaterThanOrEqual(2);
+    const latestParsed = JSON.parse(writes[writes.length - 1]!) as {
+      annotations: Array<{ id: string; deletedAt?: number }>;
+    };
+    expect(latestParsed.annotations.find((item) => item.id === 'hl-1')?.deletedAt).toBeUndefined();
+
+    // 在面板删除书签 → 同样弹出撤销 toast（修复遗漏通知缺口）且撤销可恢复书签态与角标
+    const bmRow = host.querySelector<HTMLElement>('[data-annotation-id="bm-1"]')!;
+    bmRow.querySelector<HTMLButtonElement>('.lightink-reader-sidebar-remove')!.click();
+    expect(view.isBookmarked?.()).toBe(false);
+    expect(searchBtn.querySelector('.lightink-reader-chrome-badge--count')?.textContent).toBe('1');
+
+    await vi.advanceTimersByTimeAsync(500);
+    const undoButtons = [...document.querySelectorAll<HTMLButtonElement>('.lightink-toast-action')];
+    const bmUndo = undoButtons[undoButtons.length - 1]!;
+    expect(bmUndo).toBeDefined();
+    bmUndo.click();
+    expect(view.isBookmarked?.()).toBe(true);
+    expect(searchBtn.querySelector('.lightink-reader-chrome-badge--count')?.textContent).toBe('2');
+
+    await view.destroy();
+  });
+
+  it('漫画宿主接线：排版入口、外部浮层暂停自动隐藏与 Escape 先关浮层再关漫画栏', async () => {
+    let capturedOptions:
+      | {
+          labels?: { typography?: string };
+          onOpenTypography?: () => void;
+          onOpenBookmarks?: () => void;
+          isExternalOverlayOpen?: () => boolean;
+        }
+      | undefined;
+    const hideChrome = vi.fn(() => true);
+    const scheduleChromeHide = vi.fn();
+    cbzMock.renderCbzInto.mockImplementation(async (_source, stagedHost, _signal, options) => {
+      capturedOptions = options;
+      stagedHost.dataset.comicReader = 'true';
+      stagedHost.dataset.comicChrome = 'visible';
+      const typeBtn = document.createElement('button');
+      typeBtn.className = 'lightink-reader-comic-typography';
+      stagedHost.appendChild(typeBtn);
+      return {
+        totalPages: 5,
+        currentPage: 1,
+        metadata: { title: 'Comic Test', readingDirection: 'ltr' },
+        preferences: {
+          mode: 'paged',
+          direction: 'ltr',
+          spread: 'single',
+          spreadOffset: false,
+          fit: 'screen',
+          cropMargins: false,
+        },
+        scrollToPage: () => undefined,
+        scrollToProgress: () => undefined,
+        nextPage: () => true,
+        previousPage: () => true,
+        setPreferences: () => undefined,
+        hideChrome,
+        scheduleChromeHide,
+        adjustZoom: () => undefined,
+        destroy: async () => undefined,
+      };
+    });
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createReaderView(host, {
+      t: (key, vars) => translate('zh-CN', key, vars),
+      readBytes: async () => new Uint8Array([0x50, 0x4b, 0x03, 0x04]),
+    });
+    await view.load('sample.cbz');
+
+    expect(capturedOptions?.labels?.typography).toBe('排版');
+    expect(capturedOptions?.isExternalOverlayOpen?.()).toBe(false);
+
+    // 打开漫画排版浮层：外部浮层标志为 true，Escape 优先关闭排版浮层而不直接隐藏漫画 chrome
+    capturedOptions?.onOpenTypography?.();
+    expect(capturedOptions?.isExternalOverlayOpen?.()).toBe(true);
+    expect(document.querySelector<HTMLElement>('.lightink-reader-chrome-typography')?.hidden).toBe(
+      false,
+    );
+
+    const root = host.querySelector<HTMLElement>('.lightink-reader')!;
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(capturedOptions?.isExternalOverlayOpen?.()).toBe(false);
+    expect(hideChrome).not.toHaveBeenCalled();
+    expect(scheduleChromeHide).toHaveBeenCalledTimes(1);
+
+    // 打开书签列表后，Escape 同样先关闭侧栏，再在下一次 Escape 委派给 cbzHandle.hideChrome
+    capturedOptions?.onOpenBookmarks?.();
+    expect(capturedOptions?.isExternalOverlayOpen?.()).toBe(true);
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(capturedOptions?.isExternalOverlayOpen?.()).toBe(false);
+    expect(hideChrome).not.toHaveBeenCalled();
+    expect(scheduleChromeHide).toHaveBeenCalledTimes(2);
+
+    // 全部外部浮层关闭后，Escape 委派给漫画句柄（优先关跳页弹窗，再藏顶底栏）
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(hideChrome).toHaveBeenCalledTimes(1);
+
+    await view.destroy();
   });
 });

@@ -3096,4 +3096,53 @@ describe('Reader progress session', () => {
     expect(view.state).toMatchObject({ phase: 'ready', current: 1, total: 2 });
     await view.destroy();
   });
+
+  it('comic real CBZ: topbar typography button opens panel, pauses auto-hide, and Escape closes panel before comic chrome', async () => {
+    const writer = new ZipWriter(new Uint8ArrayWriter());
+    const png1x1 = new Uint8Array([
+      137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0,
+      0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 15, 4, 0, 9, 251, 3,
+      253, 167, 179, 146, 198, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ]);
+    await writer.add('001.png', new Uint8ArrayReader(png1x1));
+    await writer.add('002.png', new Uint8ArrayReader(png1x1));
+    const archiveBytes = await writer.close();
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createReaderView(host, {
+      t: (key, vars) => translate('zh-CN', key, vars),
+      readBytes: async () => archiveBytes,
+    });
+    await view.load('real-comic.cbz');
+
+    vi.useFakeTimers();
+    const pageHost = host.querySelector<HTMLElement>('.lightink-reader-pages')!;
+    const typeButton = pageHost.querySelector<HTMLButtonElement>(
+      '.lightink-reader-comic-typography',
+    )!;
+    expect(typeButton).not.toBeNull();
+    typeButton.click();
+
+    const typePanel = document.querySelector<HTMLElement>('.lightink-reader-chrome-typography')!;
+    expect(typePanel.hidden).toBe(false);
+    expect(pageHost.dataset.comicChrome).toBe('visible');
+
+    // 排版浮层打开期间超过自动隐藏延迟，漫画顶底栏不得自动收起
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(pageHost.dataset.comicChrome).toBe('visible');
+
+    // 第 1 次 Escape 仅关闭排版浮层，保留漫画顶底栏
+    const root = host.querySelector<HTMLElement>('.lightink-reader')!;
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(typePanel.hidden).toBe(true);
+    expect(pageHost.dataset.comicChrome).toBe('visible');
+
+    // 关闭排版浮层后恢复自动隐藏，或再按 Escape 隐藏漫画顶底栏
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(pageHost.dataset.comicChrome).toBe('hidden');
+
+    vi.useRealTimers();
+    await view.destroy();
+  });
 });

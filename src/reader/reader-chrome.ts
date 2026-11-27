@@ -57,6 +57,8 @@ export interface ReaderChromeLabels {
   readonly footer: string;
   /** 书签刻度按钮的 aria-label（进度轨上的可点击书签刻度）。 */
   readonly bookmarkTick: string;
+  readonly prevChapter: string;
+  readonly nextChapter: string;
 }
 
 export interface ReaderChromeProgress {
@@ -68,6 +70,14 @@ export interface ReaderChromeProgress {
   readonly ticks?: readonly number[];
   /** 书签刻度（0..1 全书比例）：区别于章节刻度的样式，点击跳对应书签。 */
   readonly bookmarkTicks?: readonly number[];
+  /** 与 bookmarkTicks 同序的可读位置提示（用于 title / aria-label / 悬停聚焦气泡）。 */
+  readonly bookmarkTickLabels?: readonly string[];
+  /** 上一章/下一章直达按钮可用态（首/末边界 false 时禁用）。 */
+  readonly canPrevChapter?: boolean;
+  readonly canNextChapter?: boolean;
+  /** 可选覆盖上一章/下一章文案（如 PDF 无目录时切为「上一页/下一页」）。 */
+  readonly prevChapterLabel?: string;
+  readonly nextChapterLabel?: string;
 }
 
 export const READER_CHROME_ACTIONS: readonly ReaderChromeAction[] = [
@@ -108,6 +118,8 @@ export const READER_CHROME_LABELS: Record<ReaderChromeLocale, ReaderChromeLabels
     progress: 'Reading progress',
     footer: 'Reading progress',
     bookmarkTick: 'Jump to bookmark',
+    prevChapter: 'Previous chapter',
+    nextChapter: 'Next chapter',
   },
   'zh-CN': {
     backToShelf: '返回书架',
@@ -122,6 +134,8 @@ export const READER_CHROME_LABELS: Record<ReaderChromeLocale, ReaderChromeLabels
     progress: '阅读进度',
     footer: '阅读进度',
     bookmarkTick: '跳到书签',
+    prevChapter: '上一章',
+    nextChapter: '下一章',
   },
 };
 
@@ -184,6 +198,13 @@ export interface ReaderChromeDeps {
   touchMode?: boolean;
   /** Drag the footer scrubber to a 0..1 book position. */
   onSeekProgress?: (progress: number) => void;
+  /** Resolve real-time hover/drag preview label for a 0..1 progress fraction. */
+  describeProgress?: (
+    progress: number,
+  ) => { readonly title: string; readonly percent: string } | null;
+  /** Direct previous/next chapter (or PDF page/section) navigation in footer. */
+  onPrevChapter?: () => void;
+  onNextChapter?: () => void;
   /**
    * AI 助手入口：密钥未配置时为假，按钮自摘除。
    * 省略时保持显示，便于 chrome 单测。
@@ -639,6 +660,46 @@ export function createReaderChrome(
   footer.setAttribute('aria-label', labels.footer);
   const footerChapter = document.createElement('span');
   footerChapter.className = 'lightink-reader-chrome-chapter';
+  const chapterNavEnabled =
+    typeof deps.onPrevChapter === 'function' || typeof deps.onNextChapter === 'function';
+  const makeChapterNavButton = (
+    direction: 'prev' | 'next',
+    label: string,
+  ): HTMLButtonElement => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `lightink-reader-chrome-chapter-nav lightink-reader-chrome-chapter-nav--${direction}`;
+    button.dataset.readerChapterNav = direction;
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    svg.classList.add('lightink-reader-chrome-chapter-nav-icon');
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute(
+      'd',
+      direction === 'prev'
+        ? 'M14.7 6.3 9 12l5.7 5.7 1.4-1.4L11.8 12l4.3-4.3z'
+        : 'M9.3 6.3 7.9 7.7 12.2 12l-4.3 4.3 1.4 1.4L15 12z',
+    );
+    svg.appendChild(path);
+    button.appendChild(svg);
+    button.hidden = !chapterNavEnabled;
+    button.disabled = true;
+    return button;
+  };
+  const prevChapterButton = makeChapterNavButton('prev', labels.prevChapter);
+  const footerChapterTitle = document.createElement('span');
+  footerChapterTitle.className = 'lightink-reader-chrome-chapter-title';
+  const nextChapterButton = makeChapterNavButton('next', labels.nextChapter);
+  if (chapterNavEnabled) {
+    footerChapter.classList.add('has-chapter-nav');
+    footerChapter.append(prevChapterButton, footerChapterTitle, nextChapterButton);
+  } else {
+    footerChapter.append(footerChapterTitle);
+  }
   const footerStats = document.createElement('span');
   footerStats.className = 'lightink-reader-chrome-footer-stats';
   const footerLocation = document.createElement('span');
@@ -664,7 +725,16 @@ export function createReaderChrome(
   slider.step = '1';
   slider.value = '0';
   slider.setAttribute('aria-label', labels.progress);
-  scrubber.append(footerTrack, footerTicks, slider);
+  const scrubberPreview = document.createElement('div');
+  scrubberPreview.className = 'lightink-reader-chrome-scrubber-preview';
+  scrubberPreview.setAttribute('aria-hidden', 'true');
+  scrubberPreview.hidden = true;
+  const scrubberPreviewTitle = document.createElement('span');
+  scrubberPreviewTitle.className = 'lightink-reader-chrome-scrubber-preview-title';
+  const scrubberPreviewPercent = document.createElement('span');
+  scrubberPreviewPercent.className = 'lightink-reader-chrome-scrubber-preview-percent';
+  scrubberPreview.append(scrubberPreviewTitle, scrubberPreviewPercent);
+  scrubber.append(footerTrack, footerTicks, slider, scrubberPreview);
   if (touchMode) {
     footer.dataset.touchMode = 'true';
     footer.style.setProperty('--lightink-reader-chrome-hit', `${READER_CHROME_TOUCH_HIT_PX}px`);
@@ -1115,6 +1185,23 @@ export function createReaderChrome(
     syncBookmarkState();
   });
 
+  prevChapterButton.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (prevChapterButton.disabled) {
+      return;
+    }
+    deps.onPrevChapter?.();
+  });
+  nextChapterButton.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (nextChapterButton.disabled) {
+      return;
+    }
+    deps.onNextChapter?.();
+  });
+
   const onDockEnter = (): void => {
     pointerInsideBar = true;
     clearHideTimer();
@@ -1128,11 +1215,177 @@ export function createReaderChrome(
   bar.addEventListener('pointerleave', onDockLeave);
   footer.addEventListener('pointerenter', onDockEnter);
   footer.addEventListener('pointerleave', onDockLeave);
+
+  let scrubberDragging = false;
+  let scrubberHovered = false;
+  let detachDragEnd: (() => void) | null = null;
+
+  const hideScrubberPreview = (): void => {
+    scrubberPreview.hidden = true;
+    delete scrubberPreview.dataset.visible;
+  };
+
+  const positionScrubberPreview = (fraction: number): void => {
+    const clamped = Math.min(1, Math.max(0, fraction));
+    const pct = clamped * 100;
+    const scrubberRect =
+      typeof scrubber.getBoundingClientRect === 'function'
+        ? scrubber.getBoundingClientRect()
+        : null;
+    const previewRect =
+      typeof scrubberPreview.getBoundingClientRect === 'function'
+        ? scrubberPreview.getBoundingClientRect()
+        : null;
+    const viewportWidth =
+      typeof window !== 'undefined' && Number.isFinite(window.innerWidth) && window.innerWidth > 0
+        ? window.innerWidth
+        : 0;
+    if (
+      scrubberRect !== null &&
+      scrubberRect.width > 0 &&
+      previewRect !== null &&
+      previewRect.width > 0 &&
+      viewportWidth > 0
+    ) {
+      const half = previewRect.width / 2;
+      const edgePad = 8;
+      const rawCenter = scrubberRect.left + clamped * scrubberRect.width;
+      const minCenter = Math.min(viewportWidth / 2, edgePad + half);
+      const maxCenter = Math.max(viewportWidth / 2, viewportWidth - edgePad - half);
+      const clampedCenter = Math.min(maxCenter, Math.max(minCenter, rawCenter));
+      scrubberPreview.style.left = `${(clampedCenter - scrubberRect.left).toFixed(1)}px`;
+      delete scrubberPreview.dataset.align;
+      return;
+    }
+    scrubberPreview.style.left = `${pct.toFixed(2)}%`;
+    if (pct <= 12) {
+      scrubberPreview.dataset.align = 'start';
+    } else if (pct >= 88) {
+      scrubberPreview.dataset.align = 'end';
+    } else {
+      delete scrubberPreview.dataset.align;
+    }
+  };
+
+  const showScrubberPreviewAt = (
+    fraction: number,
+    override?: { readonly title: string; readonly percent: string },
+  ): void => {
+    const clamped = Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 0;
+    const resolved =
+      override ??
+      (deps.describeProgress !== undefined
+        ? deps.describeProgress(clamped)
+        : {
+            title: footerChapterTitle.textContent?.trim() ?? '',
+            percent: formatReaderPercent(clamped),
+          });
+    if (resolved === null) {
+      hideScrubberPreview();
+      return;
+    }
+    scrubberPreviewTitle.textContent = resolved.title;
+    scrubberPreviewTitle.hidden = resolved.title === '';
+    scrubberPreviewPercent.textContent = resolved.percent;
+    scrubberPreviewPercent.hidden = resolved.percent === '';
+    scrubberPreview.hidden = false;
+    scrubberPreview.dataset.visible = 'true';
+    positionScrubberPreview(clamped);
+  };
+
+  const fractionFromPointerEvent = (event: { clientX?: number }): number | null => {
+    if (typeof event.clientX !== 'number' || !Number.isFinite(event.clientX)) {
+      return null;
+    }
+    if (typeof scrubber.getBoundingClientRect !== 'function') {
+      return null;
+    }
+    const rect = scrubber.getBoundingClientRect();
+    if (!Number.isFinite(rect.width) || rect.width <= 0) {
+      return null;
+    }
+    return Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+  };
+
+  const currentSliderFraction = (): number => {
+    const value = Number.parseInt(slider.value, 10);
+    return Number.isFinite(value) ? Math.min(1, Math.max(0, value / 1000)) : 0;
+  };
+
+  const endScrubberDrag = (): void => {
+    scrubberDragging = false;
+    detachDragEnd?.();
+    detachDragEnd = null;
+    if (!scrubberHovered) {
+      hideScrubberPreview();
+    }
+  };
+
+  scrubber.addEventListener('pointerenter', (event) => {
+    scrubberHovered = true;
+    const target = event.target;
+    if (target instanceof Element && target.closest('.lightink-reader-chrome-tick--bookmark') !== null) {
+      return;
+    }
+    if (!scrubberDragging) {
+      const fraction = fractionFromPointerEvent(event);
+      if (fraction !== null) {
+        showScrubberPreviewAt(fraction);
+      }
+    }
+  });
+  scrubber.addEventListener('pointermove', (event) => {
+    scrubberHovered = true;
+    if (scrubberDragging) {
+      return;
+    }
+    const target = event.target;
+    if (target instanceof Element && target.closest('.lightink-reader-chrome-tick--bookmark') !== null) {
+      return;
+    }
+    const fraction = fractionFromPointerEvent(event);
+    if (fraction !== null) {
+      showScrubberPreviewAt(fraction);
+    }
+  });
+  scrubber.addEventListener('pointerleave', () => {
+    scrubberHovered = false;
+    if (!scrubberDragging) {
+      hideScrubberPreview();
+    }
+  });
+
   slider.addEventListener('pointerdown', (event) => {
     event.stopPropagation();
     pointerInsideBar = true;
     clearHideTimer();
+    scrubberDragging = true;
+    const fraction = fractionFromPointerEvent(event) ?? currentSliderFraction();
+    showScrubberPreviewAt(fraction);
+    detachDragEnd?.();
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      const onEnd = (): void => endScrubberDrag();
+      window.addEventListener('pointerup', onEnd, { once: true });
+      window.addEventListener('pointercancel', onEnd, { once: true });
+      detachDragEnd = () => {
+        window.removeEventListener('pointerup', onEnd);
+        window.removeEventListener('pointercancel', onEnd);
+      };
+    }
   });
+  slider.addEventListener('pointerup', endScrubberDrag);
+  slider.addEventListener('pointercancel', endScrubberDrag);
+  slider.addEventListener('change', () => {
+    if (!scrubberHovered) {
+      hideScrubberPreview();
+    }
+  });
+  slider.addEventListener('blur', () => {
+    if (!scrubberHovered && !scrubberDragging) {
+      hideScrubberPreview();
+    }
+  });
+
   const paintRatio = (ratio: number, percent: string): void => {
     const writeProgress = (dock: HTMLElement): void => {
       const style = dock.style;
@@ -1147,9 +1400,9 @@ export function createReaderChrome(
   };
 
   slider.addEventListener('input', () => {
-    const value = Number.parseInt(slider.value, 10);
-    const progress = Number.isFinite(value) ? Math.min(1, Math.max(0, value / 1000)) : 0;
+    const progress = currentSliderFraction();
     paintRatio(progress, formatReaderPercent(progress));
+    showScrubberPreviewAt(progress);
     deps.onSeekProgress?.(progress);
   });
 
@@ -1157,6 +1410,7 @@ export function createReaderChrome(
     host: HTMLElement,
     ticks: readonly number[],
     bookmarkTicks: readonly number[] = [],
+    bookmarkTickLabels: readonly string[] = [],
   ): void => {
     if (typeof host.replaceChildren !== 'function') {
       return;
@@ -1172,17 +1426,34 @@ export function createReaderChrome(
       tick.style.left = `${(fraction * 100).toFixed(2)}%`;
       host.appendChild(tick);
     }
-    for (const fraction of bookmarkTicks) {
+    for (let index = 0; index < bookmarkTicks.length; index += 1) {
+      const fraction = bookmarkTicks[index]!;
       if (!Number.isFinite(fraction) || fraction <= 0 || fraction >= 1) {
         continue;
       }
+      const tickLabel = bookmarkTickLabels[index]?.trim() || labels.bookmarkTick;
       // 书签刻度可点击（跳对应书签）；章节刻度仍是纯装饰。
       const tick = document.createElement('button');
       tick.type = 'button';
       tick.className = 'lightink-reader-chrome-tick lightink-reader-chrome-tick--bookmark';
       tick.style.left = `${(fraction * 100).toFixed(2)}%`;
-      tick.setAttribute('aria-label', labels.bookmarkTick);
-      tick.title = labels.bookmarkTick;
+      tick.setAttribute('aria-label', tickLabel);
+      tick.title = tickLabel;
+      const showBookmarkHint = (): void => {
+        showScrubberPreviewAt(fraction, {
+          title: tickLabel,
+          percent: formatReaderPercent(fraction),
+        });
+      };
+      const hideBookmarkHint = (): void => {
+        if (!scrubberDragging && !scrubberHovered) {
+          hideScrubberPreview();
+        }
+      };
+      tick.addEventListener('pointerenter', showBookmarkHint);
+      tick.addEventListener('focus', showBookmarkHint);
+      tick.addEventListener('pointerleave', hideBookmarkHint);
+      tick.addEventListener('blur', hideBookmarkHint);
       tick.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -1202,13 +1473,23 @@ export function createReaderChrome(
     else barTitle.title = bookTitle;
     const percent = formatReaderPercent(snapshot.progress);
     const ratio = Number.isFinite(snapshot.progress) ? Math.min(1, Math.max(0, snapshot.progress)) : 0;
-    footerChapter.textContent = title;
+    footerChapterTitle.textContent = title;
+    if (chapterNavEnabled) {
+      const prevLabel = snapshot.prevChapterLabel?.trim() || labels.prevChapter;
+      const nextLabel = snapshot.nextChapterLabel?.trim() || labels.nextChapter;
+      prevChapterButton.setAttribute('aria-label', prevLabel);
+      prevChapterButton.title = prevLabel;
+      nextChapterButton.setAttribute('aria-label', nextLabel);
+      nextChapterButton.title = nextLabel;
+      prevChapterButton.disabled = snapshot.canPrevChapter !== true;
+      nextChapterButton.disabled = snapshot.canNextChapter !== true;
+    }
     footerLocation.textContent = location;
     whisperChapter.textContent = title;
     whisper.setAttribute('aria-label', [title, location, percent].filter((part) => part !== '').join(' · '));
     paintRatio(ratio, percent);
     const ticks = snapshot.ticks ?? [];
-    paintTicks(footerTicks, ticks, snapshot.bookmarkTicks ?? []);
+    paintTicks(footerTicks, ticks, snapshot.bookmarkTicks ?? [], snapshot.bookmarkTickLabels ?? []);
     paintTicks(whisperTicks, []);
     if (typeof document === 'undefined' || document.activeElement !== slider) {
       slider.value = String(Math.round(ratio * 1000));
@@ -1745,6 +2026,8 @@ export function createReaderChrome(
     destroy() {
       destroyed = true;
       clearHideTimer();
+      detachDragEnd?.();
+      detachDragEnd = null;
       concealUnsubscribe?.();
       concealUnsubscribe = null;
       deps.onDestroy?.();

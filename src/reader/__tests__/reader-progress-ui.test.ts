@@ -17,9 +17,11 @@ import {
   playReaderPageBoundaryBounce,
   playReaderPageTurn,
   readerBookmarkTickFractions,
+  readerBookmarkTickItems,
   readerProgressTickFractions,
   remainingText,
   resolveReaderChapterTitle,
+  resolveScrubberPreview,
   stampReadingProgressTitle,
 } from '../reader-progress-ui.js';
 import type { Annotation, Locator } from '../annotations.js';
@@ -599,5 +601,100 @@ describe('markDuplicateChapterHeading', () => {
     expect(root.querySelector('[data-reader-split-heading]')?.textContent).toBe('第10章 标题');
     expect(root.querySelector('[data-reader-split-heading]')?.textContent).not.toContain('正文甲');
     expect(root.textContent).toContain('正文甲');
+  });
+});
+
+describe('resolveScrubberPreview (ADR-4)', () => {
+  const t = (key: string, vars?: Readonly<Record<string, string>>): string => {
+    if (key === 'reader.chapter') return `第 ${vars?.n ?? ''} 章`;
+    if (key === 'annotation.location.page') return `第 ${vars?.page ?? ''} 页`;
+    if (key === 'reader.chrome.bookmarkTick') return '跳到书签';
+    return key;
+  };
+
+  it('maps flow fractions to outline chapter titles and falls back to Chapter N without outline', () => {
+    const outline = [
+      { level: 1, text: '序章', anchor: 0, chapter: 0 },
+      { level: 1, text: '第一章 黎明', anchor: 1, chapter: 1 },
+      { level: 1, text: '第二章 远航', anchor: 2, chapter: 2 },
+      { level: 1, text: '终章', anchor: 3, chapter: 3 },
+    ];
+    expect(
+      resolveScrubberPreview(0.55, { total: 4, locationKind: 'chapter' }, outline, t as never),
+    ).toEqual({
+      title: '第二章 远航',
+      percent: '55%',
+    });
+    expect(
+      resolveScrubberPreview(0.55, { total: 4, locationKind: 'chapter' }, [], t as never),
+    ).toEqual({
+      title: '第 3 章',
+      percent: '55%',
+    });
+    expect(
+      resolveScrubberPreview(1.4, { total: 4, locationKind: 'chapter' }, outline, t as never),
+    ).toEqual({
+      title: '终章',
+      percent: '100%',
+    });
+  });
+
+  it('maps PDF fractions to page numbers with enclosing outline headings', () => {
+    const outline = [
+      { level: 1, text: '前言', anchor: 1, page: 1 },
+      { level: 1, text: '架构概览', anchor: 6, page: 6 },
+    ];
+    expect(
+      resolveScrubberPreview(0.7, { total: 10, locationKind: 'page' }, outline, t as never),
+    ).toEqual({
+      title: '第 7 页 · 架构概览',
+      percent: '70%',
+    });
+    expect(
+      resolveScrubberPreview(0.3, { total: 10, locationKind: 'page' }, [], t as never),
+    ).toEqual({
+      title: '第 3 页',
+      percent: '30%',
+    });
+    expect(
+      resolveScrubberPreview(0.5, { total: 0, locationKind: null }, [], t as never),
+    ).toBeNull();
+  });
+
+  it('builds sorted bookmark tick labels with chapter/page titles and excerpt snippets', () => {
+    const outline = [
+      { level: 1, text: '序章', anchor: 0, chapter: 0 },
+      { level: 1, text: '第三章 雾港', anchor: 2, chapter: 2 },
+    ];
+    const annotations: Annotation[] = [
+      {
+        id: 'b-dead',
+        kind: 'bookmark',
+        locator: { format: 'flow', chapter: 1, start: 0, end: 0, quote: '', prefix: '', suffix: '' },
+        createdAt: 1,
+        deletedAt: 2,
+      },
+      {
+        id: 'b-ch3',
+        kind: 'bookmark',
+        locator: { format: 'flow', chapter: 2, start: 0, end: 0, quote: '', prefix: '', suffix: '' },
+        quote: '港口的雾气在黎明散开',
+        createdAt: 2,
+      },
+      {
+        id: 'b-pdf',
+        kind: 'bookmark',
+        locator: { format: 'pdf', page: 5, quote: '' },
+        createdAt: 3,
+      },
+    ];
+    const items = readerBookmarkTickItems(annotations, 10, outline, t as never);
+    expect(items).toEqual([
+      { fraction: 0.2, label: '跳到书签 · 第三章 雾港 · 港口的雾气在黎明散开' },
+      { fraction: 0.4, label: '跳到书签 · 第 5 页' },
+    ]);
+    expect(items.map((item) => item.fraction)).toEqual(
+      readerBookmarkTickFractions(annotations, 10),
+    );
   });
 });

@@ -126,9 +126,14 @@
   transition: background-color 120ms ease, color 120ms ease;
 }
 
-.lightink-reader-sidebar-export:hover {
+.lightink-reader-sidebar-export:hover:not(:disabled) {
   background: color-mix(in srgb, var(--lightink-fg) 7%, transparent);
   color: var(--lightink-fg);
+}
+
+.lightink-reader-sidebar-export:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .lightink-reader-sidebar-export:focus-visible {
@@ -755,6 +760,37 @@
   font-size: 0.78em;
   line-height: 1.5;
   text-align: center;
+}
+
+.lightink-reader-sidebar-empty-action {
+  display: flex;
+  justify-content: center;
+  padding: 0 0.75rem 1.1rem;
+}
+
+.lightink-reader-sidebar-clear-filters {
+  cursor: pointer;
+  padding: 0.34rem 0.85rem;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-pill);
+  background: var(--lightink-bg);
+  color: var(--lightink-fg);
+  font: inherit;
+  font-size: 0.78em;
+  font-weight: 500;
+  line-height: 1.4;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.lightink-reader-sidebar-clear-filters:hover {
+  border-color: color-mix(in srgb, var(--lightink-accent) 45%, var(--lightink-border));
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+.lightink-reader-sidebar-clear-filters:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 2px;
 }
 
 /* 章节分组 sticky 组头：长清单滚动时组头常驻视口顶端，避免群组失联。

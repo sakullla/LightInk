@@ -341,6 +341,7 @@ export function setupReaderPagedStage(ctx: ReaderViewContext): ReaderPagedStageS
         pageSlider: ctx.t('reader.comic.pageSlider'),
         bookmark: ctx.t('reader.chrome.bookmark'),
         bookmarks: ctx.t('reader.chrome.bookmarks'),
+        typography: ctx.t('reader.chrome.typography'),
         toggleChrome: ctx.t('reader.comic.toggleChrome'),
         imageDecodeFailed: ctx.t('reader.comic.imageDecodeFailed'),
         retry: ctx.t('reader.comic.retry'),
@@ -352,11 +353,19 @@ export function setupReaderPagedStage(ctx: ReaderViewContext): ReaderPagedStageS
       // 书签列表入口（T4 followup）：打开统一标注面板并定位「书签」分类——
       // 面板条目自带跳转（onJump→cbz 页定位），列表按文档位置有序。
       onOpenBookmarks: () => {
+        ctx.chrome.closeChromePanel();
+        ctx.chrome.closeAssistantPanel();
         ctx.annotation.setSidebarVisible(true);
         ctx.sidebar?.setKindFilter('bookmark');
         ctx.sidebar?.render(ctx.annotations);
         ctx.annotation.pinSidebarOverlay();
       },
+      // ADR-5：漫画顶栏排版入口打开既有漫画排版浮层（formatKind: 'comic'）。
+      onOpenTypography: () => {
+        ctx.chrome.openTypographyPanel();
+      },
+      // ADR-5：书签/标注侧栏或排版/助手浮层打开期间暂停漫画顶底栏自动隐藏。
+      isExternalOverlayOpen: () => ctx.chrome.isExternalOverlayOpen(),
       isPageBookmarked: (page) =>
         ctx.bookmarks.bookmarkAtStatePosition({
           ...ctx.readerState,
@@ -552,6 +561,9 @@ export function setupReaderPagedStage(ctx: ReaderViewContext): ReaderPagedStageS
         return;
       }
       ctx.readerOutline = outline;
+      if (pdf !== null) {
+        ctx.chrome.syncChromeProgress();
+      }
       if (sessionMemberForExtension(ext) === 'comic') {
         // 漫画进度提前绑定：页格式在标注装载前按页恢复（不哈希归档）。
         ctx.sessionProgress.bindComicIdentity(request.target);

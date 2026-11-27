@@ -120,6 +120,50 @@ export function formatReaderPercent(progress: number): string {
   return `${Math.round(normalized * 100)}%`;
 }
 
+export interface ReaderScrubberPreview {
+  readonly title: string;
+  readonly percent: string;
+}
+
+/**
+ * Resolve real-time scrubber hover/drag preview copy (ADR-4):
+ * maps a 0..1 fraction onto the target flow chapter title (fallback "Chapter N")
+ * or PDF page number + enclosing outline heading, paired with formatted percent.
+ */
+export function resolveScrubberPreview(
+  fraction: number,
+  state: Pick<ReaderState, 'total' | 'locationKind'>,
+  outline: readonly OutlineItem[],
+  t: (key: MessageKey, vars?: Readonly<Record<string, string>>) => string,
+): ReaderScrubberPreview | null {
+  if (!Number.isFinite(state.total) || state.total <= 0 || state.locationKind === null) {
+    return null;
+  }
+  const clamped = Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 0;
+  const percent = formatReaderPercent(clamped);
+  if (state.locationKind === 'chapter') {
+    const targetChapter = Math.min(state.total, Math.max(1, Math.floor(clamped * state.total) + 1));
+    const title = resolveReaderChapterTitle(
+      { current: targetChapter, locationKind: 'chapter' },
+      outline,
+      (_kind, n) => t('reader.chapter', { n: String(n) }),
+    );
+    return { title, percent };
+  }
+  if (state.locationKind === 'page') {
+    const targetPage = Math.max(1, Math.min(state.total, Math.round(clamped * state.total) || 1));
+    const pageLabel = t('annotation.location.page', { page: String(targetPage) });
+    const heading = resolveReaderChapterTitle(
+      { current: targetPage, locationKind: 'page' },
+      outline,
+      () => '',
+    );
+    const title = heading !== '' && heading !== pageLabel ? `${pageLabel} · ${heading}` : pageLabel;
+    return { title, percent };
+  }
+  return null;
+}
+
 /**
  * 底栏"还剩 N 章 / 还剩 N 页"提示（T7 / R24）：EPUB/流式按章节取整，
  * PDF 按页取整，CBZ 与无效输入返回 null。N 取整到 5 的倍数（向上取整）；
@@ -203,6 +247,80 @@ function normalizeTickFractions(raw: readonly number[]): number[] {
   return [...new Set(raw.map((value) => Math.round(Math.min(1, Math.max(0, value)) * 1000) / 1000))]
     .filter((value) => value > 0.015 && value < 0.985)
     .sort((left, right) => left - right);
+}
+
+export interface ReaderBookmarkTickItem {
+  readonly fraction: number;
+  readonly label: string;
+}
+
+function compactBookmarkSnippet(annotation: Annotation): string {
+  const raw = (annotation.note ?? annotation.quote ?? '').replace(/\s+/g, ' ').trim();
+  if (raw === '') {
+    return '';
+  }
+  return raw.length > 36 ? `${raw.slice(0, 35)}…` : raw;
+}
+
+/** 活书签刻度与富提示文案（与 readerBookmarkTickFractions 同序去重）。 */
+export function readerBookmarkTickItems(
+  annotations: readonly Annotation[],
+  total: number,
+  outline: readonly OutlineItem[],
+  t: (key: MessageKey, vars?: Readonly<Record<string, string>>) => string,
+): ReaderBookmarkTickItem[] {
+  if (!Number.isSafeInteger(total) || total <= 1) {
+    return [];
+  }
+  const byFraction = new Map<number, string>();
+  const prefix = t('reader.chrome.bookmarkTick');
+  for (const annotation of annotations) {
+    if (annotation.kind !== 'bookmark' || annotation.deletedAt !== undefined) {
+      continue;
+    }
+    const locator = annotation.locator;
+    let raw = -1;
+    let locationTitle = '';
+    if (
+      (locator.format === 'flow' || locator.format === 'text') &&
+      locator.chapter !== undefined &&
+      locator.chapter >= 0
+    ) {
+      raw = locator.chapter / total;
+      locationTitle = resolveReaderChapterTitle(
+        { current: locator.chapter + 1, locationKind: 'chapter' },
+        outline,
+        (_kind, n) => t('reader.chapter', { n: String(n) }),
+      );
+    } else if (
+      (locator.format === 'pdf' || locator.format === 'cbz') &&
+      Number.isSafeInteger(locator.page) &&
+      locator.page >= 1
+    ) {
+      raw = (locator.page - 1) / total;
+      const pageLabel = t('annotation.location.page', { page: String(locator.page) });
+      const heading = resolveReaderChapterTitle(
+        { current: locator.page, locationKind: 'page' },
+        outline,
+        () => '',
+      );
+      locationTitle =
+        heading !== '' && heading !== pageLabel ? `${pageLabel} · ${heading}` : pageLabel;
+    }
+    if (raw < 0) {
+      continue;
+    }
+    const fraction = Math.round(Math.min(1, Math.max(0, raw)) * 1000) / 1000;
+    if (!(fraction > 0.015 && fraction < 0.985) || byFraction.has(fraction)) {
+      continue;
+    }
+    const snippet = compactBookmarkSnippet(annotation);
+    const detail = [locationTitle, snippet].filter((part) => part !== '').join(' · ');
+    byFraction.set(fraction, detail === '' ? prefix : `${prefix} · ${detail}`);
+  }
+  return [...byFraction.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([fraction, label]) => ({ fraction, label }));
 }
 
 /** 活书签（非 tombstone 的 kind='bookmark'）在全书进度轨上的 fraction。 */
