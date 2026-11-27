@@ -3115,9 +3115,12 @@ describe('LibraryView my-books home', () => {
     expect(continueCue).not.toBeNull();
     expect(continueCue?.textContent).toBe('继续');
     expect(wallHeading(host).hidden).toBe(true);
-    expect(
-      host.querySelector('[data-library-sort], [data-library-density], [data-library-layout]'),
-    ).toBeNull();
+    // R1：本地书架挂载排序、视图切换与多选控制条（不挂未实现的密度/旧 layout 开关）。
+    expect(host.querySelector('[data-library-sort]')).not.toBeNull();
+    expect(host.querySelector('[data-library-sort-dir]')).not.toBeNull();
+    expect(host.querySelector('[data-library-view-mode]')).not.toBeNull();
+    expect(host.querySelector('[data-library-select-toggle]')).not.toBeNull();
+    expect(host.querySelector('[data-library-density], [data-library-layout]')).toBeNull();
 
     collectionButton(host, '夏日书单').click();
     await settle();
@@ -9477,6 +9480,614 @@ describe('LibraryView 首次运行引导（R1）', () => {
     view.retranslate();
     expect(overlay?.textContent).toContain('Welcome to LightInk');
     expect(overlay?.textContent).not.toContain('欢迎使用轻墨');
+    view.destroy();
+  });
+});
+
+describe('LibraryView R1: sorting, compact list view, search shortcut, and active filter chips', () => {
+  it('sorts across 5 keys, toggles asc/desc, switches grid/list view, and persists preferences', async () => {
+    const storageData = new Map<string, string>();
+    const themeStorage = {
+      getItem: (key: string) => storageData.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storageData.set(key, value);
+      },
+    };
+    const bookA = localItem({
+      id: 'local:/books/a.epub',
+      title: 'Zeta Book',
+      authors: ['Alice'],
+      series: 'Star Saga',
+      updatedAt: 100,
+    });
+    const bookB = localItem({
+      id: 'local:/books/b.epub',
+      title: 'Alpha Book',
+      authors: ['Zoe'],
+      updatedAt: 300,
+    });
+    const bookC = localItem({
+      id: 'local:/books/c.epub',
+      title: 'Middle Book',
+      authors: [],
+      updatedAt: 200,
+    });
+    const getProgress = vi.fn((item: LibraryProgressQuery) => {
+      if (item.id === bookA.id) {
+        return {
+          status: 'in-progress' as const,
+          unit: 'chapter' as const,
+          index: 4,
+          ratio: 0.5,
+          percent: 55,
+          updatedAt: 50,
+        };
+      }
+      if (item.id === bookB.id) {
+        return {
+          status: 'finished' as const,
+          unit: 'chapter' as const,
+          index: 10,
+          ratio: 1,
+          percent: 100,
+          updatedAt: 400,
+        };
+      }
+      return { status: 'not-started' as const };
+    });
+    const deps = dependencies({
+      library: { ...dependencies().library, listItems: vi.fn(async () => [bookA, bookB, bookC]) },
+      getProgress,
+      themeStorage,
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+    await view.show();
+
+    const orderedIds = (): string[] =>
+      Array.from(host.querySelectorAll<HTMLElement>('.lightink-library-item')).map(
+        (row) => row.dataset.itemId ?? '',
+      );
+
+    // Sort by title ascending (natural default for title)
+    const sortSelect = host.querySelector<HTMLSelectElement>('[data-library-sort]')!;
+    sortSelect.value = 'title';
+    sortSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(orderedIds()).toEqual([bookB.id, bookC.id]); // bookA is in continue hero
+
+    // Flip to descending
+    const sortDir = host.querySelector<HTMLButtonElement>('[data-library-sort-dir]')!;
+    sortDir.click();
+    expect(sortDir.dataset.librarySortDir).toBe('desc');
+    expect(orderedIds()).toEqual([bookC.id, bookB.id]);
+
+    // Sort by author ascending -> missing author (bookC) sinks to bottom
+    sortSelect.value = 'author';
+    sortSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(orderedIds()).toEqual([bookB.id, bookC.id]);
+
+    // Switch to compact list view
+    const listBtn = host.querySelector<HTMLButtonElement>('[data-view-mode="list"]')!;
+    listBtn.click();
+    const itemList = host.querySelector<HTMLElement>('.lightink-library-items')!;
+    expect(itemList.dataset.viewMode).toBe('list');
+    expect(host.querySelectorAll('.lightink-library-item--list').length).toBeGreaterThan(0);
+    view.destroy();
+
+    // Reloading with same storage restores sort key, direction, and list view
+    const host2 = document.createElement('div');
+    document.body.appendChild(host2);
+    const view2 = createLibraryView(host2, deps);
+    await view2.show();
+    expect(host2.querySelector<HTMLSelectElement>('[data-library-sort]')!.value).toBe('author');
+    expect(host2.querySelector<HTMLElement>('.lightink-library-items')!.dataset.viewMode).toBe(
+      'list',
+    );
+    view2.destroy();
+  });
+
+  it('focuses search on / and Ctrl+F, searches series, and manages active filter chips individually and in one click', async () => {
+    const book1 = localItem({
+      id: 'local:/books/dune1.epub',
+      title: 'Dune',
+      authors: ['Frank Herbert'],
+      series: 'Arrakis Chronicles',
+      updatedAt: 200,
+    });
+    const book2 = localItem({
+      id: 'local:/books/other.epub',
+      title: 'Other Story',
+      authors: ['Someone'],
+      updatedAt: 100,
+    });
+    const { deps, tagStore } = tagDependencies({ items: [book1, book2] });
+    const scifi = await tagStore.createTag('科幻');
+    await tagStore.setItemTags(book1.id, [scifi.id]);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+    await view.show();
+
+    const searchInput = host.querySelector<HTMLInputElement>('.lightink-library-search input')!;
+    searchInput.blur();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(searchInput);
+
+    searchInput.blur();
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    expect(document.activeElement).toBe(searchInput);
+
+    // Combine tag filter + series search query
+    tagNavButton(host, '科幻').click();
+    await settle();
+    searchInput.value = 'Arrakis';
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+
+    expect(itemRow(host, book1.id)).toBeTruthy();
+    expect(host.querySelector(`[data-item-id="${book2.id}"]`)).toBeNull();
+
+    const activeBar = host.querySelector<HTMLElement>('.lightink-library-active-filters')!;
+    expect(activeBar.hidden).toBe(false);
+    expect(activeBar.querySelector('[data-filter-chip="tag"]')?.textContent).toContain('科幻');
+    expect(activeBar.querySelector('[data-filter-chip="search"]')?.textContent).toContain('Arrakis');
+    expect(activeBar.querySelector('.lightink-library-active-filters-count')?.textContent).toContain(
+      '1',
+    );
+
+    // Removing only search chip keeps tag filter active
+    activeBar
+      .querySelector<HTMLButtonElement>('[data-filter-chip="search"] .lightink-library-active-filter-remove')!
+      .click();
+    await settle();
+    expect(searchInput.value).toBe('');
+    expect(activeBar.querySelector('[data-filter-chip="tag"]')).not.toBeNull();
+    expect(activeBar.querySelector('[data-filter-chip="search"]')).toBeNull();
+
+    // Clear all restores full shelf
+    activeBar.querySelector<HTMLButtonElement>('.lightink-library-active-filters-clear')!.click();
+    await settle();
+    expect(activeBar.hidden).toBe(true);
+    expect(itemRow(host, book2.id)).toBeTruthy();
+    view.destroy();
+  });
+});
+
+describe('LibraryView R2: multi-select, fault-tolerant batch operations, and remove sync', () => {
+  it('supports toggle/Shift range selection, Esc priority exit, and resets multi-select on filter switch', async () => {
+    const b1 = localItem({ id: 'local:/books/1.epub', title: 'Book 1', updatedAt: 300 });
+    const b2 = localItem({ id: 'local:/books/2.epub', title: 'Book 2', updatedAt: 200 });
+    const b3 = localItem({ id: 'local:/books/3.epub', title: 'Book 3', updatedAt: 100 });
+    const deps = dependencies({
+      library: { ...dependencies().library, listItems: vi.fn(async () => [b1, b2, b3]) },
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+    await view.show();
+
+    // Enter multi-select via Ctrl+Click on b1, then Shift+Click on b3 -> selects all 3
+    itemRow(host, b1.id).dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }),
+    );
+    expect(deps.onOpen).not.toHaveBeenCalled();
+    expect(host.querySelector<HTMLElement>('.lightink-library-batch-bar')?.hidden).toBe(false);
+    expect(host.querySelector('.lightink-library-batch-count')?.textContent).toContain('1');
+
+    itemRow(host, b3.id).dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }),
+    );
+    expect(host.querySelector('.lightink-library-batch-count')?.textContent).toContain('3');
+
+    // Escape exits multi-select cleanly
+    host
+      .querySelector('.lightink-library')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(host.querySelector<HTMLElement>('.lightink-library-batch-bar')?.hidden).toBe(true);
+
+    // Enter multi-select via button and switch preset filter -> multi-select resets
+    host.querySelector<HTMLButtonElement>('[data-library-select-toggle]')!.click();
+    itemRow(host, b1.id).click();
+    expect(host.querySelector('.lightink-library-batch-count')?.textContent).toContain('1');
+    groupButton(host, '未读').click();
+    await settle();
+    expect(host.querySelector<HTMLElement>('.lightink-library-batch-bar')?.hidden).toBe(true);
+    view.destroy();
+  });
+
+  it('executes fault-tolerant batch offline/remove with partial failure summary and retains failed selection', async () => {
+    const managedOk = localItem({
+      id: 'managed:ok',
+      sourceKind: 'managed',
+      blobHash: 'hash-ok',
+      availability: 'local',
+      offlinePinned: false,
+      title: 'Managed OK',
+      updatedAt: 300,
+    });
+    const externalBook = localItem({
+      id: 'local:/books/ext.epub',
+      sourceKind: 'local',
+      title: 'External Book',
+      updatedAt: 200,
+    });
+    const managedFail = localItem({
+      id: 'managed:fail',
+      sourceKind: 'managed',
+      blobHash: 'hash-fail',
+      availability: 'local',
+      offlinePinned: false,
+      title: 'Managed Fail',
+      updatedAt: 100,
+    });
+    const setOfflinePinned = vi.fn(async (id: string) => {
+      if (id === managedFail.id) throw new Error('storage locked');
+    });
+    const removeItemMock = vi.fn(async (id: string) => {
+      if (id === managedFail.id) throw new Error('db busy');
+    });
+    const notify = vi.fn();
+    const deps = dependencies({
+      library: {
+        ...dependencies().library,
+        listItems: vi.fn(async () => [managedOk, externalBook, managedFail]),
+        setOfflinePinned,
+        removeItem: removeItemMock,
+      },
+      notify,
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+    await view.show();
+
+    // Enter multi-select and select all 3
+    host.querySelector<HTMLButtonElement>('[data-library-select-toggle]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-batch-action="select-all"]')!.click();
+    expect(host.querySelector('.lightink-library-batch-count')?.textContent).toContain('3');
+
+    // Batch Keep Offline: 1 succeeded, 1 skipped (external), 1 failed -> failed stays selected
+    host.querySelector<HTMLButtonElement>('[data-batch-action="offline"]')!.click();
+    await settle();
+    expect(setOfflinePinned).toHaveBeenCalledWith(managedOk.id, true);
+    expect(setOfflinePinned).toHaveBeenCalledWith(managedFail.id, true);
+    expect(setOfflinePinned).not.toHaveBeenCalledWith(externalBook.id, expect.anything());
+    expect(notify).toHaveBeenLastCalledWith(
+      expect.stringContaining('成功 1 本'),
+      'warning',
+      expect.stringContaining('storage locked'),
+    );
+    const lastNotify = notify.mock.calls[notify.mock.calls.length - 1];
+    expect(lastNotify?.[0]).toContain('跳过 1 本');
+    expect(lastNotify?.[0]).toContain('失败 1 本');
+    // Failed item stays selected in multi-select for retry
+    expect(host.querySelector<HTMLElement>('.lightink-library-batch-bar')?.hidden).toBe(false);
+    expect(host.querySelector('.lightink-library-batch-count')?.textContent).toContain('1');
+    expect(itemRow(host, managedFail.id).classList.contains('is-checked')).toBe(true);
+
+    // Now select managedOk + externalBook and confirm batch remove -> both removed cleanly
+    host.querySelector<HTMLButtonElement>('[data-batch-action="exit"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-library-select-toggle]')!.click();
+    itemRow(host, managedOk.id).click();
+    itemRow(host, externalBook.id).click();
+    host.querySelector<HTMLButtonElement>('[data-batch-action="remove"]')!.click();
+    await settle();
+    const confirmDialog = document.querySelector<HTMLElement>('.lightink-confirm-dialog');
+    expect(confirmDialog?.textContent).toContain('2');
+    confirmDialog?.querySelector<HTMLButtonElement>('.lightink-modal-btn--danger')!.click();
+    await settle();
+
+    expect(removeItemMock).toHaveBeenCalledWith(managedOk.id);
+    expect(removeItemMock).toHaveBeenCalledWith(externalBook.id);
+    expect(host.querySelector(`[data-item-id="${managedOk.id}"]`)).toBeNull();
+    expect(host.querySelector(`[data-item-id="${externalBook.id}"]`)).toBeNull();
+    expect(itemRow(host, managedFail.id)).toBeTruthy();
+    view.destroy();
+  });
+
+  it('syncs group memberships, smart groups, and continue card when a single item is removed', async () => {
+    const book = localItem({
+      id: 'local:/books/solo.epub',
+      title: 'Solo Book',
+      extension: 'epub',
+      updatedAt: 200,
+    });
+    const other = localItem({
+      id: 'local:/books/pdf.pdf',
+      title: 'Other PDF',
+      extension: 'pdf',
+      updatedAt: 100,
+    });
+    const getProgress = vi.fn((item: LibraryProgressQuery) =>
+      item.id === book.id
+        ? {
+            status: 'in-progress' as const,
+            unit: 'chapter' as const,
+            index: 1,
+            ratio: 0.3,
+            percent: 30,
+            updatedAt: 500,
+          }
+        : { status: 'not-started' as const },
+    );
+    const { deps, library } = collectionDependencies({
+      items: [book, other],
+      getProgress,
+    });
+    const group = await library.createGroup!('收藏');
+    await library.setItemGroups!(book.id, [group.id]);
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+    await view.show();
+
+    expect(isShown(host.querySelector('.lightink-library-continue'))).toBe(true);
+    // Open detail from continue card menu and remove it
+    host.querySelector<HTMLButtonElement>('.lightink-library-continue .lightink-library-item-menu')!.click();
+    contextMenuItem('作品详情').click();
+    await settle();
+    host.querySelector<HTMLButtonElement>('.lightink-library-detail .lightink-library-danger')!.click();
+    await settle();
+    document.querySelector<HTMLButtonElement>('.lightink-confirm-dialog .lightink-modal-btn--danger')!.click();
+    await settle();
+
+    expect(isShown(host.querySelector('.lightink-library-continue'))).toBe(false);
+    // Group now has 0 books after membership cleanup
+    collectionButton(host, '收藏').click();
+    await settle();
+    expect(wallHeading(host).textContent).toBe('收藏 · 0');
+    view.destroy();
+  });
+});
+
+describe('LibraryView R3: local/managed book metadata editing in detail panel', () => {
+  it('edits title, authors, and cleared series (sending empty string for Rust COALESCE) and syncs shelf & smart groups', async () => {
+    const book1 = localItem({
+      id: 'local:/books/t1.epub',
+      title: 'Old Title',
+      authors: ['Author Old'],
+      series: 'Old Series',
+      updatedAt: 200,
+    });
+    const book2 = localItem({
+      id: 'local:/books/t2.epub',
+      title: 'Companion',
+      authors: ['Author New'],
+      series: 'Old Series',
+      updatedAt: 100,
+    });
+    const upsertItem = vi.fn(async (_item: LibraryItem) => undefined);
+    const onLocalChange = vi.fn();
+    const deps = dependencies({
+      library: {
+        ...dependencies().library,
+        listItems: vi.fn(async () => [book1, book2]),
+        upsertItem,
+      },
+      onLocalChange,
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+    await view.show();
+
+    await openItemMenu(host, book1.id);
+    contextMenuItem('作品详情').click();
+    await settle();
+
+    const editBtn = host.querySelector<HTMLButtonElement>('[data-detail-action="edit-meta"]')!;
+    expect(editBtn).not.toBeNull();
+    editBtn.click();
+
+    const form = host.querySelector<HTMLFormElement>('.lightink-library-detail-edit-form')!;
+    const titleInput = form.querySelector<HTMLInputElement>('input[name="metaTitle"]')!;
+    const authorsInput = form.querySelector<HTMLInputElement>('input[name="metaAuthors"]')!;
+    const seriesInput = form.querySelector<HTMLInputElement>('input[name="metaSeries"]')!;
+
+    // Blank title is blocked with inline validation error
+    titleInput.value = '   ';
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(upsertItem).not.toHaveBeenCalled();
+    expect(
+      form.querySelector<HTMLElement>('.lightink-library-detail-edit-error')?.hidden,
+    ).toBe(false);
+
+    // Valid edit with cleared series -> sends explicit '' so Rust COALESCE overwrites old series
+    titleInput.value = 'New Title';
+    authorsInput.value = 'Author New，Second Author';
+    seriesInput.value = '';
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+
+    expect(upsertItem).toHaveBeenCalledTimes(1);
+    const savedArg = upsertItem.mock.calls[0]?.[0];
+    expect(savedArg).toBeDefined();
+    expect(savedArg?.title).toBe('New Title');
+    expect(savedArg?.authors).toEqual(['Author New', 'Second Author']);
+    expect(savedArg?.series).toBe('');
+    expect(onLocalChange).toHaveBeenCalled();
+
+    // Shelf card, detail panel, and dynamic author smart group immediately reflect changes
+    expect(itemRow(host, book1.id).textContent).toContain('New Title');
+    expect(host.querySelector('.lightink-library-detail h3')?.textContent).toBe('New Title');
+    expect(host.querySelector('.lightink-library-detail-authors')?.textContent).toBe(
+      'Author New, Second Author',
+    );
+    expect(host.querySelector('.lightink-library-detail')?.textContent).not.toContain('Old Series');
+    expandSmartGroupTypes(host);
+    expect(smartGroupButton(host, '作者：Author New')).toBeTruthy();
+    view.destroy();
+  });
+
+  it('preserves user draft on save failure, cancels on Esc without saving, and hides edit button on remote catalog items', async () => {
+    const book = localItem({
+      id: 'local:/books/retry.epub',
+      title: 'Original',
+      authors: ['Writer'],
+      updatedAt: 200,
+    });
+    const upsertItem = vi.fn(async () => {
+      throw new Error('permission denied');
+    });
+    const remoteEntry: OpdsEntry = {
+      id: 'remote-1',
+      title: 'Remote OPDS Book',
+      authors: ['Remote Author'],
+      links: [
+        {
+          href: 'https://books.example/remote.epub',
+          rel: 'http://opds-spec.org/acquisition',
+          mediaType: 'application/epub+zip',
+          acquisition: true,
+        },
+      ],
+    };
+    const deps = dependencies({
+      library: {
+        ...dependencies().library,
+        listItems: vi.fn(async () => [book]),
+        upsertItem,
+      },
+      opds: {
+        ...dependencies().opds,
+        listSources: vi.fn(async () => [source]),
+        browse: vi.fn(async () => feed({ entries: [remoteEntry] })),
+      },
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+    await view.show();
+
+    await openItemMenu(host, book.id);
+    contextMenuItem('作品详情').click();
+    await settle();
+
+    host.querySelector<HTMLButtonElement>('[data-detail-action="edit-meta"]')!.click();
+    const form = host.querySelector<HTMLFormElement>('.lightink-library-detail-edit-form')!;
+    const titleInput = form.querySelector<HTMLInputElement>('input[name="metaTitle"]')!;
+    titleInput.value = 'Edited Draft';
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+
+    // Failure keeps form open with user's draft intact
+    expect(host.querySelector('.lightink-library-detail-edit-form')).not.toBeNull();
+    expect(titleInput.value).toBe('Edited Draft');
+    expect(form.querySelector<HTMLElement>('.lightink-library-detail-edit-error')?.hidden).toBe(
+      false,
+    );
+
+    // Escape exits edit form without closing detail drawer or changing original title
+    titleInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(host.querySelector('.lightink-library-detail-edit-form')).toBeNull();
+    expect(host.querySelector<HTMLElement>('.lightink-library-detail')?.hidden).toBe(false);
+    expect(host.querySelector('.lightink-library-detail h3')?.textContent).toBe('Original');
+
+    // Open remote catalog -> local sort/select controls are absent and remote item detail is read-only
+    host.querySelector<HTMLButtonElement>(`[data-source-id="${source.id}"]`)!.click();
+    await settle();
+    expect(isShown(host.querySelector('.lightink-library-shelf-controls'))).toBe(false);
+    const remoteCard = host.querySelector<HTMLButtonElement>('.lightink-library-item')!;
+    remoteCard.click();
+    await settle();
+    expect(host.querySelector('[data-detail-action="edit-meta"]')).toBeNull();
+    view.destroy();
+  });
+
+  it('supports batch add-to-group, batch tag assignment, and batch mark finished/reading', async () => {
+    const b1 = localItem({ id: 'local:/books/bg1.epub', title: 'Batch One', localPath: '/books/bg1.epub', updatedAt: 200 });
+    const b2 = localItem({ id: 'local:/books/bg2.epub', title: 'Batch Two', localPath: '/books/bg2.epub', updatedAt: 100 });
+    const progressData = new Map<string, string>();
+    const progressStorage: ProgressStorage = {
+      getItem: (key) => progressData.get(key) ?? null,
+      setItem: (key, value) => {
+        progressData.set(key, value);
+      },
+      removeItem: (key) => {
+        progressData.delete(key);
+      },
+    };
+    saveReadingProgress(progressStorage, '/books/bg1.epub', {
+      version: 2,
+      kind: 'flow',
+      index: 2,
+      ratio: 0.4,
+      total: 10,
+      updatedAt: 500,
+    });
+    const { deps, library } = collectionDependencies({
+      items: [b1, b2],
+      getProgress: bindLibraryProgress(progressStorage),
+    });
+    const tagList: LibraryTag[] = [{ id: 'tag-1', name: '经典', createdAt: 1, updatedAt: 1 }];
+    const tagMem: LibraryTagMembership[] = [];
+    const setItemTags = vi.fn(async (itemId: string, tagIds: readonly string[]) => {
+      for (let i = tagMem.length - 1; i >= 0; i -= 1) {
+        if (tagMem[i]?.itemId === itemId) tagMem.splice(i, 1);
+      }
+      for (const tagId of tagIds) tagMem.push({ itemId, tagId });
+    });
+    const mergedDeps: LibraryViewDependencies = {
+      ...deps,
+      progressStorage,
+      library: {
+        ...deps.library,
+        listTags: vi.fn(async () => [...tagList]),
+        listTagMemberships: vi.fn(async () => [...tagMem]),
+        setItemTags,
+      },
+    };
+    const grp = await library.createGroup!('待读');
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, mergedDeps);
+    await view.show();
+
+    // Batch add to group
+    host.querySelector<HTMLButtonElement>('[data-library-select-toggle]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-batch-action="select-all"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-batch-action="group"]')!.click();
+    const grpBox = document.querySelector<HTMLInputElement>(
+      `.lightink-library-membership-options input[value="${grp.id}"]`,
+    )!;
+    grpBox.checked = true;
+    document
+      .querySelector<HTMLFormElement>('.lightink-library-membership-dialog')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(library.setGroupMember).toHaveBeenCalledWith(grp.id, b1.id, true);
+    expect(library.setGroupMember).toHaveBeenCalledWith(grp.id, b2.id, true);
+
+    // Batch tags
+    host.querySelector<HTMLButtonElement>('[data-library-select-toggle]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-batch-action="select-all"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-batch-action="tags"]')!.click();
+    const tagBox = document.querySelector<HTMLInputElement>(
+      '.lightink-library-tag-options input[value="tag-1"]',
+    )!;
+    tagBox.checked = true;
+    tagBox.dispatchEvent(new Event('change', { bubbles: true }));
+    document
+      .querySelector<HTMLFormElement>('.lightink-library-tag-form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(setItemTags).toHaveBeenCalledWith(b1.id, ['tag-1']);
+    expect(setItemTags).toHaveBeenCalledWith(b2.id, ['tag-1']);
+
+    // Batch mark finished (b1 has progress -> succeeds; b2 unread -> skipped)
+    host.querySelector<HTMLButtonElement>('[data-library-select-toggle]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-batch-action="select-all"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-batch-action="mark-finished"]')!.click();
+    await settle();
+    expect(loadReadingProgress(progressStorage, '/books/bg1.epub')?.status).toBe('finished');
     view.destroy();
   });
 });

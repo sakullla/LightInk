@@ -101,6 +101,26 @@ import {
 } from './library-theme.js';
 import { createTagEditor, type TagEditor } from './tag-editor.js';
 import { projectLibraryHomeReading } from './library-home.js';
+import {
+  compareShelfDisplayItems,
+  defaultSortDirectionFor,
+  loadShelfViewState,
+  normalizeBookMetadataEdit,
+  saveShelfSortDirection,
+  saveShelfSortKey,
+  saveShelfViewMode,
+  SHELF_SORT_KEYS,
+  type ShelfSortDirection,
+  type ShelfSortKey,
+  type ShelfViewMode,
+} from './library-shelf-state.js';
+import {
+  formatBatchSummary,
+  pruneSelectionIds,
+  runBatchOperation,
+  selectRangeIds,
+  toggleSelectionId,
+} from './library-batch.js';
 
 type Locale = 'en' | 'zh-CN';
 type LibrarySection = 'shelf' | 'sources' | 'manage';
@@ -319,6 +339,48 @@ interface Labels {
   onboardingAddSource: string;
   onboardingSkip: string;
   onboardingStart: string;
+  sortBy: string;
+  sortRecent: string;
+  sortTitle: string;
+  sortAuthor: string;
+  sortUpdated: string;
+  sortProgress: string;
+  sortAscending: string;
+  sortDescending: string;
+  viewMode: string;
+  viewGrid: string;
+  viewList: string;
+  activeFiltersCount: string;
+  clearFilters: string;
+  removeFilter: string;
+  multiSelect: string;
+  exitMultiSelect: string;
+  selectedCount: string;
+  selectAll: string;
+  deselectAll: string;
+  batchActions: string;
+  batchAddToGroup: string;
+  batchManageTags: string;
+  batchMarkFinished: string;
+  batchMarkReading: string;
+  batchKeepOffline: string;
+  batchRemoveOffline: string;
+  batchOfflineManagedOnly: string;
+  batchRemove: string;
+  batchRemoveConfirm: string;
+  batchSucceeded: string;
+  batchSkipped: string;
+  batchFailed: string;
+  batchFailedReason: string;
+  batchNothingChanged: string;
+  batchGroupTitle: string;
+  batchTagsTitle: string;
+  editMetadata: string;
+  metaTitle: string;
+  metaAuthors: string;
+  metaAuthorsHint: string;
+  metaSeries: string;
+  metaTitleRequired: string;
 }
 
 const LABELS: Record<Locale, Labels> = {
@@ -531,6 +593,49 @@ const LABELS: Record<Locale, Labels> = {
     onboardingAddSource: 'Add a book source',
     onboardingSkip: 'Skip',
     onboardingStart: 'Get started',
+    sortBy: 'Sort by',
+    sortRecent: 'Recent activity',
+    sortTitle: 'Title',
+    sortAuthor: 'Author',
+    sortUpdated: 'Date updated',
+    sortProgress: 'Reading progress',
+    sortAscending: 'Sort ascending',
+    sortDescending: 'Sort descending',
+    viewMode: 'View mode',
+    viewGrid: 'Cover wall',
+    viewList: 'Compact list',
+    activeFiltersCount: '{count} books',
+    clearFilters: 'Clear filters',
+    removeFilter: 'Remove filter',
+    multiSelect: 'Select',
+    exitMultiSelect: 'Done',
+    selectedCount: '{count} selected',
+    selectAll: 'Select all',
+    deselectAll: 'Deselect all',
+    batchActions: 'Batch actions',
+    batchAddToGroup: 'Add to groups',
+    batchManageTags: 'Tags',
+    batchMarkFinished: 'Mark finished',
+    batchMarkReading: 'Mark reading',
+    batchKeepOffline: 'Keep offline',
+    batchRemoveOffline: 'Remove offline',
+    batchOfflineManagedOnly: 'Only managed books support offline pinning',
+    batchRemove: 'Remove',
+    batchRemoveConfirm:
+      'Remove {count} selected books from the library? This removes their library entries, groups, tags, and progress. Original files on disk are not deleted.',
+    batchSucceeded: '{count} updated',
+    batchSkipped: '{count} skipped',
+    batchFailed: '{count} failed',
+    batchFailedReason: '{reason}',
+    batchNothingChanged: 'no books changed',
+    batchGroupTitle: 'Add {count} selected books to groups',
+    batchTagsTitle: 'Edit tags for {count} selected books',
+    editMetadata: 'Edit info',
+    metaTitle: 'Title',
+    metaAuthors: 'Authors',
+    metaAuthorsHint: 'Separate multiple authors with commas',
+    metaSeries: 'Series',
+    metaTitleRequired: 'Title cannot be empty.',
   },
   'zh-CN': {
     library: '书库',
@@ -740,6 +845,49 @@ const LABELS: Record<Locale, Labels> = {
     onboardingAddSource: '添加书源',
     onboardingSkip: '跳过',
     onboardingStart: '开始使用',
+    sortBy: '排序方式',
+    sortRecent: '最近活动',
+    sortTitle: '书名',
+    sortAuthor: '作者',
+    sortUpdated: '加入/更新时间',
+    sortProgress: '阅读进度',
+    sortAscending: '升序排列',
+    sortDescending: '降序排列',
+    viewMode: '视图切换',
+    viewGrid: '封面墙',
+    viewList: '紧凑列表',
+    activeFiltersCount: '共 {count} 本',
+    clearFilters: '清除筛选',
+    removeFilter: '移除筛选',
+    multiSelect: '多选',
+    exitMultiSelect: '退出多选',
+    selectedCount: '已选 {count} 本',
+    selectAll: '全选',
+    deselectAll: '取消全选',
+    batchActions: '批量操作',
+    batchAddToGroup: '加入分组',
+    batchManageTags: '管理标签',
+    batchMarkFinished: '标为读完',
+    batchMarkReading: '标为在读',
+    batchKeepOffline: '保留离线',
+    batchRemoveOffline: '取消离线',
+    batchOfflineManagedOnly: '仅受管书籍支持离线保留',
+    batchRemove: '移出书库',
+    batchRemoveConfirm:
+      '将选中的 {count} 本书移出书库？这会移除书库条目及其分组、标签和进度，不会删除磁盘上的原始文件。',
+    batchSucceeded: '成功 {count} 本',
+    batchSkipped: '跳过 {count} 本',
+    batchFailed: '失败 {count} 本',
+    batchFailedReason: '{reason}',
+    batchNothingChanged: '未变更任何书籍',
+    batchGroupTitle: '将已选 {count} 本书加入分组',
+    batchTagsTitle: '批量编辑 {count} 本书的标签',
+    editMetadata: '编辑信息',
+    metaTitle: '书名',
+    metaAuthors: '作者',
+    metaAuthorsHint: '多位作者可用逗号或顿号分隔',
+    metaSeries: '系列',
+    metaTitleRequired: '书名不能为空。',
   },
 };
 
@@ -788,6 +936,7 @@ export interface LibraryViewDependencies {
         | 'renameTag'
         | 'deleteTag'
         | 'setItemTags'
+        | 'upsertItem'
       >
     >;
   readonly getLocale: () => Locale;
@@ -1172,11 +1321,13 @@ function itemAuthors(item: LibraryItem): readonly string[] {
   return Array.isArray(item.authors) ? item.authors : [];
 }
 
-/** Shelf search matches title or author, same rule as the search field. */
+/** Shelf search matches title, author, or series, same rule as the search field. */
 function matchesShelfQuery(item: LibraryItem, query: string): boolean {
   const lowered = query.trim().toLocaleLowerCase();
   if (lowered === '') return true;
-  return `${itemTitle(item)}\n${itemAuthors(item).join('\n')}`.toLocaleLowerCase().includes(lowered);
+  return `${itemTitle(item)}\n${itemAuthors(item).join('\n')}\n${item.series ?? ''}`
+    .toLocaleLowerCase()
+    .includes(lowered);
 }
 
 /** Stable signed hash so a title keeps its jacket colour and motif across reloads. */
@@ -1418,6 +1569,21 @@ function libraryThemeLabel(labels: Labels, id: LibraryThemeId): string {
       return labels.themeWalnut;
     case 'ink':
       return labels.themeInk;
+  }
+}
+
+function sortKeyLabel(labels: Labels, key: ShelfSortKey): string {
+  switch (key) {
+    case 'recent':
+      return labels.sortRecent;
+    case 'title':
+      return labels.sortTitle;
+    case 'author':
+      return labels.sortAuthor;
+    case 'updated':
+      return labels.sortUpdated;
+    case 'progress':
+      return labels.sortProgress;
   }
 }
 
@@ -1970,6 +2136,80 @@ export function createLibraryView(
   const shelfHeadCount = doc.createElement('span');
   shelfHeadCount.className = 'lightink-library-shelf-head-count';
   shelfHead.append(shelfHeadTitle, shelfHeadCount);
+  // R1/R2：本地书架控制条（排序维度、升降序、封面墙/紧凑列表、多选入口），仅本地书架展示。
+  const shelfControls = doc.createElement('div');
+  shelfControls.className = 'lightink-library-shelf-controls';
+  shelfControls.hidden = true;
+  const sortGroup = doc.createElement('div');
+  sortGroup.className = 'lightink-library-sort-group';
+  const sortSelect = doc.createElement('select');
+  sortSelect.className = 'lightink-library-sort-select';
+  sortSelect.dataset.librarySort = '';
+  const sortOptions = new Map<ShelfSortKey, HTMLOptionElement>();
+  for (const key of SHELF_SORT_KEYS) {
+    const option = doc.createElement('option');
+    option.value = key;
+    sortOptions.set(key, option);
+    sortSelect.appendChild(option);
+  }
+  const sortDirButton = button(doc, '↓', 'lightink-library-icon-button lightink-library-sort-dir');
+  sortDirButton.dataset.librarySortDir = 'desc';
+  sortGroup.append(sortSelect, sortDirButton);
+  const viewModeGroup = doc.createElement('div');
+  viewModeGroup.className = 'lightink-library-view-mode';
+  viewModeGroup.dataset.libraryViewMode = '';
+  viewModeGroup.setAttribute('role', 'group');
+  const viewGridButton = button(doc, '', 'lightink-library-view-mode-btn');
+  viewGridButton.dataset.viewMode = 'grid';
+  const viewListButton = button(doc, '', 'lightink-library-view-mode-btn');
+  viewListButton.dataset.viewMode = 'list';
+  viewModeGroup.append(viewGridButton, viewListButton);
+  const selectToggleButton = button(doc, '', 'lightink-library-select-toggle');
+  selectToggleButton.dataset.librarySelectToggle = '';
+  selectToggleButton.setAttribute('aria-pressed', 'false');
+  shelfControls.append(sortGroup, viewModeGroup, selectToggleButton);
+
+  // R1：聚合筛选芯片条（预设/自定义分组/智能分组/标签/搜索词 + 命中数 + 单项清除 + 一键清除）。
+  const activeFiltersHost = doc.createElement('div');
+  activeFiltersHost.className = 'lightink-library-active-filters';
+  activeFiltersHost.hidden = true;
+
+  // R2：多选批量操作栏。
+  const batchBar = doc.createElement('div');
+  batchBar.className = 'lightink-library-batch-bar';
+  batchBar.setAttribute('role', 'toolbar');
+  batchBar.hidden = true;
+  const batchSummaryEl = doc.createElement('span');
+  batchSummaryEl.className = 'lightink-library-batch-count';
+  const batchSelectAllBtn = button(doc, '', 'lightink-library-batch-btn');
+  batchSelectAllBtn.dataset.batchAction = 'select-all';
+  const batchGroupBtn = button(doc, '', 'lightink-library-batch-btn');
+  batchGroupBtn.dataset.batchAction = 'group';
+  const batchTagsBtn = button(doc, '', 'lightink-library-batch-btn');
+  batchTagsBtn.dataset.batchAction = 'tags';
+  const batchFinishedBtn = button(doc, '', 'lightink-library-batch-btn');
+  batchFinishedBtn.dataset.batchAction = 'mark-finished';
+  const batchReadingBtn = button(doc, '', 'lightink-library-batch-btn');
+  batchReadingBtn.dataset.batchAction = 'mark-reading';
+  const batchOfflineBtn = button(doc, '', 'lightink-library-batch-btn');
+  batchOfflineBtn.dataset.batchAction = 'offline';
+  const batchRemoveBtn = button(doc, '', 'lightink-library-batch-btn lightink-library-danger');
+  batchRemoveBtn.dataset.batchAction = 'remove';
+  const batchExitBtn = button(doc, '', 'lightink-library-batch-btn lightink-library-batch-exit');
+  batchExitBtn.dataset.batchAction = 'exit';
+  const batchActionsGroup = doc.createElement('div');
+  batchActionsGroup.className = 'lightink-library-batch-actions';
+  batchActionsGroup.append(
+    batchSelectAllBtn,
+    batchGroupBtn,
+    batchTagsBtn,
+    batchFinishedBtn,
+    batchReadingBtn,
+    batchOfflineBtn,
+    batchRemoveBtn,
+    batchExitBtn,
+  );
+  batchBar.append(batchSummaryEl, batchActionsGroup);
   const shelfToolbar = doc.createElement('div');
   shelfToolbar.className = 'lightink-library-shelf-toolbar';
   shelfToolbar.hidden = true;
@@ -2099,7 +2339,7 @@ export function createLibraryView(
   const detailBackdrop = doc.createElement('div');
   detailBackdrop.className = 'lightink-library-detail-backdrop';
   detailBackdrop.hidden = true;
-  booksHost.append(booksHeading, shelfHead, itemList);
+  booksHost.append(booksHeading, shelfHead, shelfControls, activeFiltersHost, batchBar, itemList);
   home.append(continueHost, booksHost);
   workArea.append(home, detail);
   body.append(navPane, content);
@@ -2181,6 +2421,7 @@ export function createLibraryView(
   let tagFilterQuery = '';
   let tagDialogMode:
     | { readonly kind: 'assign'; readonly itemId: string }
+    | { readonly kind: 'batch-assign'; readonly itemIds: readonly string[] }
     | { readonly kind: 'create' }
     | { readonly kind: 'rename'; readonly tagId: string }
     | { readonly kind: 'delete'; readonly tagId: string }
@@ -2191,6 +2432,19 @@ export function createLibraryView(
     | { readonly kind: 'rename'; readonly groupId: string }
     | null = null;
   let membershipItemId: string | null = null;
+  let membershipBatchItemIds: readonly string[] | null = null;
+  const initialShelfState = loadShelfViewState(deps.themeStorage);
+  let shelfSortKey: ShelfSortKey = initialShelfState.sortKey;
+  let shelfSortDir: ShelfSortDirection = initialShelfState.sortDir;
+  let shelfViewMode: ShelfViewMode = initialShelfState.viewMode;
+  let multiSelectActive = false;
+  let selectedIds = new Set<string>();
+  let selectionAnchorId: string | null = null;
+  let batchBusy = false;
+  let detailEditingItemId: string | null = null;
+  let detailEditDraft: { title: string; authors: string; series: string } | null = null;
+  let detailEditError = '';
+  let detailEditSaving = false;
   let pendingAddItemId: string | null = null;
   let ignoreGroupBackdrop = false;
   let ignoreSourceBackdrop = false;
@@ -2835,6 +3089,7 @@ export function createLibraryView(
 
   /** 点选标签过滤书墙：再点同一标签取消；与分组筛选叠加（AND）。 */
   function applyTagFilter(tagId: string): void {
+    resetMultiSelect();
     selectedTagId = selectedTagId !== tagId ? tagId : null;
     closeFilterSheet();
     closeGroupsSheet();
@@ -2862,9 +3117,45 @@ export function createLibraryView(
     tagEditor.setOptions(tags, checked, labels().noTags);
   }
 
+  function batchTagStates(itemIds: readonly string[]): {
+    readonly common: Set<string>;
+    readonly partial: Set<string>;
+  } {
+    const common = new Set<string>();
+    const partial = new Set<string>();
+    if (itemIds.length === 0) return { common, partial };
+    for (const tag of tags) {
+      let hits = 0;
+      for (const itemId of itemIds) {
+        if (tagMemberships.some((entry) => entry.itemId === itemId && entry.tagId === tag.id)) {
+          hits += 1;
+        }
+      }
+      if (hits === itemIds.length) common.add(tag.id);
+      else if (hits > 0) partial.add(tag.id);
+    }
+    return { common, partial };
+  }
+
+  function applyBatchTagMixedMarks(partial: ReadonlySet<string>): void {
+    for (const checkbox of tagEditor.form.querySelectorAll<HTMLInputElement>(
+      'input[name="tag"]',
+    )) {
+      if (partial.has(checkbox.value)) {
+        checkbox.indeterminate = true;
+        checkbox.dataset.mixed = 'true';
+      } else {
+        checkbox.indeterminate = false;
+        checkbox.dataset.mixed = 'false';
+      }
+    }
+  }
+
   function openTagDialog(mode: NonNullable<typeof tagDialogMode>): void {
     tagDialogMode = mode;
     const l = labels();
+    const batchStates =
+      mode.kind === 'batch-assign' ? batchTagStates(mode.itemIds) : null;
     const assigned =
       mode.kind === 'assign'
         ? new Set(
@@ -2872,12 +3163,20 @@ export function createLibraryView(
               .filter((entry) => entry.itemId === mode.itemId)
               .map((entry) => entry.tagId),
           )
-        : new Set<string>();
-    if (mode.kind === 'assign') {
-      const display = items.find((candidate) => candidate.item.id === mode.itemId);
-      const title = display === undefined ? '' : `: ${displayBookTitle(display.item)}`;
+        : batchStates !== null
+          ? batchStates.common
+          : new Set<string>();
+    if (mode.kind === 'assign' || mode.kind === 'batch-assign') {
+      const titleText =
+        mode.kind === 'batch-assign'
+          ? l.batchTagsTitle.replace('{count}', String(mode.itemIds.length))
+          : (() => {
+              const display = items.find((candidate) => candidate.item.id === mode.itemId);
+              const title = display === undefined ? '' : `: ${displayBookTitle(display.item)}`;
+              return `${l.manageTags}${title}`;
+            })();
       tagEditor.open({
-        title: `${l.manageTags}${title}`,
+        title: titleText,
         message: '',
         showMessage: false,
         showName: false,
@@ -2899,6 +3198,9 @@ export function createLibraryView(
         cancelLabel: l.cancel,
         focus: 'assign',
       });
+      if (batchStates !== null) {
+        applyBatchTagMixedMarks(batchStates.partial);
+      }
     } else if (mode.kind === 'create') {
       tagEditor.open({
         title: l.newTag,
@@ -2974,7 +3276,11 @@ export function createLibraryView(
     header.setAttribute('inert', '');
     body.setAttribute('inert', '');
     tagEditor.focusField(
-      mode.kind === 'assign' ? 'assign' : mode.kind === 'delete' ? 'delete' : 'name',
+      mode.kind === 'assign' || mode.kind === 'batch-assign'
+        ? 'assign'
+        : mode.kind === 'delete'
+          ? 'delete'
+          : 'name',
     );
   }
 
@@ -2986,11 +3292,21 @@ export function createLibraryView(
       return;
     }
     try {
+      const mixedBefore = new Set(
+        Array.from(
+          tagEditor.form.querySelectorAll<HTMLInputElement>(
+            'input[name="tag"][data-mixed="true"]',
+          ),
+        ).map((input) => input.value),
+      );
       const created = await deps.library.createTag(name);
       mergeTag(created);
       const checked = checkedTagIds();
       checked.add(created.id);
       renderTagOptions(checked);
+      if (tagDialogMode?.kind === 'batch-assign') {
+        applyBatchTagMixedMarks(mixedBefore);
+      }
       tagEditor.setCreateDraft('');
       renderGroups();
       renderItems();
@@ -3010,6 +3326,39 @@ export function createLibraryView(
   async function submitTagDialog(): Promise<void> {
     const mode = tagDialogMode;
     if (mode === null) return;
+    if (mode.kind === 'batch-assign') {
+      if (deps.library.setItemTags === undefined) {
+        closeTagDialog();
+        return;
+      }
+      const addIds = new Set<string>();
+      const removeIds = new Set<string>();
+      for (const checkbox of tagEditor.form.querySelectorAll<HTMLInputElement>(
+        'input[name="tag"]',
+      )) {
+        if (checkbox.dataset.mixed === 'true') continue;
+        if (checkbox.checked) addIds.add(checkbox.value);
+        else removeIds.add(checkbox.value);
+      }
+      const targets = mode.itemIds
+        .map((id) => items.find((candidate) => candidate.item.id === id))
+        .filter((entry): entry is DisplayItem => entry !== undefined);
+      closeTagDialog();
+      await runBatchAndReport(labels().batchManageTags, targets, async (display) => {
+        const current = new Set(
+          tagMemberships
+            .filter((entry) => entry.itemId === display.item.id)
+            .map((entry) => entry.tagId),
+        );
+        for (const id of addIds) current.add(id);
+        for (const id of removeIds) current.delete(id);
+        const nextIds = Array.from(current);
+        await deps.library.setItemTags!(display.item.id, nextIds);
+        tagMemberships = tagMemberships.filter((entry) => entry.itemId !== display.item.id);
+        tagMemberships.push(...nextIds.map((tagId) => ({ tagId, itemId: display.item.id })));
+      });
+      return;
+    }
     if (mode.kind === 'assign') {
       if (deps.library.setItemTags === undefined) {
         closeTagDialog();
@@ -3283,17 +3632,13 @@ export function createLibraryView(
   }
 
   function compareShelfItems(left: DisplayItem, right: DisplayItem): number {
-    const recency = shelfRecency(right) - shelfRecency(left);
-    if (recency !== 0) {
-      return recency;
-    }
-    const title = itemTitle(left.item).localeCompare(itemTitle(right.item), undefined, {
-      sensitivity: 'base',
-    });
-    if (title !== 0) {
-      return title;
-    }
-    return left.item.id.localeCompare(right.item.id);
+    return compareShelfDisplayItems(
+      { item: left.item, recency: shelfRecency(left), progress: progressFor(left) },
+      { item: right.item, recency: shelfRecency(right), progress: progressFor(right) },
+      shelfSortKey,
+      shelfSortDir,
+      deps.getLocale(),
+    );
   }
 
   function shelfQuery(): string {
@@ -3315,6 +3660,314 @@ export function createLibraryView(
       return filtered;
     }
     return filtered.slice().sort(compareShelfItems);
+  }
+
+  function resetMultiSelect(): void {
+    multiSelectActive = false;
+    selectedIds = new Set();
+    selectionAnchorId = null;
+  }
+
+  function exitMultiSelect(): void {
+    if (!multiSelectActive && selectedIds.size === 0) return;
+    resetMultiSelect();
+    syncShelfControls();
+    syncBatchBar();
+    renderContinueBar();
+    renderItems();
+  }
+
+  function selectedShelfDisplays(): DisplayItem[] {
+    const shown = visibleItems();
+    return shown.filter((display) => selectedIds.has(display.item.id));
+  }
+
+  function handleShelfCardSelection(itemId: string, mode: 'toggle' | 'range'): void {
+    if (activeSection !== 'shelf' || catalogActive()) return;
+    const wasActive = multiSelectActive;
+    multiSelectActive = true;
+    const orderedIds = visibleItems().map((display) => display.item.id);
+    if (mode === 'range') {
+      selectedIds = selectRangeIds(orderedIds, selectionAnchorId, itemId, selectedIds);
+    } else {
+      selectedIds = toggleSelectionId(selectedIds, itemId);
+    }
+    selectionAnchorId = itemId;
+    if (!wasActive) {
+      renderContinueBar();
+    }
+    syncShelfControls();
+    syncBatchBar();
+    renderItems();
+  }
+
+  function syncShelfControls(): void {
+    const l = labels();
+    const localShelf = activeSection === 'shelf' && !catalogActive();
+    const hasBooks = shelfItems.length > 0 || items.length > 0;
+    shelfControls.hidden =
+      !localShelf ||
+      !hasBooks ||
+      status.dataset.status === 'error' ||
+      status.dataset.status === 'loading';
+    sortSelect.setAttribute('aria-label', l.sortBy);
+    for (const [key, option] of sortOptions) {
+      option.textContent = sortKeyLabel(l, key);
+    }
+    sortSelect.value = shelfSortKey;
+    sortDirButton.dataset.librarySortDir = shelfSortDir;
+    sortDirButton.textContent = shelfSortDir === 'asc' ? '↑' : '↓';
+    const dirLabel = shelfSortDir === 'asc' ? l.sortAscending : l.sortDescending;
+    sortDirButton.title = dirLabel;
+    sortDirButton.setAttribute('aria-label', dirLabel);
+    sortDirButton.setAttribute('aria-pressed', String(shelfSortDir === 'asc'));
+    viewModeGroup.setAttribute('aria-label', l.viewMode);
+    viewGridButton.textContent = l.viewGrid;
+    viewGridButton.title = l.viewGrid;
+    viewGridButton.setAttribute('aria-label', l.viewGrid);
+    viewGridButton.classList.toggle('is-active', shelfViewMode === 'grid');
+    viewGridButton.setAttribute('aria-pressed', String(shelfViewMode === 'grid'));
+    viewListButton.textContent = l.viewList;
+    viewListButton.title = l.viewList;
+    viewListButton.setAttribute('aria-label', l.viewList);
+    viewListButton.classList.toggle('is-active', shelfViewMode === 'list');
+    viewListButton.setAttribute('aria-pressed', String(shelfViewMode === 'list'));
+    selectToggleButton.textContent = multiSelectActive ? l.exitMultiSelect : l.multiSelect;
+    selectToggleButton.title = selectToggleButton.textContent;
+    selectToggleButton.classList.toggle('is-active', multiSelectActive);
+    selectToggleButton.setAttribute('aria-pressed', String(multiSelectActive));
+    itemList.dataset.viewMode = localShelf ? shelfViewMode : 'grid';
+    itemList.setAttribute('aria-multiselectable', localShelf && multiSelectActive ? 'true' : 'false');
+    root.dataset.libraryMultiSelect = localShelf && multiSelectActive ? 'true' : 'false';
+  }
+
+  function syncBatchBar(): void {
+    const l = labels();
+    const localShelf = activeSection === 'shelf' && !catalogActive();
+    const shown = localShelf ? visibleItems() : [];
+    const validIds = new Set(shown.map((display) => display.item.id));
+    selectedIds = pruneSelectionIds(selectedIds, validIds);
+    const active = localShelf && (multiSelectActive || selectedIds.size > 0);
+    batchBar.hidden = !active;
+    if (!active) return;
+
+    batchBar.setAttribute('aria-label', l.batchActions);
+    const count = selectedIds.size;
+    const allSelected = shown.length > 0 && count === shown.length;
+    batchSummaryEl.textContent = l.selectedCount.replace('{count}', String(count));
+    batchSelectAllBtn.textContent = allSelected ? l.deselectAll : l.selectAll;
+    batchSelectAllBtn.disabled = batchBusy || shown.length === 0;
+
+    const chosen = selectedShelfDisplays();
+    const noneSelected = count === 0;
+    batchGroupBtn.textContent = l.batchAddToGroup;
+    batchGroupBtn.disabled =
+      batchBusy ||
+      noneSelected ||
+      (deps.library.setGroupMember === undefined && deps.library.setItemGroups === undefined);
+
+    batchTagsBtn.textContent = l.batchManageTags;
+    batchTagsBtn.disabled = batchBusy || noneSelected || deps.library.setItemTags === undefined;
+
+    batchFinishedBtn.textContent = l.batchMarkFinished;
+    batchFinishedBtn.disabled = batchBusy || noneSelected || continueStorage() === null;
+
+    batchReadingBtn.textContent = l.batchMarkReading;
+    batchReadingBtn.disabled = batchBusy || noneSelected || continueStorage() === null;
+
+    const managedChosen = chosen.filter((display) => isManagedItem(display.item));
+    const allManagedPinned =
+      managedChosen.length > 0 &&
+      managedChosen.every((display) => display.item.offlinePinned === true);
+    batchOfflineBtn.textContent = allManagedPinned ? l.batchRemoveOffline : l.batchKeepOffline;
+    const offlineUnavailable =
+      deps.library.setOfflinePinned === undefined || managedChosen.length === 0;
+    batchOfflineBtn.disabled = batchBusy || noneSelected || offlineUnavailable;
+    batchOfflineBtn.title =
+      !noneSelected && managedChosen.length === 0
+        ? l.batchOfflineManagedOnly
+        : batchOfflineBtn.textContent;
+
+    batchRemoveBtn.textContent = l.batchRemove;
+    batchRemoveBtn.disabled = batchBusy || noneSelected;
+
+    batchExitBtn.textContent = l.exitMultiSelect;
+    batchExitBtn.disabled = batchBusy;
+  }
+
+  function batchSummaryLabels() {
+    const l = labels();
+    return {
+      succeeded: l.batchSucceeded,
+      skipped: l.batchSkipped,
+      failed: l.batchFailed,
+      failedReason: l.batchFailedReason,
+      nothingChanged: l.batchNothingChanged,
+    };
+  }
+
+  async function runBatchAndReport(
+    actionLabel: string,
+    targets: readonly DisplayItem[],
+    worker: (display: DisplayItem) => Promise<'succeeded' | 'skipped' | void> | 'succeeded' | 'skipped' | void,
+  ): Promise<void> {
+    if (targets.length === 0 || batchBusy) return;
+    batchBusy = true;
+    syncBatchBar();
+    try {
+      const result = await runBatchOperation(
+        targets.map((display) => ({ id: display.item.id, display })),
+        (entry) => worker(entry.display),
+        (error) => errorText(error, labels().operationFailed),
+      );
+      if (result.succeeded.length > 0) {
+        deps.onLocalChange?.();
+      }
+      refreshSmartGroups();
+      renderGroups();
+      if (result.failed.length > 0) {
+        multiSelectActive = true;
+        selectedIds = new Set(result.failed.map((failure) => failure.id));
+        selectionAnchorId = result.failed[0]?.id ?? null;
+      } else {
+        resetMultiSelect();
+      }
+      renderContinueBar();
+      renderItems();
+      renderDetail();
+      const summary = formatBatchSummary(actionLabel, result, batchSummaryLabels());
+      deps.notify(summary.message, summary.kind, summary.detail);
+    } finally {
+      batchBusy = false;
+      syncShelfControls();
+      syncBatchBar();
+    }
+  }
+
+  function clearAllFilters(): void {
+    resetMultiSelect();
+    selectedGroup = 'all';
+    selectedCustomGroupId = null;
+    selectedSmartGroupId = null;
+    selectedTagId = null;
+    const hadSearch = searchInput.value !== '';
+    searchInput.value = '';
+    shelfSearchQuery = '';
+    shelfSearchEpoch = 0;
+    syncSearchClear();
+    clearCatalogSearchTimer();
+    if (hadSearch) {
+      void search();
+      return;
+    }
+    void activateShelf();
+  }
+
+  function renderActiveFiltersBar(shownCount: number): void {
+    activeFiltersHost.replaceChildren();
+    activeFiltersHost.classList.toggle('lightink-library-tag-filter-banner', selectedTagId !== null);
+    if (activeSection !== 'shelf' || catalogActive() || !shelfHomeFiltered()) {
+      activeFiltersHost.hidden = true;
+      return;
+    }
+    const l = labels();
+    const chips: Array<{ readonly key: string; readonly label: string; readonly onRemove: () => void }> = [];
+    if (selectedCustomGroupId !== null) {
+      const name =
+        groups.find((group) => group.id === selectedCustomGroupId)?.name ?? l.groups;
+      chips.push({
+        key: 'custom-group',
+        label: name,
+        onRemove: () => {
+          resetMultiSelect();
+          selectedCustomGroupId = null;
+          selectedGroup = 'all';
+          void activateShelf();
+        },
+      });
+    } else if (selectedSmartGroupId !== null) {
+      const smart = smartGroups.find((group) => group.id === selectedSmartGroupId);
+      chips.push({
+        key: 'smart-group',
+        label: smart !== undefined ? smartGroupName(smart) : l.smartGroups,
+        onRemove: () => {
+          resetMultiSelect();
+          selectedSmartGroupId = null;
+          selectedGroup = 'all';
+          void activateShelf();
+        },
+      });
+    } else if (selectedGroup !== 'all') {
+      chips.push({
+        key: 'preset',
+        label: groupLabel(l, selectedGroup),
+        onRemove: () => {
+          resetMultiSelect();
+          selectedGroup = 'all';
+          void activateShelf();
+        },
+      });
+    }
+    if (selectedTagId !== null) {
+      chips.push({
+        key: 'tag',
+        label: tagById(selectedTagId)?.name ?? l.tags,
+        onRemove: () => {
+          resetMultiSelect();
+          selectedTagId = null;
+          void activateShelf();
+        },
+      });
+    }
+    const query = shelfQuery();
+    if (query !== '') {
+      chips.push({
+        key: 'search',
+        label: `${l.search}: ${query}`,
+        onRemove: () => {
+          resetMultiSelect();
+          searchInput.value = '';
+          shelfSearchQuery = '';
+          shelfSearchEpoch = 0;
+          syncSearchClear();
+          clearCatalogSearchTimer();
+          void search();
+        },
+      });
+    }
+    if (chips.length === 0) {
+      activeFiltersHost.hidden = true;
+      return;
+    }
+    const chipsList = doc.createElement('div');
+    chipsList.className = 'lightink-library-active-filters-chips';
+    for (const entry of chips) {
+      const chip = doc.createElement('span');
+      chip.className = 'lightink-library-active-filter-chip';
+      chip.dataset.filterChip = entry.key;
+      const text = doc.createElement('span');
+      text.textContent = entry.label;
+      const remove = button(doc, '×', 'lightink-library-icon-button lightink-library-active-filter-remove');
+      const aria = `${l.removeFilter}: ${entry.label}`;
+      remove.title = aria;
+      remove.setAttribute('aria-label', aria);
+      remove.addEventListener('click', entry.onRemove);
+      chip.append(text, remove);
+      chipsList.appendChild(chip);
+    }
+    const count = doc.createElement('span');
+    count.className = 'lightink-library-active-filters-count';
+    count.textContent = l.activeFiltersCount.replace('{count}', String(shownCount));
+    const clearAll = button(
+      doc,
+      l.clearFilters,
+      'lightink-library-active-filters-clear lightink-library-tag-filter-clear',
+    );
+    clearAll.addEventListener('click', () => {
+      clearAllFilters();
+    });
+    activeFiltersHost.append(chipsList, count, clearAll);
+    activeFiltersHost.hidden = false;
   }
 
   function homeReadingProjection() {
@@ -3476,7 +4129,7 @@ export function createLibraryView(
     catalogPane.hidden = !inCatalog;
     navPane.hidden = isMobileLibraryChrome() && inCatalog;
     if (activeSection === 'shelf') {
-      booksHost.append(booksHeading, shelfHead, itemList);
+      booksHost.append(booksHeading, shelfHead, shelfControls, activeFiltersHost, batchBar, itemList);
       heading.textContent = isMobileLibraryChrome() ? labels().tabShelf : labels().library;
       // 宽屏触控仍显示标题；≤760 手机壳由 CSS 隐藏，勿对全部 chrome 强制 hidden。
       heading.hidden = !isMobileLibraryChrome();
@@ -3496,7 +4149,11 @@ export function createLibraryView(
       }
       detail.hidden = true;
       selected = null;
+      detailEditingItemId = null;
+      detailEditDraft = null;
+      detailEditError = '';
     } else if (activeSection === 'manage') {
+      resetMultiSelect();
       heading.hidden = false;
       heading.textContent = labels().manage;
       toolbar.replaceChildren();
@@ -3506,6 +4163,7 @@ export function createLibraryView(
       itemList.classList.remove('lightink-library-cover-wall');
       content.replaceChildren(status, manage.element);
     } else if (inCatalog) {
+      resetMultiSelect();
       heading.hidden = false;
       heading.textContent = catalogTitle();
       toolbar.replaceChildren();
@@ -3516,6 +4174,7 @@ export function createLibraryView(
       workArea.replaceChildren(itemList, detail);
       content.replaceChildren(navigation, status, workArea);
     } else {
+      resetMultiSelect();
       heading.hidden = false;
       heading.textContent = labels().sources;
       toolbar.replaceChildren();
@@ -3525,6 +4184,8 @@ export function createLibraryView(
       itemList.classList.remove('lightink-library-cover-wall');
       content.replaceChildren(status);
     }
+    syncShelfControls();
+    syncBatchBar();
     renderGroups();
     renderSources();
     if (inCatalog) renderCatalogTree();
@@ -3917,6 +4578,7 @@ export function createLibraryView(
   }
 
   function selectShelfGroup(group: ShelfGroup): void {
+    resetMultiSelect();
     selectedGroup = group;
     selectedCustomGroupId = null;
     selectedSmartGroupId = null;
@@ -4074,6 +4736,7 @@ export function createLibraryView(
   }
 
   function applyCustomGroup(groupId: string): void {
+    resetMultiSelect();
     if (!groups.some((group) => group.id === groupId)) {
       selectedCustomGroupId = null;
       selectedSmartGroupId = null;
@@ -4090,6 +4753,7 @@ export function createLibraryView(
   }
 
   function applySmartGroup(groupId: string): void {
+    resetMultiSelect();
     if (!smartGroups.some((group) => group.id === groupId)) {
       selectedCustomGroupId = null;
       selectedSmartGroupId = null;
@@ -4502,6 +5166,7 @@ export function createLibraryView(
       item.classList.toggle('is-active', active);
       if (active) item.setAttribute('aria-current', 'true');
       item.addEventListener('click', () => {
+        resetMultiSelect();
         selectedSmartGroupId = group.id;
         selectedCustomGroupId = null;
         void activateShelf();
@@ -5198,9 +5863,53 @@ export function createLibraryView(
 
   function closeMembershipEditor(): void {
     membershipItemId = null;
+    membershipBatchItemIds = null;
     membershipOverlay.hidden = true;
     header.removeAttribute('inert');
     body.removeAttribute('inert');
+  }
+
+  function openBatchMembershipEditor(itemIds: readonly string[]): void {
+    const custom = flattenedCustomGroups();
+    if (custom.length === 0) {
+      deps.notify(labels().noCustomGroups, 'warning');
+      return;
+    }
+    membershipItemId = null;
+    membershipBatchItemIds = [...itemIds];
+    membershipTitle.textContent = labels().batchGroupTitle.replace(
+      '{count}',
+      String(itemIds.length),
+    );
+    membershipTitle.id = 'lightink-library-membership-title';
+    membershipForm.setAttribute('aria-labelledby', membershipTitle.id);
+    membershipForm.removeAttribute('aria-label');
+    membershipOptions.replaceChildren();
+    for (const entry of custom) {
+      const label = doc.createElement('label');
+      label.style.setProperty('--lightink-group-depth', String(entry.depth));
+      const checkbox = doc.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.name = 'membership';
+      checkbox.value = entry.group.id;
+      const allAssigned = itemIds.every((itemId) =>
+        memberships.some((m) => m.itemId === itemId && m.groupId === entry.group.id),
+      );
+      checkbox.checked = allAssigned;
+      const text = doc.createElement('span');
+      text.textContent = entry.group.name;
+      label.append(checkbox, text);
+      membershipOptions.appendChild(label);
+    }
+    membershipSave.textContent = labels().saveGroups;
+    membershipCancel.textContent = labels().cancel;
+    membershipDismiss.title = labels().cancel;
+    membershipDismiss.setAttribute('aria-label', labels().cancel);
+    mountLibraryOverlay(membershipOverlay, root);
+    membershipOverlay.hidden = false;
+    header.setAttribute('inert', '');
+    body.setAttribute('inert', '');
+    membershipOptions.querySelector<HTMLInputElement>('input')?.focus();
   }
 
   function openMembershipEditor(itemId: string): void {
@@ -5214,6 +5923,7 @@ export function createLibraryView(
       deps.notify(labels().noCustomGroups, 'warning');
       return;
     }
+    membershipBatchItemIds = null;
     membershipItemId = itemId;
     membershipTitle.textContent = `${labels().organizeBook}: ${
       display === undefined ? '' : displayBookTitle(display.item)
@@ -5261,21 +5971,6 @@ export function createLibraryView(
     membershipOptions.querySelector<HTMLInputElement>('input')?.focus();
   }
 
-  function renderTagFilterBanner(): HTMLElement {
-    const bar = doc.createElement('div');
-    bar.className = 'lightink-library-tag-filter-banner';
-    const label = doc.createElement('span');
-    label.textContent = currentFilterCaption();
-    const clear = button(doc, labels().clear);
-    clear.className = 'lightink-library-tag-filter-clear';
-    clear.addEventListener('click', () => {
-      selectedTagId = null;
-      void activateShelf();
-    });
-    bar.append(label, clear);
-    return bar;
-  }
-
   function tagFilterChip(tag: LibraryTag): HTMLButtonElement {
     const chip = button(doc, tag.name, 'lightink-library-tag-chip');
     chip.dataset.tagId = tag.id;
@@ -5291,39 +5986,75 @@ export function createLibraryView(
     display: DisplayItem,
     options: { readonly selectOnClick?: boolean } = {},
   ): HTMLElement {
-    const row = button(doc, '', 'lightink-library-item lightink-library-item--cover');
+    const shelfWall = activeSection === 'shelf' && !catalogActive();
+    const listMode = shelfWall && shelfViewMode === 'list';
+    const row = button(
+      doc,
+      '',
+      listMode
+        ? 'lightink-library-item lightink-library-item--list'
+        : 'lightink-library-item lightink-library-item--cover',
+    );
     row.dataset.itemId = display.item.id;
     row.dataset.bookKind = classifyLibraryKind(display.item);
     row.setAttribute('role', 'option');
-    const selectedHere = options.selectOnClick === true && selected?.item.id === display.item.id;
+    const checkedHere = shelfWall && multiSelectActive && selectedIds.has(display.item.id);
+    const selectedHere =
+      checkedHere || (options.selectOnClick === true && selected?.item.id === display.item.id);
     row.setAttribute('aria-selected', selectedHere ? 'true' : 'false');
     row.classList.toggle('is-selected', selectedHere);
+    row.classList.toggle('is-checked', checkedHere);
     row.setAttribute('aria-keyshortcuts', 'G');
-    row.draggable = true;
-    const shelfWall = activeSection === 'shelf' && !catalogActive();
+    row.draggable = !multiSelectActive;
+    if (shelfWall && multiSelectActive) {
+      const check = doc.createElement('span');
+      check.className = 'lightink-library-select-check';
+      check.setAttribute('aria-hidden', 'true');
+      check.textContent = checkedHere ? '✓' : '';
+      row.appendChild(check);
+    }
     const cover = doc.createElement('div');
-    cover.className = 'lightink-library-cover';
-    appendCover(cover, display);
+    cover.className = listMode
+      ? 'lightink-library-cover lightink-library-cover--thumb'
+      : 'lightink-library-cover';
+    appendCover(cover, display, listMode);
     const text = doc.createElement('span');
     text.className = 'lightink-library-item-text';
     const title = doc.createElement('strong');
     title.textContent = displayBookTitle(display.item);
     text.append(title);
-    const metaParts = shelfWall
-      ? []
-      : [itemAuthors(display.item).join(', '), display.item.series].filter(
-          (part): part is string => typeof part === 'string' && part !== '',
-        );
-    if (metaParts.length > 0) {
-      const meta = doc.createElement('span');
-      meta.textContent = metaParts.join(' · ');
-      text.appendChild(meta);
+    if (listMode) {
+      const authorsEl = doc.createElement('span');
+      authorsEl.className = 'lightink-library-list-author';
+      authorsEl.textContent = itemAuthors(display.item).join(', ') || '—';
+      const formatEl = doc.createElement('span');
+      formatEl.className = 'lightink-library-list-format';
+      const ext = display.item.extension?.trim();
+      formatEl.textContent = ext !== undefined && ext !== '' ? ext.toUpperCase() : '';
+      const progressSlot = doc.createElement('span');
+      progressSlot.className = 'lightink-library-list-progress';
+      appendImportedProgress(row, progressSlot, display, { continueCue: false });
+      row.append(cover, text, authorsEl, formatEl, progressSlot);
+    } else {
+      const metaParts = shelfWall
+        ? []
+        : [itemAuthors(display.item).join(', '), display.item.series].filter(
+            (part): part is string => typeof part === 'string' && part !== '',
+          );
+      if (metaParts.length > 0) {
+        const meta = doc.createElement('span');
+        meta.textContent = metaParts.join(' · ');
+        text.appendChild(meta);
+      }
+      appendImportedProgress(row, text, display, { continueCue: false });
+      row.append(cover, text);
     }
-    appendImportedProgress(row, text, display, { continueCue: false });
-    row.append(cover, text);
     const shell = doc.createElement('div');
-    shell.className = 'lightink-library-item-shell';
+    shell.className = listMode
+      ? 'lightink-library-item-shell lightink-library-item-shell--list'
+      : 'lightink-library-item-shell';
     shell.dataset.itemId = display.item.id;
+    shell.classList.toggle('is-checked', checkedHere);
     shell.append(row, createItemMenuButton(display));
     shell.addEventListener('contextmenu', (event) => {
       event.preventDefault();
@@ -5382,7 +6113,21 @@ export function createLibraryView(
       row.addEventListener('click', () => void selectItem(display));
       row.addEventListener('dblclick', () => void openSelected(display));
     } else {
-      row.addEventListener('click', () => void openSelected(display));
+      row.addEventListener('click', (event) => {
+        if (shelfWall) {
+          if (event.shiftKey) {
+            event.preventDefault();
+            handleShelfCardSelection(display.item.id, 'range');
+            return;
+          }
+          if (event.ctrlKey || event.metaKey || multiSelectActive) {
+            event.preventDefault();
+            handleShelfCardSelection(display.item.id, 'toggle');
+            return;
+          }
+        }
+        void openSelected(display);
+      });
     }
     row.addEventListener('contextmenu', (event) => {
       event.preventDefault();
@@ -5390,6 +6135,12 @@ export function createLibraryView(
       openItemCollectionMenu(display, { x: event.clientX, y: event.clientY });
     });
     row.addEventListener('keydown', (event) => {
+      if (shelfWall && event.key === ' ' && (multiSelectActive || event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        event.stopPropagation();
+        handleShelfCardSelection(display.item.id, 'toggle');
+        return;
+      }
       if (event.key.toLocaleLowerCase() === 'g' && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         event.stopPropagation();
@@ -5409,6 +6160,7 @@ export function createLibraryView(
     if (
       activeSection !== 'shelf' ||
       shelfHomeFiltered() ||
+      multiSelectActive ||
       status.dataset.status === 'error' ||
       status.dataset.status === 'loading'
     ) {
@@ -5531,6 +6283,9 @@ export function createLibraryView(
     ) {
       showPendingWallHeading();
       renderContinueBar();
+      syncShelfControls();
+      syncBatchBar();
+      renderActiveFiltersBar(0);
       itemList.replaceChildren();
       return;
     }
@@ -5550,22 +6305,22 @@ export function createLibraryView(
       shelfHead.hidden = !unfilteredShelf || status.hidden === false || items.length === 0;
     }
     const shown = visibleItems();
+    syncShelfControls();
+    renderActiveFiltersBar(shown.length);
+    syncBatchBar();
     itemList.replaceChildren();
-    if (selectedTagId !== null && activeSection === 'shelf' && !catalogActive()) {
-      itemList.appendChild(renderTagFilterBanner());
-    }
     if (!status.hidden && shown.length === 0) {
       return;
     }
     const folders = catalogFolderDisplays();
     if (shown.length === 0) {
       const query = searchInput.value.trim();
-      const filtered =
-        query !== '' ||
+      const hasOtherFilter =
         selectedGroup !== 'all' ||
         selectedCustomGroupId !== null ||
         selectedSmartGroupId !== null ||
         selectedTagId !== null;
+      const filtered = query !== '' || hasOtherFilter;
       if (shouldShowHomeEmpty(filtered)) {
         itemList.appendChild(renderHomeEmpty());
         detail.hidden = true;
@@ -5593,7 +6348,7 @@ export function createLibraryView(
             : filtered
               ? labels().emptyFilter
               : labels().empty;
-      // 筛选（非搜索）导致的空态附带恢复动作：清掉分组/标签/智能分组回到全部。
+      // 空态恢复动作：有搜索词时提供「清除搜索」；有分组/标签筛选时同时提供一键「清除筛选」。
       const filterOnly = filtered && query === '';
       const emptyActions: EmptyStateAction[] = [];
       if (query !== '') {
@@ -5601,10 +6356,11 @@ export function createLibraryView(
           label: translate(deps.getLocale(), 'library.empty.clearSearch'),
           onClick: () => searchClear.click(),
         });
-      } else if (filterOnly && !catalogActive()) {
+      }
+      if (hasOtherFilter && !catalogActive()) {
         emptyActions.push({
           label: translate(deps.getLocale(), 'library.empty.clearFilter'),
-          onClick: () => selectShelfGroup('all'),
+          onClick: () => clearAllFilters(),
         });
       }
       itemList.appendChild(
@@ -5777,6 +6533,12 @@ export function createLibraryView(
   async function selectItem(display: DisplayItem): Promise<void> {
     const restoreFocus =
       doc.activeElement instanceof HTMLButtonElement && itemList.contains(doc.activeElement);
+    if (selected?.item.id !== display.item.id) {
+      detailEditingItemId = null;
+      detailEditDraft = null;
+      detailEditError = '';
+      detailEditSaving = false;
+    }
     selected = await ensureLinks(display);
     const index = items.findIndex((candidate) => candidate.item.id === selected?.item.id);
     if (index >= 0) items[index] = selected;
@@ -5793,6 +6555,10 @@ export function createLibraryView(
     const index = items.findIndex((candidate) => candidate.item.id === item.id);
     if (index >= 0) {
       items[index] = { ...items[index]!, item };
+    }
+    const shelfIndex = shelfItems.findIndex((candidate) => candidate.item.id === item.id);
+    if (shelfIndex >= 0) {
+      shelfItems[shelfIndex] = { ...shelfItems[shelfIndex]!, item };
     }
     if (selected?.item.id === item.id) {
       selected = { ...selected, item };
@@ -5887,7 +6653,181 @@ export function createLibraryView(
 
   function closeDetail(): void {
     selected = null;
+    detailEditingItemId = null;
+    detailEditDraft = null;
+    detailEditError = '';
+    detailEditSaving = false;
     renderDetail();
+  }
+
+  function cancelDetailMetadataEdit(): void {
+    detailEditingItemId = null;
+    detailEditDraft = null;
+    detailEditError = '';
+    detailEditSaving = false;
+    renderDetail();
+  }
+
+  function canEditItemMetadata(display: DisplayItem): boolean {
+    return (
+      !catalogActive() &&
+      display.entry === undefined &&
+      isLocalItem(display.item) &&
+      deps.library.upsertItem !== undefined
+    );
+  }
+
+  function startDetailMetadataEdit(display: DisplayItem): void {
+    if (!canEditItemMetadata(display)) return;
+    detailEditingItemId = display.item.id;
+    detailEditDraft = {
+      title: display.item.title,
+      authors: itemAuthors(display.item).join(', '),
+      series: display.item.series?.trim() ?? '',
+    };
+    detailEditError = '';
+    detailEditSaving = false;
+    renderDetail();
+    const titleInput = detail.querySelector<HTMLInputElement>('input[name="metaTitle"]');
+    titleInput?.focus();
+    titleInput?.select();
+  }
+
+  function appendDetailMetadataEditor(display: DisplayItem): void {
+    const l = labels();
+    const draft = detailEditDraft ?? {
+      title: display.item.title,
+      authors: itemAuthors(display.item).join(', '),
+      series: display.item.series?.trim() ?? '',
+    };
+    const form = doc.createElement('form');
+    form.className = 'lightink-library-detail-edit-form';
+    form.noValidate = true;
+
+    const makeField = (
+      name: string,
+      labelText: string,
+      value: string,
+      placeholder = '',
+    ): { readonly wrap: HTMLLabelElement; readonly input: HTMLInputElement } => {
+      const wrap = doc.createElement('label');
+      wrap.className = 'lightink-library-field';
+      const caption = doc.createElement('span');
+      caption.textContent = labelText;
+      const input = doc.createElement('input');
+      input.type = 'text';
+      input.name = name;
+      input.value = value;
+      input.autocomplete = 'off';
+      if (placeholder !== '') input.placeholder = placeholder;
+      wrap.append(caption, input);
+      return { wrap, input };
+    };
+
+    const titleField = makeField('metaTitle', l.metaTitle, draft.title);
+    titleField.input.required = true;
+    const authorsField = makeField('metaAuthors', l.metaAuthors, draft.authors, l.metaAuthorsHint);
+    const seriesField = makeField('metaSeries', l.metaSeries, draft.series);
+
+    const errorEl = doc.createElement('p');
+    errorEl.className = 'lightink-library-detail-edit-error';
+    errorEl.setAttribute('role', 'alert');
+    errorEl.textContent = detailEditError;
+    errorEl.hidden = detailEditError === '';
+    if (detailEditError !== '') {
+      titleField.input.setAttribute('aria-invalid', String(titleField.input.value.trim() === ''));
+    }
+
+    const syncDraft = (): void => {
+      detailEditDraft = {
+        title: titleField.input.value,
+        authors: authorsField.input.value,
+        series: seriesField.input.value,
+      };
+    };
+    titleField.input.addEventListener('input', () => {
+      syncDraft();
+      if (detailEditError !== '' && titleField.input.value.trim() !== '') {
+        detailEditError = '';
+        errorEl.textContent = '';
+        errorEl.hidden = true;
+        titleField.input.removeAttribute('aria-invalid');
+      }
+    });
+    authorsField.input.addEventListener('input', syncDraft);
+    seriesField.input.addEventListener('input', syncDraft);
+
+    const editActions = doc.createElement('div');
+    editActions.className = 'lightink-library-detail-edit-actions';
+    const saveBtn = button(doc, l.save, 'lightink-library-primary');
+    saveBtn.type = 'submit';
+    saveBtn.disabled = detailEditSaving;
+    const cancelBtn = button(doc, l.cancel);
+    cancelBtn.disabled = detailEditSaving;
+    cancelBtn.addEventListener('click', () => {
+      cancelDetailMetadataEdit();
+    });
+    editActions.append(saveBtn, cancelBtn);
+
+    form.append(titleField.wrap, authorsField.wrap, seriesField.wrap, errorEl, editActions);
+    form.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelDetailMetadataEdit();
+    });
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (detailEditSaving || deps.library.upsertItem === undefined) return;
+      syncDraft();
+      const parsed = normalizeBookMetadataEdit({
+        title: titleField.input.value,
+        authors: authorsField.input.value,
+        series: seriesField.input.value,
+      });
+      if (!parsed.ok) {
+        detailEditError = labels().metaTitleRequired;
+        errorEl.textContent = detailEditError;
+        errorEl.hidden = false;
+        titleField.input.setAttribute('aria-invalid', 'true');
+        titleField.input.focus();
+        return;
+      }
+      const nextItem: LibraryItem = {
+        ...display.item,
+        title: parsed.title,
+        authors: [...parsed.authors],
+        series: parsed.series,
+        updatedAt: Date.now(),
+      };
+      detailEditSaving = true;
+      detailEditError = '';
+      saveBtn.disabled = true;
+      cancelBtn.disabled = true;
+      try {
+        await deps.library.upsertItem(nextItem);
+        updateItemInMemory(nextItem);
+        detailEditingItemId = null;
+        detailEditDraft = null;
+        detailEditError = '';
+        detailEditSaving = false;
+        refreshSmartGroups();
+        renderGroups();
+        renderContinueBar();
+        renderItems();
+        renderDetail();
+        deps.onLocalChange?.();
+      } catch (error) {
+        detailEditSaving = false;
+        detailEditError = errorText(error, labels().operationFailed);
+        errorEl.textContent = detailEditError;
+        errorEl.hidden = false;
+        saveBtn.disabled = false;
+        cancelBtn.disabled = false;
+        notifyError(error);
+      }
+    });
+    detail.appendChild(form);
   }
 
   function appendDetailOrganizeActions(actions: HTMLElement, display: DisplayItem): void {
@@ -5968,8 +6908,13 @@ export function createLibraryView(
     }
     hero.append(cover, identity);
     detail.append(headerRow, hero);
+    const editingMetadataHere =
+      detailEditingItemId === selected.item.id && canEditItemMetadata(selected);
+    if (editingMetadataHere) {
+      appendDetailMetadataEditor(selected);
+    }
     const facts: Array<[string, string | undefined]> = [
-      [labels().series, selected.item.series],
+      [labels().series, selected.item.series?.trim()],
       [labels().number, selected.item.number],
       [labels().volume, selected.item.volume],
       [labels().pages, selected.item.pageCount?.toLocaleString()],
@@ -6158,6 +7103,15 @@ export function createLibraryView(
       actions.appendChild(statusToggle);
     }
     appendDetailOrganizeActions(actions, selected);
+    if (canEditItemMetadata(selected) && !editingMetadataHere) {
+      const editMeta = button(doc, labels().editMetadata, 'lightink-library-detail-edit');
+      editMeta.dataset.detailAction = 'edit-meta';
+      const targetDisplay = selected;
+      editMeta.addEventListener('click', () => {
+        startDetailMetadataEdit(targetDisplay);
+      });
+      actions.appendChild(editMeta);
+    }
     if (managedBodyMissing && deps.onDownload !== undefined) {
       const download = button(doc, labels().downloadBook);
       const itemId = selected.item.id;
@@ -6980,15 +7934,29 @@ export function createLibraryView(
     return choice === 'remove';
   }
 
+  function applyItemRemovedLocally(itemId: string): void {
+    importedItemIds.delete(itemId);
+    items = items.filter((candidate) => candidate.item.id !== itemId);
+    shelfItems = shelfItems.filter((candidate) => candidate.item.id !== itemId);
+    memberships = memberships.filter((entry) => entry.itemId !== itemId);
+    tagMemberships = tagMemberships.filter((entry) => entry.itemId !== itemId);
+    selectedIds.delete(itemId);
+    if (selected?.item.id === itemId) {
+      selected = null;
+      detailEditingItemId = null;
+      detailEditDraft = null;
+      detailEditError = '';
+    }
+  }
+
   async function removeItem(item: LibraryItem): Promise<void> {
     if (!(await confirmRemoveItem(item))) return;
     try {
       await deps.library.removeItem(item.id);
-      importedItemIds.delete(item.id);
-      items = items.filter((candidate) => candidate.item.id !== item.id);
-      shelfItems = shelfItems.filter((candidate) => candidate.item.id !== item.id);
-      tagMemberships = tagMemberships.filter((entry) => entry.itemId !== item.id);
-      selected = null;
+      applyItemRemovedLocally(item.id);
+      refreshSmartGroups();
+      renderGroups();
+      renderContinueBar();
       renderItems();
       renderDetail();
       deps.onLocalChange?.();
@@ -7098,7 +8066,10 @@ export function createLibraryView(
       editingSourceKind,
     );
     if (membershipItemId !== null) openMembershipEditor(membershipItemId);
-    if (tagDialogMode?.kind === 'assign') openTagDialog(tagDialogMode);
+    if (membershipBatchItemIds !== null) openBatchMembershipEditor(membershipBatchItemIds);
+    if (tagDialogMode?.kind === 'assign' || tagDialogMode?.kind === 'batch-assign') {
+      openTagDialog(tagDialogMode);
+    }
     // R1：引导对话框打开期间语言切换——按当前 LABELS 重渲染（getter 持有）。
     onboardingGuide?.retranslate();
   }
@@ -7153,9 +8124,9 @@ export function createLibraryView(
   });
   searchInput.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
     if (searchInput.value !== '') {
-      event.preventDefault();
-      event.stopPropagation();
       searchInput.value = '';
       syncSearchClear();
       clearCatalogSearchTimer();
@@ -7163,6 +8134,118 @@ export function createLibraryView(
       return;
     }
     searchInput.blur();
+  });
+  sortSelect.addEventListener('change', () => {
+    const nextKey = sortSelect.value as ShelfSortKey;
+    if (!SHELF_SORT_KEYS.includes(nextKey)) return;
+    shelfSortKey = saveShelfSortKey(deps.themeStorage, nextKey);
+    shelfSortDir = saveShelfSortDirection(deps.themeStorage, defaultSortDirectionFor(nextKey));
+    syncShelfControls();
+    renderItems();
+  });
+  sortDirButton.addEventListener('click', () => {
+    shelfSortDir = saveShelfSortDirection(
+      deps.themeStorage,
+      shelfSortDir === 'asc' ? 'desc' : 'asc',
+    );
+    syncShelfControls();
+    renderItems();
+  });
+  viewGridButton.addEventListener('click', () => {
+    if (shelfViewMode === 'grid') return;
+    shelfViewMode = saveShelfViewMode(deps.themeStorage, 'grid');
+    syncShelfControls();
+    renderItems();
+  });
+  viewListButton.addEventListener('click', () => {
+    if (shelfViewMode === 'list') return;
+    shelfViewMode = saveShelfViewMode(deps.themeStorage, 'list');
+    syncShelfControls();
+    renderItems();
+  });
+  selectToggleButton.addEventListener('click', () => {
+    if (multiSelectActive) {
+      exitMultiSelect();
+      return;
+    }
+    multiSelectActive = true;
+    syncShelfControls();
+    syncBatchBar();
+    renderContinueBar();
+    renderItems();
+  });
+  batchSelectAllBtn.addEventListener('click', () => {
+    const shown = visibleItems();
+    if (shown.length === 0) return;
+    if (selectedIds.size === shown.length) {
+      selectedIds = new Set();
+      selectionAnchorId = null;
+    } else {
+      selectedIds = new Set(shown.map((display) => display.item.id));
+      selectionAnchorId = shown[0]?.item.id ?? null;
+    }
+    syncBatchBar();
+    renderItems();
+  });
+  batchGroupBtn.addEventListener('click', () => {
+    const ids = selectedShelfDisplays().map((display) => display.item.id);
+    if (ids.length === 0) return;
+    openBatchMembershipEditor(ids);
+  });
+  batchTagsBtn.addEventListener('click', () => {
+    const ids = selectedShelfDisplays().map((display) => display.item.id);
+    if (ids.length === 0) return;
+    openTagDialog({ kind: 'batch-assign', itemIds: ids });
+  });
+  const runBatchStatus = (statusTarget: 'finished' | 'in-progress'): void => {
+    const chosen = selectedShelfDisplays();
+    if (chosen.length === 0) return;
+    const storage = continueStorage();
+    if (storage === null) return;
+    const actionLabel =
+      statusTarget === 'finished' ? labels().batchMarkFinished : labels().batchMarkReading;
+    void runBatchAndReport(actionLabel, chosen, (display) => {
+      const updated = setLibraryProgressStatus(storage, display.item, statusTarget);
+      return updated ? 'succeeded' : 'skipped';
+    });
+  };
+  batchFinishedBtn.addEventListener('click', () => runBatchStatus('finished'));
+  batchReadingBtn.addEventListener('click', () => runBatchStatus('in-progress'));
+  batchOfflineBtn.addEventListener('click', () => {
+    const chosen = selectedShelfDisplays();
+    if (chosen.length === 0 || deps.library.setOfflinePinned === undefined) return;
+    const managed = chosen.filter((display) => isManagedItem(display.item));
+    if (managed.length === 0) return;
+    const nextPinned = !managed.every((display) => display.item.offlinePinned === true);
+    const actionLabel = nextPinned ? labels().batchKeepOffline : labels().batchRemoveOffline;
+    void runBatchAndReport(actionLabel, chosen, async (display) => {
+      if (!isManagedItem(display.item)) return 'skipped';
+      await deps.library.setOfflinePinned!(display.item.id, nextPinned);
+      updateItemInMemory({ ...display.item, offlinePinned: nextPinned });
+      return 'succeeded';
+    });
+  });
+  batchRemoveBtn.addEventListener('click', async () => {
+    const chosen = selectedShelfDisplays();
+    if (chosen.length === 0) return;
+    const choice = await showConfirmDialog(doc, {
+      title: labels().batchRemove,
+      message: labels().batchRemoveConfirm.replace('{count}', String(chosen.length)),
+      buttons: [
+        { id: 'remove', label: labels().batchRemove, kind: 'danger' },
+        { id: 'cancel', label: labels().cancel, kind: 'plain' },
+      ],
+      cancelId: 'cancel',
+      themeHost: root,
+    });
+    if (choice !== 'remove') return;
+    await runBatchAndReport(labels().batchRemove, chosen, async (display) => {
+      await deps.library.removeItem(display.item.id);
+      applyItemRemovedLocally(display.item.id);
+    });
+  });
+  batchExitBtn.addEventListener('click', () => {
+    exitMultiSelect();
   });
   searchClear.addEventListener('click', () => {
     searchInput.value = '';
@@ -7464,11 +8547,53 @@ export function createLibraryView(
   });
   membershipForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (membershipItemId === null) return;
-    const itemId = membershipItemId;
     const groupIds = Array.from(
       membershipOptions.querySelectorAll<HTMLInputElement>('input[name="membership"]:checked'),
     ).map((input) => input.value);
+    if (membershipBatchItemIds !== null) {
+      const targetIds = membershipBatchItemIds;
+      const targets = targetIds
+        .map((id) => items.find((candidate) => candidate.item.id === id))
+        .filter((entry): entry is DisplayItem => entry !== undefined);
+      closeMembershipEditor();
+      if (groupIds.length === 0) {
+        deps.notify(`${labels().batchAddToGroup}: ${labels().batchNothingChanged}`, 'warning');
+        return;
+      }
+      await runBatchAndReport(labels().batchAddToGroup, targets, async (display) => {
+        if (deps.library.setGroupMember !== undefined) {
+          for (const groupId of groupIds) {
+            await deps.library.setGroupMember(groupId, display.item.id, true);
+            if (
+              !memberships.some(
+                (entry) => entry.groupId === groupId && entry.itemId === display.item.id,
+              )
+            ) {
+              memberships.push({ groupId, itemId: display.item.id });
+            }
+          }
+          return 'succeeded';
+        }
+        if (deps.library.setItemGroups !== undefined) {
+          const merged = Array.from(
+            new Set([
+              ...memberships
+                .filter((entry) => entry.itemId === display.item.id)
+                .map((entry) => entry.groupId),
+              ...groupIds,
+            ]),
+          );
+          await deps.library.setItemGroups(display.item.id, merged);
+          memberships = memberships.filter((entry) => entry.itemId !== display.item.id);
+          memberships.push(...merged.map((groupId) => ({ groupId, itemId: display.item.id })));
+          return 'succeeded';
+        }
+        return 'skipped';
+      });
+      return;
+    }
+    if (membershipItemId === null) return;
+    const itemId = membershipItemId;
     const offlinePin = membershipOptions.querySelector<HTMLInputElement>(
       'input[name="offlinePinned"]',
     );
@@ -7515,6 +8640,16 @@ export function createLibraryView(
   bindPortaledOverlayEscape(sourceOverlay, closeSourceForm);
   bindPortaledOverlayEscape(groupsSheet, closeGroupsSheet);
   bindPortaledOverlayEscape(filterSheet, closeFilterSheet);
+  tagEditor.form.addEventListener('change', (event) => {
+    if (
+      event.target instanceof HTMLInputElement &&
+      event.target.name === 'tag' &&
+      event.target.dataset.mixed === 'true'
+    ) {
+      event.target.dataset.mixed = 'false';
+      event.target.indeterminate = false;
+    }
+  });
   tagEditor.form.addEventListener('submit', (event) => {
     event.preventDefault();
     void submitTagDialog();
@@ -7574,6 +8709,21 @@ export function createLibraryView(
       closeSourceForm();
       return;
     }
+    if (event.key === 'Escape' && tagIndex !== null) {
+      event.preventDefault();
+      closeTagIndex();
+      return;
+    }
+    if (event.key === 'Escape' && !detail.hidden && detailEditingItemId !== null) {
+      event.preventDefault();
+      cancelDetailMetadataEdit();
+      return;
+    }
+    if (event.key === 'Escape' && multiSelectActive) {
+      event.preventDefault();
+      exitMultiSelect();
+      return;
+    }
     if (event.key === 'Escape' && !detail.hidden) {
       event.preventDefault();
       closeDetail();
@@ -7585,6 +8735,52 @@ export function createLibraryView(
       event.preventDefault();
     }
   });
+
+  const isEditableKeyTarget = (target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement)) return false;
+    if (target.isContentEditable) return true;
+    const tag = target.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  };
+  const hasOpenLibraryOverlay = (): boolean => {
+    if (bookSourcePanel !== null && bookSourcePanel.visible) return true;
+    if (!filterSheet.hidden || !groupsSheet.hidden) return true;
+    if (
+      !groupOverlay.hidden ||
+      !membershipOverlay.hidden ||
+      !tagEditor.element.hidden ||
+      !sourceOverlay.hidden
+    ) {
+      return true;
+    }
+    if (tagIndex !== null) return true;
+    if (doc.querySelector('.lightink-modal-overlay:not([hidden])') !== null) return true;
+    return false;
+  };
+  const onDocumentKeyDown = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented) return;
+    if (root.hidden || activeSection !== 'shelf' || catalogActive()) return;
+    if (event.isComposing || catalogComposing || event.keyCode === 229) return;
+    if (hasOpenLibraryOverlay()) return;
+    if (event.key === 'Escape' && multiSelectActive) {
+      event.preventDefault();
+      exitMultiSelect();
+      return;
+    }
+    const isSlash = event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey;
+    const isFind =
+      event.key.toLocaleLowerCase() === 'f' &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.shiftKey;
+    if (!isSlash && !isFind) return;
+    if (isEditableKeyTarget(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    searchInput.focus();
+    searchInput.select();
+  };
+  doc.addEventListener('keydown', onDocumentKeyDown);
   detailBackdrop.addEventListener('click', () => closeDetail());
   manageNavButton.addEventListener('click', () => void showManage());
   root.addEventListener('contextmenu', (event) => {
@@ -7634,6 +8830,10 @@ export function createLibraryView(
       const row = rows[current];
       if (row?.dataset.libraryAction === 'import') {
         row.click();
+        return;
+      }
+      if (activeSection === 'shelf' && !catalogActive() && multiSelectActive && row?.dataset.itemId !== undefined) {
+        handleShelfCardSelection(row.dataset.itemId, 'toggle');
         return;
       }
       const display = shown.find((candidate) => candidate.item.id === row?.dataset.itemId);
@@ -7704,6 +8904,7 @@ export function createLibraryView(
       // R1：宿主卸载只拆除引导（不写 done 标记）。
       onboardingGuide?.destroy();
       onboardingGuide = null;
+      doc.removeEventListener('keydown', onDocumentKeyDown);
       doc.defaultView?.removeEventListener('resize', onLibraryViewportResize);
       manage.destroy();
       unbindGroupOverlayReveal();

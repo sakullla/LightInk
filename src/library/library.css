@@ -9016,3 +9016,650 @@ html:not([data-android]):not([data-touch-primary])
   inset: 22%;
 }
 
+/* ---- 13. 书架控制条、紧凑列表、聚合筛选条、多选批量栏、元数据编辑与管理页导航（R1/R2/R3/R7） ---- */
+.lightink-library-shelf-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 2px 2px 4px;
+}
+
+.lightink-library-shelf-controls[hidden] {
+  display: none;
+}
+
+.lightink-library-sort-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lightink-library-sort-select {
+  height: 30px;
+  padding: 0 26px 0 10px;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.lightink-library-sort-select:hover {
+  border-color: var(--lightink-border-strong, var(--lightink-border));
+}
+
+.lightink-library-sort-select:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 1px;
+}
+
+.lightink-library-sort-dir {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.lightink-library-sort-dir:hover {
+  border-color: var(--lightink-border-strong, var(--lightink-border));
+  background: var(--lightink-bg-sunken);
+}
+
+.lightink-library-view-mode {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: var(--lightink-bg-sunken);
+  gap: 2px;
+}
+
+.lightink-library-view-mode-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(var(--lightink-radius-control, 8px) - 2px);
+  background: transparent;
+  color: var(--lightink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lightink-library-view-mode-btn.is-active {
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 8%, transparent);
+}
+
+.lightink-library-select-toggle {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lightink-library-select-toggle:hover {
+  border-color: var(--lightink-border-strong, var(--lightink-border));
+  background: var(--lightink-bg-sunken);
+}
+
+.lightink-library-select-toggle.is-active {
+  border-color: var(--lightink-accent);
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+/* 聚合筛选芯片条 */
+.lightink-library-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-panel, 10px);
+  background: var(--lightink-bg-elevated);
+}
+
+.lightink-library-active-filters[hidden] {
+  display: none;
+}
+
+.lightink-library-active-filters-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lightink-library-active-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 6px 2px 10px;
+  border-radius: var(--lightink-radius-pill, 999px);
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.lightink-library-active-filter-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lightink-library-active-filter-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.lightink-library-active-filter-remove:hover {
+  background: color-mix(in srgb, var(--lightink-accent) 16%, transparent);
+}
+
+.lightink-library-active-filters-count {
+  color: var(--lightink-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lightink-library-active-filters-clear {
+  padding: 4px 10px;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: transparent;
+  color: var(--lightink-fg);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lightink-library-active-filters-clear:hover {
+  border-color: var(--lightink-border-strong, var(--lightink-border));
+  background: var(--lightink-bg-sunken);
+}
+
+/* 多选批量操作栏 */
+.lightink-library-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--lightink-accent) 34%, var(--lightink-border));
+  border-radius: var(--lightink-radius-panel, 10px);
+  background: color-mix(in srgb, var(--lightink-accent-soft) 42%, var(--lightink-bg-elevated));
+  box-shadow: var(--lightink-shadow);
+}
+
+.lightink-library-batch-bar[hidden] {
+  display: none;
+}
+
+.lightink-library-batch-count {
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lightink-library-batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.lightink-library-batch-btn {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lightink-library-batch-btn:hover:not(:disabled) {
+  border-color: var(--lightink-border-strong, var(--lightink-border));
+  background: var(--lightink-bg-sunken);
+}
+
+.lightink-library-batch-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.lightink-library-batch-btn.lightink-library-danger {
+  border-color: color-mix(in srgb, var(--lightink-danger) 40%, var(--lightink-border));
+  color: var(--lightink-danger);
+}
+
+.lightink-library-batch-btn.lightink-library-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--lightink-danger) 10%, var(--lightink-bg-elevated));
+}
+
+/* 多选复选徽标与选中高亮 */
+.lightink-library-select-check {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--lightink-border-strong, var(--lightink-border));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--lightink-bg-elevated) 92%, transparent);
+  color: var(--lightink-accent-contrast, #fff);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.lightink-library-item.is-checked .lightink-library-select-check {
+  border-color: var(--lightink-accent);
+  background: var(--lightink-accent);
+}
+
+.lightink-library-item--cover.is-checked .lightink-library-cover {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 2px;
+}
+
+/* 紧凑列表视图 */
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-items.lightink-library-cover-wall[data-view-mode='list'],
+.lightink-library-items[data-view-mode='list'] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lightink-library-item-shell--list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-panel, 10px);
+  background: var(--lightink-bg-elevated);
+  padding: 4px 6px 4px 4px;
+}
+
+.lightink-library-item-shell--list.is-checked {
+  border-color: var(--lightink-accent);
+  background: color-mix(in srgb, var(--lightink-accent-soft) 55%, var(--lightink-bg-elevated));
+}
+
+.lightink-library-item--list {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 2.2fr) minmax(0, 1.3fr) auto minmax(90px, 0.9fr);
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: calc(var(--lightink-radius-panel, 10px) - 3px);
+  background: transparent;
+  color: var(--lightink-fg);
+  text-align: start;
+  cursor: pointer;
+}
+
+.lightink-library[data-library-multi-select='true'] .lightink-library-item--list {
+  grid-template-columns: 24px auto minmax(0, 2.2fr) minmax(0, 1.3fr) auto minmax(90px, 0.9fr);
+}
+
+.lightink-library-item--list .lightink-library-select-check {
+  position: static;
+}
+
+.lightink-library-item--list:hover {
+  background: color-mix(in srgb, var(--lightink-fg) 4%, transparent);
+}
+
+.lightink-library-cover--thumb {
+  width: 34px;
+  height: 48px;
+  min-width: 34px;
+  aspect-ratio: auto;
+  border-radius: 3px 5px 5px 3px;
+}
+
+.lightink-library-cover--thumb .lightink-library-cover-kind {
+  display: none;
+}
+
+.lightink-library-item--list .lightink-library-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+}
+
+.lightink-library-item--list .lightink-library-item-text > strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+}
+
+.lightink-library-list-author {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--lightink-muted);
+  font-size: 12.5px;
+}
+
+.lightink-library-list-format {
+  padding: 2px 7px;
+  border-radius: var(--lightink-radius-pill, 999px);
+  background: var(--lightink-bg-sunken);
+  color: var(--lightink-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.lightink-library-list-format:empty {
+  display: none;
+}
+
+.lightink-library-list-progress {
+  display: inline-flex;
+  justify-content: flex-end;
+  color: var(--lightink-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lightink-library-item-shell--list .lightink-library-item-menu {
+  position: static;
+  opacity: 1;
+  flex: 0 0 auto;
+}
+
+/* 详情面板本地书籍元数据编辑表单（R3） */
+.lightink-library-detail-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-panel, 10px);
+  background: var(--lightink-bg-sunken);
+}
+
+.lightink-library-detail-edit-form .lightink-library-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lightink-library-detail-edit-form .lightink-library-field > span {
+  color: var(--lightink-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lightink-library-detail-edit-form input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg);
+  font-size: 13px;
+}
+
+.lightink-library-detail-edit-form input:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 1px;
+}
+
+.lightink-library-detail-edit-form input[aria-invalid='true'] {
+  border-color: var(--lightink-danger);
+}
+
+.lightink-library-detail-edit-error {
+  margin: 0;
+  color: var(--lightink-danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.lightink-library-detail-edit-error[hidden] {
+  display: none;
+}
+
+.lightink-library-detail-edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 管理页顶部锚点胶囊导航与设置筛选（R7） */
+.lightink-library-manage-nav-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  grid-column: 1 / -1;
+  width: 100%;
+  margin-bottom: 4px;
+}
+
+.lightink-library-manage-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  max-width: 420px;
+  width: 100%;
+}
+
+.lightink-library-manage-search {
+  width: 100%;
+  height: 36px;
+  padding: 0 34px 0 12px;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg);
+  font-size: 13px;
+}
+
+.lightink-library-manage-search:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 1px;
+}
+
+.lightink-library-manage-search-clear {
+  position: absolute;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--lightink-muted);
+  cursor: pointer;
+}
+
+.lightink-library-manage-anchors {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.lightink-library-manage-anchors::-webkit-scrollbar {
+  display: none;
+}
+
+.lightink-library-manage-anchor {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-pill, 999px);
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lightink-library-manage-anchor:hover {
+  border-color: var(--lightink-border-strong, var(--lightink-border));
+  color: var(--lightink-fg);
+}
+
+.lightink-library-manage-anchor.is-active {
+  border-color: var(--lightink-accent);
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+.lightink-library-manage-anchor[hidden],
+.lightink-library-manage-group[hidden] {
+  display: none;
+}
+
+.lightink-library-manage-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px 16px;
+  border: 1px dashed var(--lightink-border);
+  border-radius: var(--lightink-radius-panel, 10px);
+  color: var(--lightink-muted);
+  text-align: center;
+}
+
+.lightink-library-manage-empty[hidden] {
+  display: none;
+}
+
+.lightink-library-manage-empty-text {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.lightink-library-manage-empty-clear {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+/* 窄窗（≤640px）紧凑列表与控制条适配 */
+@media (max-width: 640px) {
+  .lightink-library-shelf-controls {
+    justify-content: flex-start;
+  }
+
+  .lightink-library-item--list {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+
+  .lightink-library[data-library-multi-select='true'] .lightink-library-item--list {
+    grid-template-columns: 24px auto minmax(0, 1fr) auto;
+  }
+
+  .lightink-library-list-author,
+  .lightink-library-list-format {
+    display: none;
+  }
+}
+
+/* 触屏端（Android / touch-primary）触控尺寸与锚点胶囊适配 */
+:is(html[data-android], html[data-touch-primary]) .lightink-library-sort-select,
+:is(html[data-android], html[data-touch-primary]) .lightink-library-sort-dir,
+:is(html[data-android], html[data-touch-primary]) .lightink-library-select-toggle,
+:is(html[data-android], html[data-touch-primary]) .lightink-library-batch-btn,
+:is(html[data-android], html[data-touch-primary]) .lightink-library-manage-anchor,
+:is(html[data-android], html[data-touch-primary]) .lightink-library-manage-search {
+  min-height: 44px;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-library-sort-dir {
+  min-width: 44px;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-library-view-mode-btn {
+  min-height: 40px;
+}
+
+

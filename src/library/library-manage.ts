@@ -470,34 +470,95 @@ function aiFieldHints(l: LibraryManageLabels): { baseUrl: string; model: string;
   };
 }
 
+interface ManageNavTexts {
+  readonly searchPlaceholder: string;
+  readonly clearSearch: string;
+  readonly anchorsLabel: string;
+  readonly emptyTitle: string;
+  readonly clearFilter: string;
+}
+
+function manageNavTexts(l: LibraryManageLabels): ManageNavTexts {
+  if (manageLabelsAreEnglish(l)) {
+    return {
+      searchPlaceholder: 'Filter settings…',
+      clearSearch: 'Clear',
+      anchorsLabel: 'Settings sections',
+      emptyTitle: 'No matching settings',
+      clearFilter: 'Clear filter',
+    };
+  }
+  return {
+    searchPlaceholder: '筛选设置项…',
+    clearSearch: '清除',
+    anchorsLabel: '设置分组导航',
+    emptyTitle: '没有匹配的设置项',
+    clearFilter: '清空筛选',
+  };
+}
+
+interface ManageGroupCollapseController {
+  setGroupOpen(group: HTMLElement, open: boolean): void;
+  isGroupOpen(group: HTMLElement): boolean;
+}
+
+/**
+ * Collect visible searchable text inside a settings group, ignoring any
+ * descendant subtrees explicitly marked `hidden` (e.g. conceal controls while
+ * the master switch is off).
+ */
+function visibleManageGroupText(group: HTMLElement): string {
+  const parts: string[] = [];
+  const walk = (node: Node): void => {
+    if (node.nodeType === 3) {
+      const value = node.textContent?.trim();
+      if (value) parts.push(value);
+      return;
+    }
+    if (!(node instanceof HTMLElement)) {
+      return;
+    }
+    if (node !== group && node.hidden) {
+      return;
+    }
+    for (const child of Array.from(node.childNodes)) {
+      walk(child);
+    }
+  };
+  walk(group);
+  return parts.join(' ').toLocaleLowerCase();
+}
+
 /**
  * 设置分组默认折叠（分组多、内容长，AI/摸鱼等大区块尤甚）：标题即开关
  * （role=button + aria-expanded，与分组树同口径的双状态标记）。不持久化
  * 展开态——每次打开设置一律从全折叠开始，会话内的展开由 DOM 自身保持。
  */
-function setupManageGroupCollapsing(home: HTMLElement): void {
-  const titles: HTMLElement[] = [];
+function setupManageGroupCollapsing(home: HTMLElement): ManageGroupCollapseController {
+  const entries: Array<{ readonly group: HTMLElement; readonly title: HTMLElement }> = [];
+  const applyFor = (group: HTMLElement, title: HTMLElement, open: boolean): void => {
+    if (open) {
+      delete group.dataset.collapsed;
+    } else {
+      group.dataset.collapsed = 'true';
+    }
+    title.setAttribute('aria-expanded', String(open));
+  };
+  const titleByGroup = new Map<HTMLElement, HTMLElement>();
   for (const group of home.querySelectorAll<HTMLElement>('.lightink-library-manage-group')) {
     const title = group.querySelector<HTMLElement>(':scope > h2');
     if (title === null) {
       continue;
     }
-    const apply = (open: boolean): void => {
-      if (open) {
-        delete group.dataset.collapsed;
-      } else {
-        group.dataset.collapsed = 'true';
-      }
-      title.setAttribute('aria-expanded', String(open));
-    };
-    apply(false);
+    titleByGroup.set(group, title);
+    applyFor(group, title, false);
     const toggle = (): void => {
-      apply(group.dataset.collapsed === 'true');
+      applyFor(group, title, group.dataset.collapsed === 'true');
     };
     title.classList.add('lightink-library-manage-group-toggle');
     title.setAttribute('role', 'button');
     title.setAttribute('tabindex', '0');
-    titles.push(title);
+    entries.push({ group, title });
     title.addEventListener('click', toggle);
     title.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
@@ -505,14 +566,32 @@ function setupManageGroupCollapsing(home: HTMLElement): void {
         toggle();
       } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
         event.preventDefault();
-        const current = titles.indexOf(title);
-        const next = event.key === 'Home' ? 0
-          : event.key === 'End' ? titles.length - 1
-            : (current + (event.key === 'ArrowDown' ? 1 : -1) + titles.length) % titles.length;
-        titles[next]?.focus();
+        const visibleTitles = entries
+          .filter((entry) => !entry.group.hidden)
+          .map((entry) => entry.title);
+        if (visibleTitles.length === 0) return;
+        const current = visibleTitles.indexOf(title);
+        const next =
+          event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? visibleTitles.length - 1
+              : (current + (event.key === 'ArrowDown' ? 1 : -1) + visibleTitles.length) %
+                visibleTitles.length;
+        visibleTitles[next]?.focus();
       }
     });
   }
+  return {
+    setGroupOpen(group: HTMLElement, open: boolean): void {
+      const title = titleByGroup.get(group);
+      if (title === undefined) return;
+      applyFor(group, title, open);
+    },
+    isGroupOpen(group: HTMLElement): boolean {
+      return group.dataset.collapsed !== 'true';
+    },
+  };
 }
 
 
@@ -1773,16 +1852,18 @@ export function createLibraryManage(
   let syncButton: HTMLButtonElement | null = null;
   let syncLabel: HTMLSpanElement | null = null;
   let syncTitle: HTMLHeadingElement | null = null;
+  let syncSummary: HTMLParagraphElement | null = null;
   if (options.onOpenSyncPanel !== undefined) {
     sync = doc.createElement('section');
     sync.className = 'lightink-library-manage-group';
     sync.dataset.manageGroup = 'sync';
     syncTitle = doc.createElement('h2');
     syncTitle.className = 'lightink-library-manage-group-title';
+    syncSummary = groupSummary(doc);
     const syncRow = manageRow(doc, 'lightink-library-sync-entry', true);
     syncButton = syncRow.button;
     syncLabel = syncRow.label;
-    sync.append(syncTitle, syncButton);
+    sync.append(syncTitle, syncSummary, syncButton);
   }
 
   // 其他：导入本地书籍 + 编辑器入口（仅桌面，deps 缺省抑制）。
@@ -1791,9 +1872,10 @@ export function createLibraryManage(
   other.dataset.manageGroup = 'other';
   const otherTitle = doc.createElement('h2');
   otherTitle.className = 'lightink-library-manage-group-title';
+  const otherSummary = groupSummary(doc);
   const importRow = manageRow(doc, 'lightink-library-import-entry', true);
   const importButton = importRow.button;
-  other.append(otherTitle, importButton);
+  other.append(otherTitle, otherSummary, importButton);
   let editorButton: HTMLButtonElement | null = null;
   let editorLabel: HTMLSpanElement | null = null;
   if (options.onEnterEditor !== undefined) {
@@ -1806,8 +1888,62 @@ export function createLibraryManage(
   const concealUi =
     options.conceal === undefined ? null : mountConcealSection(doc, options.conceal);
 
+  // R7：顶部快捷分组锚点导航与设置筛选栏（置于全部 [data-manage-group] 之前，不改变分组节点顺序）。
+  const navBar = doc.createElement('div');
+  navBar.className = 'lightink-library-manage-nav-bar';
+  const searchWrap = doc.createElement('div');
+  searchWrap.className = 'lightink-library-manage-search-wrap';
+  const searchInput = doc.createElement('input');
+  searchInput.type = 'search';
+  searchInput.className = 'lightink-library-manage-search';
+  searchInput.dataset.manageSearch = '';
+  searchInput.autocomplete = 'off';
+  searchInput.spellcheck = false;
+  const searchClear = button(
+    doc,
+    '×',
+    'lightink-library-icon-button lightink-library-manage-search-clear',
+  );
+  searchClear.dataset.manageSearchClear = '';
+  searchClear.hidden = true;
+  searchWrap.append(searchInput, searchClear);
+  const anchorsNav = doc.createElement('nav');
+  anchorsNav.className = 'lightink-library-manage-anchors';
+  anchorsNav.dataset.manageAnchors = '';
+  navBar.append(searchWrap, anchorsNav);
+
+  const manageEmpty = doc.createElement('div');
+  manageEmpty.className = 'lightink-library-manage-empty';
+  manageEmpty.hidden = true;
+  const manageEmptyText = doc.createElement('p');
+  manageEmptyText.className = 'lightink-library-manage-empty-text';
+  const manageEmptyClear = button(doc, '', 'lightink-library-manage-empty-clear');
+  manageEmpty.append(manageEmptyText, manageEmptyClear);
+
+  const mountedGroups: Array<{
+    readonly id: string;
+    readonly section: HTMLElement;
+    readonly getLabel: () => string;
+  }> = [
+    { id: 'appearance', section: appearance, getLabel: () => labels().appearance },
+    { id: 'reading', section: readerPrefs, getLabel: () => labels().readingGroup },
+    { id: 'ai', section: aiGroup, getLabel: () => labels().aiGroup },
+    { id: 'storage', section: storage, getLabel: () => labels().storageGroup },
+    ...(sync === null ? [] : [{ id: 'sync', section: sync, getLabel: () => labels().syncGroup }]),
+    ...(concealUi === null
+      ? []
+      : [
+          {
+            id: 'conceal',
+            section: concealUi.section,
+            getLabel: () => options.conceal!.labels().group,
+          },
+        ]),
+    { id: 'other', section: other, getLabel: () => labels().otherGroup },
+  ];
 
   home.append(
+    navBar,
     appearance,
     readerPrefs,
     aiGroup,
@@ -1815,8 +1951,128 @@ export function createLibraryManage(
     ...(sync === null ? [] : [sync]),
     ...(concealUi === null ? [] : [concealUi.section]),
     other,
+    manageEmpty,
   );
-  setupManageGroupCollapsing(home);
+  const collapseController = setupManageGroupCollapsing(home);
+
+  const anchorButtons = new Map<string, HTMLButtonElement>();
+  let activeAnchorId: string | null = null;
+  let searchComposing = false;
+  let preFilterCollapseSnapshot: Map<HTMLElement, boolean> | null = null;
+
+  const setActiveAnchor = (id: string | null): void => {
+    activeAnchorId = id;
+    for (const [entryId, pill] of anchorButtons) {
+      const active = entryId === activeAnchorId;
+      pill.classList.toggle('is-active', active);
+      if (active) pill.setAttribute('aria-current', 'true');
+      else pill.removeAttribute('aria-current');
+    }
+  };
+
+  for (const entry of mountedGroups) {
+    const pill = button(doc, '', 'lightink-library-manage-anchor');
+    pill.dataset.manageAnchor = entry.id;
+    pill.addEventListener('click', () => {
+      collapseController.setGroupOpen(entry.section, true);
+      setActiveAnchor(entry.id);
+      if (typeof entry.section.scrollIntoView === 'function') {
+        entry.section.scrollIntoView({ block: 'nearest' });
+      }
+      entry.section.querySelector<HTMLElement>(':scope > h2')?.focus();
+    });
+    anchorButtons.set(entry.id, pill);
+    anchorsNav.append(pill);
+  }
+
+  const syncManageSearchClear = (): void => {
+    searchClear.hidden = searchInput.value.trim() === '';
+  };
+
+  const applyManageFilter = (): void => {
+    const query = searchInput.value.trim().toLocaleLowerCase();
+    syncManageSearchClear();
+    if (query === '') {
+      for (const entry of mountedGroups) {
+        entry.section.hidden = false;
+        if (preFilterCollapseSnapshot !== null) {
+          collapseController.setGroupOpen(
+            entry.section,
+            preFilterCollapseSnapshot.get(entry.section) ?? false,
+          );
+        }
+        const pill = anchorButtons.get(entry.id);
+        if (pill !== undefined) pill.hidden = false;
+      }
+      preFilterCollapseSnapshot = null;
+      manageEmpty.hidden = true;
+      return;
+    }
+    if (preFilterCollapseSnapshot === null) {
+      preFilterCollapseSnapshot = new Map();
+      for (const entry of mountedGroups) {
+        preFilterCollapseSnapshot.set(
+          entry.section,
+          collapseController.isGroupOpen(entry.section),
+        );
+      }
+    }
+    let matchedCount = 0;
+    for (const entry of mountedGroups) {
+      const matched = visibleManageGroupText(entry.section).includes(query);
+      entry.section.hidden = !matched;
+      if (matched) {
+        collapseController.setGroupOpen(entry.section, true);
+        matchedCount += 1;
+      }
+      const pill = anchorButtons.get(entry.id);
+      if (pill !== undefined) pill.hidden = !matched;
+    }
+    manageEmpty.hidden = matchedCount > 0;
+  };
+
+  const clearManageFilter = (focusInput = false): void => {
+    searchInput.value = '';
+    applyManageFilter();
+    if (focusInput) searchInput.focus();
+  };
+
+  searchInput.addEventListener('compositionstart', () => {
+    searchComposing = true;
+  });
+  searchInput.addEventListener('compositionend', () => {
+    searchComposing = false;
+    applyManageFilter();
+  });
+  searchInput.addEventListener('input', (event) => {
+    syncManageSearchClear();
+    if (searchComposing || (event instanceof InputEvent && event.isComposing)) return;
+    applyManageFilter();
+  });
+  searchInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (searchInput.value !== '') {
+      event.preventDefault();
+      event.stopPropagation();
+      clearManageFilter(false);
+      return;
+    }
+    searchInput.blur();
+  });
+  searchClear.addEventListener('click', () => {
+    clearManageFilter(true);
+  });
+  manageEmptyClear.addEventListener('click', () => {
+    clearManageFilter(true);
+  });
+  if (concealUi !== null) {
+    concealUi.section.addEventListener('change', () => {
+      if (searchInput.value.trim() !== '') {
+        applyManageFilter();
+      }
+    });
+  }
+
   element.append(home);
 
   const cacheLimitOverlay = doc.createElement('div');
@@ -2082,12 +2338,17 @@ export function createLibraryManage(
     cacheLimitButton.title = l.changeCacheLimit;
     cacheLimitButton.setAttribute('aria-label', l.changeCacheLimit);
     if (syncTitle !== null) syncTitle.textContent = l.syncGroup;
+    if (syncSummary !== null) setGroupSummary(syncSummary, l.webdavSync);
     if (syncButton !== null && syncLabel !== null) {
       syncLabel.textContent = l.webdavSync;
       syncButton.title = l.webdavSync;
       syncButton.setAttribute('aria-label', l.webdavSync);
     }
     otherTitle.textContent = l.otherGroup;
+    setGroupSummary(
+      otherSummary,
+      editorButton !== null ? `${l.importLocal} · ${l.markdownEditor}` : l.importLocal,
+    );
     importRow.label.textContent = l.importLocal;
     importButton.title = l.importLocal;
     importButton.setAttribute('aria-label', l.importLocal);
@@ -2097,12 +2358,31 @@ export function createLibraryManage(
       editorButton.setAttribute('aria-label', l.markdownEditor);
     }
     concealUi?.retranslate();
+    const navTexts = manageNavTexts(l);
+    searchInput.placeholder = navTexts.searchPlaceholder;
+    searchInput.setAttribute('aria-label', navTexts.searchPlaceholder);
+    searchClear.title = navTexts.clearSearch;
+    searchClear.setAttribute('aria-label', navTexts.clearSearch);
+    anchorsNav.setAttribute('aria-label', navTexts.anchorsLabel);
+    for (const entry of mountedGroups) {
+      const pill = anchorButtons.get(entry.id);
+      if (pill !== undefined) {
+        const text = entry.getLabel();
+        pill.textContent = text;
+        pill.title = text;
+      }
+    }
+    manageEmptyText.textContent = navTexts.emptyTitle;
+    manageEmptyClear.textContent = navTexts.clearFilter;
     cacheLimitTitle.textContent = l.changeCacheLimit;
     cacheLimitLabelText.textContent = l.cacheLimit;
     cacheLimitSave.textContent = l.apply;
     cacheLimitCancel.textContent = l.cancel;
     renderThemeSwatches();
     syncReaderPrefsFromStorage();
+    if (searchInput.value.trim() !== '') {
+      applyManageFilter();
+    }
   }
 
   const view: LibraryManageView = {

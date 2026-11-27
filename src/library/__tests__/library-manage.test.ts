@@ -2179,6 +2179,28 @@ describe('createLibraryManage 摸鱼段（R2/R5–R10/R13，R12 桌面门控）'
       '窗口不透明；正文不透明度为 100；鼠标离开时隐藏底栏；置顶；不是迷你窗口；点击不穿透',
     );
   });
+
+  it('ignores hidden conceal body controls in manage search when conceal master switch is off (R7)', () => {
+    const conceal = concealDeps({ ...defaultConcealPrefs(false), enabled: false });
+    const { options } = manageOptions({ conceal: conceal.deps });
+    const manage = createLibraryManage(document, options);
+    document.body.appendChild(manage.element);
+
+    const search = manage.element.querySelector<HTMLInputElement>('[data-manage-search]')!;
+    search.value = '点击穿透';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(
+      manage.element.querySelector<HTMLElement>('[data-manage-group="conceal"]')?.hidden,
+    ).toBe(true);
+
+    // Escape in search clears filter and restores conceal group.
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(search.value).toBe('');
+    expect(
+      manage.element.querySelector<HTMLElement>('[data-manage-group="conceal"]')?.hidden,
+    ).toBe(false);
+    manage.destroy();
+  });
 });
 
 describe('createLibraryManage consumes ai-config-shared (R3)', () => {
@@ -2201,5 +2223,129 @@ describe('createLibraryManage consumes ai-config-shared (R3)', () => {
     expect(aiErrorMessage(zh, { code: 'AI_QUOTA_EXCEEDED', message: 'x' })).toBe(zh.aiErrorQuota);
     expect(aiErrorMessage(zh, { code: 'AI_NETWORK_ERROR', message: 'x' })).toBe(zh.aiErrorNetwork);
     expect(aiMissingSummary(zh, ['model'])).toBe(zh.aiModel);
+  });
+});
+
+describe('createLibraryManage anchor navigation and setting search filter (R7)', () => {
+  it('generates anchor pills dynamically from mounted groups and jumps/expands on click', () => {
+    const { options } = manageOptions({ onOpenSyncPanel: undefined, conceal: undefined });
+    const manage = createLibraryManage(document, options);
+    document.body.appendChild(manage.element);
+
+    const anchors = Array.from(
+      manage.element.querySelectorAll<HTMLButtonElement>('[data-manage-anchor]'),
+    );
+    expect(anchors.map((a) => a.dataset.manageAnchor)).toEqual([
+      'appearance',
+      'reading',
+      'ai',
+      'storage',
+      'other',
+    ]);
+    // Sync and conceal are absent -> no empty anchors.
+    expect(manage.element.querySelector('[data-manage-anchor="sync"]')).toBeNull();
+    expect(manage.element.querySelector('[data-manage-anchor="conceal"]')).toBeNull();
+
+    const storageGroup = manage.element.querySelector<HTMLElement>('[data-manage-group="storage"]')!;
+    const storageHeading = storageGroup.querySelector<HTMLElement>(':scope > h2')!;
+    expect(storageGroup.dataset.collapsed).toBe('true');
+
+    const storageAnchor = manage.element.querySelector<HTMLButtonElement>(
+      '[data-manage-anchor="storage"]',
+    )!;
+    storageAnchor.click();
+
+    expect(storageGroup.dataset.collapsed).toBeUndefined();
+    expect(storageHeading.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(storageHeading);
+    expect(storageAnchor.classList.contains('is-active')).toBe(true);
+    manage.destroy();
+  });
+
+  it('filters groups by keyword, auto-expands matches, skips hidden groups on arrow keys, and restores original collapse state', () => {
+    const { options } = manageOptions();
+    const manage = createLibraryManage(document, options);
+    document.body.appendChild(manage.element);
+
+    // Pre-expand reading group before searching so we can verify snapshot restoration.
+    const readingGroup = manage.element.querySelector<HTMLElement>('[data-manage-group="reading"]')!;
+    const appearanceGroup = manage.element.querySelector<HTMLElement>(
+      '[data-manage-group="appearance"]',
+    )!;
+    const storageGroup = manage.element.querySelector<HTMLElement>('[data-manage-group="storage"]')!;
+    readingGroup.querySelector<HTMLElement>(':scope > h2')!.click();
+    expect(readingGroup.dataset.collapsed).toBeUndefined();
+    expect(storageGroup.dataset.collapsed).toBe('true');
+
+    const search = manage.element.querySelector<HTMLInputElement>('[data-manage-search]')!;
+    search.value = '缓存';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+
+    expect(storageGroup.hidden).toBe(false);
+    expect(storageGroup.dataset.collapsed).toBeUndefined();
+    expect(appearanceGroup.hidden).toBe(true);
+    expect(readingGroup.hidden).toBe(true);
+    expect(
+      manage.element.querySelector<HTMLElement>('[data-manage-anchor="appearance"]')?.hidden,
+    ).toBe(true);
+    expect(
+      manage.element.querySelector<HTMLElement>('[data-manage-anchor="storage"]')?.hidden,
+    ).toBe(false);
+
+    // ArrowDown on the only visible heading must stay on visible headings and never focus hidden ones.
+    const storageTitle = storageGroup.querySelector<HTMLElement>(':scope > h2')!;
+    storageTitle.focus();
+    storageTitle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(document.activeElement).toBe(storageTitle);
+
+    // Non-matching query shows empty state with clear button.
+    search.value = '完全不存在的配置项xyz';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    const empty = manage.element.querySelector<HTMLElement>('.lightink-library-manage-empty')!;
+    expect(empty.hidden).toBe(false);
+
+    // Clicking clear restores all groups and their pre-search collapse state.
+    empty.querySelector<HTMLButtonElement>('.lightink-library-manage-empty-clear')!.click();
+    expect(search.value).toBe('');
+    expect(empty.hidden).toBe(true);
+    expect(appearanceGroup.hidden).toBe(false);
+    expect(readingGroup.hidden).toBe(false);
+    expect(storageGroup.hidden).toBe(false);
+    expect(readingGroup.dataset.collapsed).toBeUndefined();
+    expect(storageGroup.dataset.collapsed).toBe('true');
+    expect(appearanceGroup.dataset.collapsed).toBe('true');
+    manage.destroy();
+  });
+
+  it('shows concise group summaries for sync and other sections and supports Escape clear', () => {
+    const { options } = manageOptions();
+    const manage = createLibraryManage(document, options);
+    document.body.appendChild(manage.element);
+
+    expect(
+      manage.element.querySelector('[data-manage-group="sync"] .lightink-library-manage-group-summary')
+        ?.textContent,
+    ).toContain('WebDAV');
+    expect(
+      manage.element.querySelector('[data-manage-group="other"] .lightink-library-manage-group-summary')
+        ?.textContent,
+    ).toContain('导入本地书籍');
+
+    const search = manage.element.querySelector<HTMLInputElement>('[data-manage-search]')!;
+    search.value = 'WebDAV';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(manage.element.querySelector<HTMLElement>('[data-manage-group="sync"]')?.hidden).toBe(
+      false,
+    );
+    expect(
+      manage.element.querySelector<HTMLElement>('[data-manage-group="appearance"]')?.hidden,
+    ).toBe(true);
+
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(search.value).toBe('');
+    expect(
+      manage.element.querySelector<HTMLElement>('[data-manage-group="appearance"]')?.hidden,
+    ).toBe(false);
+    manage.destroy();
   });
 });
