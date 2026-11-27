@@ -718,7 +718,7 @@ export async function renderCbzInto(
       scheduleChromeHide(session);
     };
     session.typographyButton.addEventListener('click', openTypography);
-    wireComicScrubNavigation(session, scrollToIndex);
+    const scrubNav = wireComicScrubNavigation(session, scrollToIndex);
     const pageJump = wireComicPageJump(session, scrollToIndex);
     /** G 键等价入口（CbzRenderHandle.openPageJump）：与 pageButton 点击同机械。 */
     const openPageJump = (): void => {
@@ -792,6 +792,7 @@ export async function renderCbzInto(
       session.destroyed = true;
       session.cropGeneration += 1;
       session.cropQueue.length = 0;
+      scrubNav.destroy();
       pageJump.destroy(); // 跳转对话框挂在 document.body，随会话摘除
       clearTimeout(prefetchTimer);
       cancelZoomRasterCommit(session); // 停顿提交定时器随销毁取消
@@ -897,6 +898,7 @@ export async function renderCbzInto(
         if (!session.chromeVisible) return false;
         hoveredChromeParts.clear();
         session.chromeHovered = false;
+        scrubNav.reset();
         setChromeVisible(session, false);
         return true;
       },

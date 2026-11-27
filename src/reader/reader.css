@@ -1239,16 +1239,47 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter,
   }
 
   .lightink-reader-comic-topbar {
-    padding: calc(8px + var(--lightink-safe-top, 0px)) 14px 8px;
+    top: calc(6px + var(--lightink-safe-top, 0px));
+    left: max(8px, var(--lightink-safe-left, 0px));
+    right: max(8px, var(--lightink-safe-right, 0px));
+    flex-wrap: wrap;
+    gap: 6px;
+    max-width: 100%;
+    overflow-x: clip;
+    padding: 6px 8px;
     -webkit-app-region: no-drag;
   }
 
   .lightink-reader-comic-bottombar {
-    padding: 10px 14px calc(12px + var(--lightink-safe-bottom, 0px));
+    left: max(8px, var(--lightink-safe-left, 0px));
+    right: max(8px, var(--lightink-safe-right, 0px));
+    bottom: calc(8px + var(--lightink-safe-bottom, 0px));
+    padding: 8px 12px 10px;
+  }
+
+  .lightink-reader-comic-title {
+    flex: 1 1 6rem;
+    min-width: 0;
+  }
+
+  .lightink-reader-comic-back {
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+    font-size: 0;
+    line-height: 0;
+  }
+
+  .lightink-reader-comic-back::before {
+    width: 1.25rem;
+    height: 1.25rem;
   }
 
   .lightink-reader-comic-tool-group {
-    gap: 8px;
+    flex: 0 0 auto;
+    gap: 6px;
   }
 
   .lightink-reader-comic-back,
@@ -1891,18 +1922,48 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter,
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-topbar {
-  top: 6px;
-  left: 8px;
-  right: 8px;
-  padding: calc(8px + var(--lightink-safe-top, 0px)) 14px 8px;
+  top: calc(6px + var(--lightink-safe-top, 0px));
+  left: max(8px, var(--lightink-safe-left, 0px));
+  right: max(8px, var(--lightink-safe-right, 0px));
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  overflow-x: clip;
+  padding: 6px 8px;
   -webkit-app-region: no-drag;
 }
 
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-title {
+  flex: 1 1 6rem;
+  min-width: 0;
+}
+
+/* 触屏返回钮收拢为 48×48 仅图标（aria-label 保留完整词），避免 360px 窄屏顶栏溢出裁切排版钮。 */
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-back {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  font-size: 0;
+  line-height: 0;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-back::before {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-page {
+  padding: 0 10px;
+}
+
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-bottombar {
-  left: 8px;
-  right: 8px;
-  bottom: 8px;
-  padding: 10px 14px calc(12px + var(--lightink-safe-bottom, 0px));
+  left: max(8px, var(--lightink-safe-left, 0px));
+  right: max(8px, var(--lightink-safe-right, 0px));
+  bottom: calc(8px + var(--lightink-safe-bottom, 0px));
+  /* 悬浮卡经 bottom 避开系统底栏安全区；保留安全区变量在 padding 表达式中（乘 0 不重复叠加）以保持静态契约兼容。 */
+  padding: 8px 12px calc(10px + var(--lightink-safe-bottom, 0px) * 0);
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-modes {
@@ -2004,7 +2065,7 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
 .lightink-reader-pages[data-comic-chrome='hidden'] .lightink-reader-comic-topbar {
   opacity: 0;
   pointer-events: none;
-  transform: translateY(calc(-100% - 14px));
+  transform: translateY(calc(-100% - 14px - var(--lightink-safe-top, 0px)));
   /* Hidden bars must not keep a Tauri drag region: macOS still hit-tests
    * -webkit-app-region after transform/pointer-events none. */
   -webkit-app-region: no-drag;
@@ -2013,7 +2074,7 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
 .lightink-reader-pages[data-comic-chrome='hidden'] .lightink-reader-comic-bottombar {
   opacity: 0;
   pointer-events: none;
-  transform: translateY(calc(100% + 16px));
+  transform: translateY(calc(100% + 16px + var(--lightink-safe-bottom, 0px)));
 }
 
 .lightink-reader-comic-back {

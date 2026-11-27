@@ -99,16 +99,58 @@ export function createComicScrubFeedback(session: ComicSession): ComicScrubFeedb
   };
 }
 
+export interface ComicScrubNavigation {
+  /** 立即终止当前拖拽态、摘除窗口释放监听并隐藏气泡（不重排自动隐藏）。 */
+  reset(): void;
+  /** 会话销毁时对称清理窗口级释放监听与气泡。 */
+  destroy(): void;
+}
+
 /**
  * 接线 pageSlider：拖动即时跳页（拆分前行为保留）+ 拖动页码气泡 +
  * 拖动期间暂停 chrome 自动隐藏（触屏拖动不会让滑杆拿到焦点，
  * scheduleChromeHide 的 focus 豁免不可靠，需显式置 scrubbing 并清计时器）。
+ * 在 pointerdown 时于 window 注册一次性 pointerup/pointercancel 兜底，
+ * 防止指针离开 4px 滑杆轨道后松手导致 scrubbing 永久卡死。
  */
 export function wireComicScrubNavigation(
   session: ComicSession,
   scrollToIndex: (index: number) => boolean,
-): void {
+): ComicScrubNavigation {
   const feedback = createComicScrubFeedback(session);
+  const win =
+    session.pageSlider.ownerDocument.defaultView ??
+    (typeof window !== 'undefined' ? window : null);
+  let windowListenersAttached = false;
+
+  const detachWindowListeners = (): void => {
+    if (!windowListenersAttached) return;
+    windowListenersAttached = false;
+    win?.removeEventListener('pointerup', finishScrub);
+    win?.removeEventListener('pointercancel', finishScrub);
+  };
+
+  const resetScrub = (reschedule: boolean): void => {
+    const wasScrubbing = session.scrubbing;
+    session.scrubbing = false;
+    detachWindowListeners();
+    feedback.hide();
+    if (reschedule && !session.destroyed && (wasScrubbing || session.chromeVisible)) {
+      scheduleChromeHide(session);
+    }
+  };
+
+  const finishScrub = (): void => {
+    resetScrub(true);
+  };
+
+  const attachWindowListeners = (): void => {
+    if (windowListenersAttached || win === null) return;
+    windowListenersAttached = true;
+    win.addEventListener('pointerup', finishScrub);
+    win.addEventListener('pointercancel', finishScrub);
+  };
+
   const suspendChromeHide = (): void => {
     session.scrubbing = true;
     if (session.chromeTimer !== null) {
@@ -116,8 +158,10 @@ export function wireComicScrubNavigation(
       session.chromeTimer = null;
     }
   };
+
   session.pageSlider.addEventListener('pointerdown', () => {
     suspendChromeHide();
+    attachWindowListeners();
     feedback.show();
   });
   session.pageSlider.addEventListener('input', () => {
@@ -126,17 +170,23 @@ export function wireComicScrubNavigation(
     scrollToIndex(comicScrubTargetPage(session, next) - 1);
     feedback.sync();
   });
-  const finishScrub = (): void => {
-    session.scrubbing = false;
-    feedback.hide();
-    scheduleChromeHide(session);
-  };
+  session.pageSlider.addEventListener('change', () => {
+    if (session.scrubbing) finishScrub();
+  });
   session.pageSlider.addEventListener('pointerup', finishScrub);
   session.pageSlider.addEventListener('pointercancel', finishScrub);
   session.pageSlider.addEventListener('blur', () => {
-    feedback.hide();
-    if (!session.scrubbing && session.chromeVisible) scheduleChromeHide(session);
+    resetScrub(session.chromeVisible);
   });
+
+  return {
+    reset(): void {
+      resetScrub(false);
+    },
+    destroy(): void {
+      resetScrub(false);
+    },
+  };
 }
 
 export interface ComicPageJumpDialog {

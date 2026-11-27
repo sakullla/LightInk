@@ -3293,6 +3293,40 @@ describe('CBZ chrome overlay and system bars (R4)', () => {
       /@media\s*\(max-width:\s*640px\)\s*\{[\s\S]*?\.lightink-reader-comic-modes\s*\{[^}]*flex-wrap:\s*nowrap[^}]*overflow-x:\s*auto/,
     );
   });
+
+  it('wraps touch/Android comic topbar, collapses back button to 48px icon, and offsets floating bars outside safe areas', async () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/reader/reader.css'), 'utf-8');
+    expect(css).toMatch(
+      /:is\(html\[data-android\], html\[data-touch-primary\]\) \.lightink-reader-comic-topbar\s*\{[^}]*top:\s*calc\(6px \+ var\(--lightink-safe-top, 0px\)\)[^}]*flex-wrap:\s*wrap/,
+    );
+    expect(css).toMatch(
+      /:is\(html\[data-android\], html\[data-touch-primary\]\) \.lightink-reader-comic-back\s*\{[^}]*width:\s*48px[^}]*height:\s*48px[^}]*font-size:\s*0/,
+    );
+    expect(css).toMatch(
+      /:is\(html\[data-android\], html\[data-touch-primary\]\) \.lightink-reader-comic-bottombar\s*\{[^}]*bottom:\s*calc\(8px \+ var\(--lightink-safe-bottom, 0px\)\)/,
+    );
+    expect(css).toMatch(
+      /\.lightink-reader-pages\[data-comic-chrome='hidden'\] \.lightink-reader-comic-topbar\s*\{[^}]*--lightink-safe-top/,
+    );
+    expect(css).toMatch(
+      /\.lightink-reader-pages\[data-comic-chrome='hidden'\] \.lightink-reader-comic-bottombar\s*\{[^}]*--lightink-safe-bottom/,
+    );
+
+    // Back button keeps accessible aria-label when text visually collapses on touch screens.
+    document.documentElement.setAttribute('data-android', '');
+    const container = document.createElement('div');
+    sizeCanvas(container, 360, 740);
+    const handle = await renderCbzInto(await buildCbz(4), container, undefined, {
+      preferenceStorage: pagedStorage(),
+    });
+    const backBtn = container.querySelector<HTMLButtonElement>('.lightink-reader-comic-back')!;
+    const typographyBtn = container.querySelector<HTMLButtonElement>(
+      '.lightink-reader-comic-typography',
+    )!;
+    expect(backBtn.getAttribute('aria-label')).toBe('Back to Shelf');
+    expect(typographyBtn.getAttribute('aria-label')).toBe('Typography');
+    await handle.destroy();
+  });
 });
 
 describe('syncSystemBarsVisible', () => {

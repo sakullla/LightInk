@@ -289,6 +289,93 @@ describe('comic scrub bubble', () => {
     }
     await handle.destroy();
   });
+
+  it('hides bubble and resumes chrome auto-hide when pointer is released outside the slider track', async () => {
+    const { container, handle } = await renderComic(6, {
+      mode: 'strip',
+      direction: 'ltr',
+      spread: 'single',
+      fit: 'width',
+    });
+    Object.defineProperty(container, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, width: 1000, height: 800, right: 1000, bottom: 800 }),
+    });
+    const slider = sliderOf(container);
+    const bubble = bubbleOf(container);
+    vi.useFakeTimers();
+    try {
+      // 1. Off-track window pointerup finishes scrubbing and resumes auto-hide.
+      slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      expect(bubble.hidden).toBe(false);
+      vi.advanceTimersByTime(6000);
+      expect(container.dataset.comicChrome).toBe('visible');
+
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      expect(bubble.hidden).toBe(true);
+      vi.advanceTimersByTime(3000);
+      expect(container.dataset.comicChrome).toBe('hidden');
+
+      // 2. Off-track window pointercancel also finishes scrubbing.
+      container.dispatchEvent(new MouseEvent('click', { clientX: 500, clientY: 400, bubbles: true }));
+      expect(container.dataset.comicChrome).toBe('visible');
+      slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      expect(bubble.hidden).toBe(false);
+      window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
+      expect(bubble.hidden).toBe(true);
+      vi.advanceTimersByTime(3000);
+      expect(container.dataset.comicChrome).toBe('hidden');
+
+      // 3. Slider change and blur also reset scrubbing even if pointerup never arrives.
+      container.dispatchEvent(new MouseEvent('click', { clientX: 500, clientY: 400, bubbles: true }));
+      slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      slider.value = '3';
+      slider.dispatchEvent(new Event('change'));
+      expect(bubble.hidden).toBe(true);
+      vi.advanceTimersByTime(3000);
+      expect(container.dataset.comicChrome).toBe('hidden');
+
+      container.dispatchEvent(new MouseEvent('click', { clientX: 500, clientY: 400, bubbles: true }));
+      slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      slider.dispatchEvent(new FocusEvent('blur'));
+      expect(bubble.hidden).toBe(true);
+      vi.advanceTimersByTime(3000);
+      expect(container.dataset.comicChrome).toBe('hidden');
+
+      // 4. hideChrome during an active drag resets scrubbing and hides the bubble.
+      container.dispatchEvent(new MouseEvent('click', { clientX: 500, clientY: 400, bubbles: true }));
+      slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      expect(bubble.hidden).toBe(false);
+      expect(handle.hideChrome()).toBe(true);
+      expect(container.dataset.comicChrome).toBe('hidden');
+      expect(bubble.hidden).toBe(true);
+
+      // Subsequent reveal is not permanently stuck by stale scrubbing state.
+      container.dispatchEvent(new MouseEvent('click', { clientX: 500, clientY: 400, bubbles: true }));
+      expect(container.dataset.comicChrome).toBe('visible');
+      vi.advanceTimersByTime(3000);
+      expect(container.dataset.comicChrome).toBe('hidden');
+    } finally {
+      vi.useRealTimers();
+    }
+    await handle.destroy();
+  });
+
+  it('detaches window scrub listeners when destroyed mid-drag', async () => {
+    const { container, handle } = await renderComic(6, {
+      mode: 'strip',
+      direction: 'ltr',
+      spread: 'single',
+      fit: 'width',
+    });
+    const removeSpy = vi.spyOn(window, 'removeEventListener');
+    const slider = sliderOf(container);
+    slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    await handle.destroy();
+    expect(removeSpy).toHaveBeenCalledWith('pointerup', expect.any(Function));
+    expect(removeSpy).toHaveBeenCalledWith('pointercancel', expect.any(Function));
+    removeSpy.mockRestore();
+  });
 });
 
 describe('comic page jump dialog', () => {
