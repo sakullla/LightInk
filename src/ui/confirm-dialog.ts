@@ -17,23 +17,44 @@
 import { adoptLibraryOverlayTheme } from '../library/library-theme.js';
 import { labelModal, mountModalFocus } from './modal-focus.js';
 
-const SURFACE_THEME_VARS = [
+export const SURFACE_THEME_VARS = [
   '--lightink-bg',
   '--lightink-bg-elevated',
+  '--lightink-bg-sunken',
   '--lightink-fg',
+  '--lightink-fg-strong',
+  '--lightink-accent-ink',
   '--lightink-muted',
   '--lightink-border',
+  '--lightink-border-strong',
   '--lightink-accent',
   '--lightink-accent-soft',
+  '--lightink-accent-contrast',
   '--lightink-overlay',
   '--lightink-shadow',
+  '--lightink-shadow-strong',
+  '--lightink-shadow-pop',
   '--lightink-danger',
+  '--lightink-success',
+  '--lightink-warning',
+  '--lightink-info',
   // 纸墨工作室 §2.3 名单纪律：阅读纸主题将内联覆盖荧光笔一族
   // （READER_THEME_INLINE_VARS，阅读体验包），借面浮层按「谁覆盖谁进名单」
   // 同步拷贝，保证 toast/确认层在纸面上高亮色不漂回默认主题。
   '--lightink-highlight',
   '--lightink-highlight-ink',
 ] as const;
+
+/** Clear previously adopted shelf/reader tokens so an overlay falls back to current root theme. */
+export function clearDialogSurfaceTheme(overlay: HTMLElement): void {
+  for (const name of SURFACE_THEME_VARS) {
+    overlay.style.removeProperty(name);
+  }
+  delete overlay.dataset.libraryTheme;
+  delete overlay.dataset.readerTheme;
+  overlay.style.color = '';
+  overlay.style.colorScheme = '';
+}
 
 export function inferDialogThemeHost(doc: Document): HTMLElement | null {
   const activeSurface =
@@ -51,6 +72,7 @@ export function inferDialogThemeHost(doc: Document): HTMLElement | null {
 
 /** Stamp shelf/reader tokens onto a body-mounted overlay (not editor cream/brown). */
 export function adoptDialogSurfaceTheme(overlay: HTMLElement, host: HTMLElement): void {
+  clearDialogSurfaceTheme(overlay);
   if (host.dataset.libraryTheme !== undefined && host.dataset.libraryTheme !== '') {
     adoptLibraryOverlayTheme(overlay, host);
     return;
@@ -70,6 +92,8 @@ export function adoptDialogSurfaceTheme(overlay: HTMLElement, host: HTMLElement)
     overlay.dataset.readerTheme = readerTheme;
   }
   if (style.color !== '') overlay.style.color = style.color;
+  const colorScheme = style.colorScheme?.trim() ?? '';
+  if (colorScheme !== '') overlay.style.colorScheme = colorScheme;
 }
 
 export type ConfirmButtonKind = 'primary' | 'danger' | 'plain';

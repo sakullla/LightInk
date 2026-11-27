@@ -9,7 +9,11 @@
  * 「技术详情」+ 一键复制按钮，原始错误信息永不作主文案。
  */
 
-import { adoptDialogSurfaceTheme, inferDialogThemeHost } from './confirm-dialog.js';
+import {
+  adoptDialogSurfaceTheme,
+  clearDialogSurfaceTheme,
+  inferDialogThemeHost,
+} from './confirm-dialog.js';
 import { writeClipboardText } from './clipboard.js';
 import { translate, type LocaleId } from '../i18n/messages.js';
 
@@ -24,33 +28,52 @@ export const TOAST_DISMISS_MS = 5000;
 /** 出场淡出动画时长（与入场一致；animationend 后才真正移除节点）。 */
 export const TOAST_EXIT_MS = 180;
 
+export interface ToastAction {
+  readonly label: string;
+  readonly onClick: () => void;
+}
+
 export interface ToastOptions {
   /** 缺省使用全局 document（应用与 jsdom 测试共用）。 */
   readonly doc?: Document;
   readonly locale?: LocaleId;
   /** 覆盖自动消失时长（测试传 0 立即）。 */
   readonly durationMs?: number;
+  /** 可选单次动作按钮（如「撤销」），点击执行回调并立即关闭当前 toast。 */
+  readonly action?: ToastAction;
 }
 
 let region: HTMLElement | null = null;
 /** toast 元素 → 定时清理句柄；丢弃最旧条目时同步清掉它的计时器。 */
 const dismissers = new WeakMap<HTMLElement, () => void>();
 
-function connectedRegion(): HTMLElement | null {
-  return region !== null && region.isConnected ? region : null;
+function connectedRegion(doc: Document): HTMLElement | null {
+  return region !== null && region.isConnected && region.ownerDocument === doc ? region : null;
+}
+
+function syncRegionSurfaceTheme(node: HTMLElement, doc: Document): void {
+  // 与 open-progress / sync-panel 同一表面主题惯例：每次展示动态跟随当前表面
+  // （书架/阅读器/编辑器），避免切工作区或切主题后沿用过期色值。
+  const themeHost = inferDialogThemeHost(doc);
+  if (themeHost !== null) {
+    adoptDialogSurfaceTheme(node, themeHost);
+  } else {
+    clearDialogSurfaceTheme(node);
+  }
 }
 
 function ensureRegion(doc: Document): HTMLElement {
-  const existing = connectedRegion();
-  if (existing !== null) return existing;
+  const existing = connectedRegion(doc);
+  if (existing !== null) {
+    syncRegionSurfaceTheme(existing, doc);
+    return existing;
+  }
   region = null;
   const node = doc.createElement('div');
   node.className = 'lightink-toast-region';
   node.setAttribute('role', 'status');
   node.setAttribute('aria-live', 'polite');
-  // 与 open-progress / sync-panel 同一表面主题惯例：跟随书架或阅读器主题。
-  const themeHost = inferDialogThemeHost(doc);
-  if (themeHost !== null) adoptDialogSurfaceTheme(node, themeHost);
+  syncRegionSurfaceTheme(node, doc);
   doc.body.appendChild(node);
   region = node;
   return node;
@@ -99,6 +122,17 @@ export function showToast(
       });
     });
     toast.append(copy);
+  }
+  const actionSpec =
+    options.action !== undefined && options.action.label.trim() !== '' ? options.action : null;
+  let actionBtn: HTMLButtonElement | null = null;
+  if (actionSpec !== null) {
+    toast.classList.add('has-action');
+    actionBtn = doc.createElement('button');
+    actionBtn.type = 'button';
+    actionBtn.className = 'lightink-toast-action';
+    actionBtn.textContent = actionSpec.label;
+    toast.append(actionBtn);
   }
   const close = doc.createElement('button');
   close.type = 'button';
@@ -159,6 +193,19 @@ export function showToast(
   startedAt = Date.now();
   timer = setTimeout(dismiss, remaining);
   dismissers.set(toast, dismiss);
+  if (actionBtn !== null && actionSpec !== null) {
+    let actionTriggered = false;
+    actionBtn.addEventListener('click', () => {
+      if (actionTriggered || exiting) return;
+      actionTriggered = true;
+      actionBtn.disabled = true;
+      try {
+        actionSpec.onClick();
+      } finally {
+        dismiss();
+      }
+    });
+  }
   close.addEventListener('click', dismiss);
   toast.addEventListener('pointerenter', pause);
   toast.addEventListener('pointerleave', resume);

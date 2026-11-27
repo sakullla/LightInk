@@ -8,9 +8,29 @@
  * main.ts 中 import 顺序在 theme.css 之后。
  */
 
+/* 标签栏横向滚动溢出边缘渐隐提示（纯 CSS local/scroll 阴影，未溢出时自动隐去）。 */
+#lightink-tabbar {
+  --lightink-tabbar-bg: color-mix(in srgb, var(--lightink-bg-sunken) 58%, var(--lightink-bg));
+  background-color: var(--lightink-tabbar-bg);
+  background-image:
+    linear-gradient(to right, var(--lightink-tabbar-bg) 35%, transparent),
+    linear-gradient(to left, var(--lightink-tabbar-bg) 35%, transparent),
+    linear-gradient(to right, color-mix(in srgb, var(--lightink-fg) 14%, transparent), transparent),
+    linear-gradient(to left, color-mix(in srgb, var(--lightink-fg) 14%, transparent), transparent);
+  background-position: left center, right center, left center, right center;
+  background-repeat: no-repeat;
+  background-size: 28px 100%, 28px 100%, 16px 100%, 16px 100%;
+  background-attachment: local, local, scroll, scroll;
+}
+
 .lightink-tab-button {
   min-height: 32px;
   gap: 6px;
+}
+
+/* 桌面端收窄关闭按钮外扩热区，防止跨入相邻标签引起误关；触屏保留 44px 热区。 */
+html:not([data-android]):not([data-touch-primary]) .lightink-tab-close::after {
+  inset: -3px -2px;
 }
 
 .lightink-tab.active .lightink-tab-label {
@@ -32,13 +52,15 @@
   background: var(--lightink-warning, var(--lightink-accent));
 }
 
-/* 标签栏末端「+」快速新建按钮。 */
+/* 标签栏末端「+」快速新建按钮：32px 命中高度对齐标签密度。 */
 .lightink-tab-new {
   flex: 0 0 auto;
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--lightink-radius-control, 8px);

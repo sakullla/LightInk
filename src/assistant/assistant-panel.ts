@@ -97,7 +97,7 @@ export interface AssistantToolTurn {
   readonly suggestion: boolean;
 }
 
-const ASSISTANT_THEME_VARS = [
+export const ASSISTANT_THEME_VARS = [
   '--lightink-bg',
   '--lightink-bg-elevated',
   '--lightink-bg-sunken',
@@ -106,10 +106,13 @@ const ASSISTANT_THEME_VARS = [
   '--lightink-accent-ink',
   '--lightink-muted',
   '--lightink-border',
+  '--lightink-border-strong',
   '--lightink-accent',
   '--lightink-accent-soft',
+  '--lightink-accent-contrast',
   '--lightink-overlay',
   '--lightink-shadow',
+  '--lightink-shadow-pop',
   '--lightink-danger',
   '--lightink-success',
   '--lightink-warning',
@@ -129,6 +132,8 @@ export function syncAssistantHostTheme(overlay: HTMLElement, host: HTMLElement):
     const value = style.getPropertyValue(name).trim();
     if (value !== '') {
       overlay.style.setProperty(name, value);
+    } else {
+      overlay.style.removeProperty(name);
     }
   }
   if (host.dataset.libraryTheme !== undefined && host.dataset.libraryTheme !== '') {

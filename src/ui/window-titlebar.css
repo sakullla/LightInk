@@ -166,7 +166,7 @@ html[data-touch-primary] {
   border-radius: var(--lightink-radius-control);
   background: transparent;
   color: var(--lightink-muted);
-  cursor: default;
+  cursor: pointer;
 }
 
 .lightink-window-caption > span {
@@ -196,17 +196,28 @@ html[data-touch-primary] {
   mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='black' d='M6.7 6.7 12 12l5.3-5.3 1.4 1.4L13.4 13.4l5.3 5.3-1.4 1.4L12 14.8l-5.3 5.3-1.4-1.4 5.3-5.3-5.3-5.3z'/></svg>") center / contain no-repeat;
 }
 
-.lightink-window-caption:hover,
+.lightink-window-caption:hover {
+  background: color-mix(in srgb, var(--lightink-fg) 8%, transparent);
+  color: var(--lightink-fg);
+}
+
 .lightink-window-caption:focus-visible {
   background: color-mix(in srgb, var(--lightink-fg) 8%, transparent);
   color: var(--lightink-fg);
-  outline: none;
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: -2px;
 }
 
-.lightink-window-caption--close:hover,
+.lightink-window-caption--close:hover {
+  background: #e81123;
+  color: #fff;
+}
+
 .lightink-window-caption--close:focus-visible {
   background: #e81123;
   color: #fff;
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: -2px;
 }
 
 .lightink-library-header,
@@ -294,16 +305,21 @@ html[data-platform='mac'] .lightink-titlebar-anchor {
   color: var(--lightink-muted);
   font-size: 15px;
   line-height: 1;
-  cursor: default;
+  cursor: pointer;
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
 
-.lightink-titlebar-anchor-btn:hover,
+.lightink-titlebar-anchor-btn:hover {
+  background: color-mix(in srgb, var(--lightink-fg) 8%, transparent);
+  color: var(--lightink-fg);
+}
+
 .lightink-titlebar-anchor-btn:focus-visible {
   background: color-mix(in srgb, var(--lightink-fg) 8%, transparent);
   color: var(--lightink-fg);
-  outline: none;
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: -2px;
 }
 
 /* 主题快切四主题浮层：普通按钮列表（无 role=menu，§5.6 单菜单规则）。 */
@@ -335,13 +351,17 @@ html[data-platform='mac'] .lightink-titlebar-anchor {
   font: inherit;
   font-size: 13px;
   text-align: left;
-  cursor: default;
+  cursor: pointer;
 }
 
-.lightink-titlebar-theme-item:hover,
+.lightink-titlebar-theme-item:hover {
+  background: var(--lightink-accent-soft);
+}
+
 .lightink-titlebar-theme-item:focus-visible {
   background: var(--lightink-accent-soft);
-  outline: none;
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: -2px;
 }
 
 .lightink-titlebar-theme-item.is-current {

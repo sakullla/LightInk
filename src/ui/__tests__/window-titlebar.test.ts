@@ -203,4 +203,22 @@ describe('window titlebar', () => {
     expect(root.style.getPropertyValue('--lightink-bg')).toBe('');
     expect(root.style.backgroundColor).toBe('');
   });
+
+  it('restores pointer cursors and accessible focus-visible outlines on interactive buttons', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/ui/window-titlebar.css'), 'utf-8');
+    expect(css).toMatch(/\.lightink-window-caption\s*\{[^}]*cursor:\s*pointer/);
+    expect(css).toMatch(/\.lightink-titlebar-anchor-btn\s*\{[^}]*cursor:\s*pointer/);
+    expect(css).toMatch(/\.lightink-titlebar-theme-item\s*\{[^}]*cursor:\s*pointer/);
+
+    expect(css).toMatch(
+      /\.lightink-window-caption:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--lightink-accent\)/,
+    );
+    expect(css).toMatch(
+      /\.lightink-titlebar-anchor-btn:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--lightink-accent\)/,
+    );
+    expect(css).toMatch(
+      /\.lightink-titlebar-theme-item:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--lightink-accent\)/,
+    );
+    expect(css).not.toMatch(/:focus-visible\s*\{[^}]*outline:\s*none/);
+  });
 });

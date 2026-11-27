@@ -11,7 +11,9 @@ import { translate } from '../../i18n/messages.js';
 import { showArchivePasswordDialog } from '../archive-password-dialog.js';
 import { beginOpenProgress, OPEN_PROGRESS_APPEAR_MS } from '../open-progress.js';
 import {
+  SURFACE_THEME_VARS,
   adoptDialogSurfaceTheme,
+  clearDialogSurfaceTheme,
   inferDialogThemeHost,
   resolveCancelId,
   resolveDefaultId,
@@ -140,6 +142,62 @@ describe('dialog surface theme', () => {
     adoptDialogSurfaceTheme(overlay, host);
     expect(overlay.dataset.libraryTheme).toBe('ink');
     expect(overlay.style.getPropertyValue('--lightink-accent')).toBe('#7ba3c9');
+  });
+
+  it('bridges extended semantic, contrast, border, and shadow surface tokens and clears stale state', () => {
+    const required = [
+      '--lightink-bg-sunken',
+      '--lightink-fg-strong',
+      '--lightink-accent-contrast',
+      '--lightink-border-strong',
+      '--lightink-shadow-strong',
+      '--lightink-shadow-pop',
+      '--lightink-success',
+      '--lightink-warning',
+      '--lightink-info',
+    ] as const;
+    for (const token of required) {
+      expect(SURFACE_THEME_VARS).toContain(token);
+    }
+
+    const readerHost = document.createElement('section');
+    readerHost.className = 'lightink-reader';
+    readerHost.dataset.readerTheme = 'dark';
+    readerHost.style.setProperty('--lightink-bg-sunken', '#101215');
+    readerHost.style.setProperty('--lightink-fg-strong', '#f7f8fa');
+    readerHost.style.setProperty('--lightink-accent-contrast', '#0f141a');
+    readerHost.style.setProperty('--lightink-border-strong', '#3b4252');
+    readerHost.style.setProperty('--lightink-shadow-strong', '0 12px 32px rgba(0, 0, 0, 0.45)');
+    readerHost.style.setProperty('--lightink-shadow-pop', '0 8px 24px rgba(0, 0, 0, 0.35)');
+    readerHost.style.setProperty('--lightink-success', '#4ade80');
+    readerHost.style.setProperty('--lightink-warning', '#fbbf24');
+    readerHost.style.setProperty('--lightink-info', '#60a5fa');
+    document.body.appendChild(readerHost);
+
+    const overlay = document.createElement('div');
+    overlay.dataset.libraryTheme = 'gallery';
+    adoptDialogSurfaceTheme(overlay, readerHost);
+    expect(overlay.dataset.libraryTheme).toBeUndefined();
+    expect(overlay.dataset.readerTheme).toBe('dark');
+    expect(overlay.style.getPropertyValue('--lightink-bg-sunken')).toBe('#101215');
+    expect(overlay.style.getPropertyValue('--lightink-fg-strong')).toBe('#f7f8fa');
+    expect(overlay.style.getPropertyValue('--lightink-accent-contrast')).toBe('#0f141a');
+    expect(overlay.style.getPropertyValue('--lightink-border-strong')).toBe('#3b4252');
+    expect(overlay.style.getPropertyValue('--lightink-shadow-strong')).toBe(
+      '0 12px 32px rgba(0, 0, 0, 0.45)',
+    );
+    expect(overlay.style.getPropertyValue('--lightink-shadow-pop')).toBe(
+      '0 8px 24px rgba(0, 0, 0, 0.35)',
+    );
+    expect(overlay.style.getPropertyValue('--lightink-success')).toBe('#4ade80');
+    expect(overlay.style.getPropertyValue('--lightink-warning')).toBe('#fbbf24');
+    expect(overlay.style.getPropertyValue('--lightink-info')).toBe('#60a5fa');
+
+    clearDialogSurfaceTheme(overlay);
+    expect(overlay.dataset.readerTheme).toBeUndefined();
+    expect(overlay.style.getPropertyValue('--lightink-accent-contrast')).toBe('');
+    expect(overlay.style.getPropertyValue('--lightink-info')).toBe('');
+    readerHost.remove();
   });
 });
 

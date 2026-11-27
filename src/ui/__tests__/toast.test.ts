@@ -5,6 +5,9 @@
  * detail 只进 <details> 折叠区、挂载失败静默。
  */
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -210,5 +213,106 @@ describe('toast dismissal', () => {
     expect(toasts().length).toBe(3); // 淡出中
     vi.advanceTimersByTime(TOAST_EXIT_MS);
     expect(toasts().length).toBe(0);
+  });
+});
+
+describe('toast action button, dynamic surface theme & layout contract', () => {
+  it('renders an optional action button that triggers once and dismisses the toast', () => {
+    vi.useFakeTimers();
+    const onUndo = vi.fn();
+    showToast('info', '已删除标注', undefined, {
+      action: { label: '撤销', onClick: onUndo },
+    });
+    const toast = toasts()[0]!;
+    expect(toast.classList.contains('has-action')).toBe(true);
+    const btn = toast.querySelector<HTMLButtonElement>('.lightink-toast-action');
+    expect(btn).not.toBeNull();
+    expect(btn!.textContent).toBe('撤销');
+
+    btn!.click();
+    btn!.click();
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(btn!.disabled).toBe(true);
+    expect(toast.classList.contains('lightink-toast-out')).toBe(true);
+
+    toast.dispatchEvent(new Event('animationend'));
+    expect(toasts().length).toBe(0);
+  });
+
+  it('omits the action button when action is omitted or has a blank label', () => {
+    showToast('info', 'Plain toast');
+    showToast('info', 'Blank action', undefined, { action: { label: '   ', onClick: vi.fn() } });
+    for (const toast of toasts()) {
+      expect(toast.querySelector('.lightink-toast-action')).toBeNull();
+      expect(toast.classList.contains('has-action')).toBe(false);
+    }
+  });
+
+  it('refreshes the toast region surface theme dynamically across shelf, reader, and editor', () => {
+    const app = document.createElement('div');
+    app.id = 'app';
+    const shelf = document.createElement('section');
+    shelf.className = 'lightink-library';
+    shelf.dataset.libraryTheme = 'ink';
+    shelf.style.setProperty('--lightink-bg-elevated', '#1d2127');
+    shelf.style.setProperty('--lightink-accent', '#7ba3c9');
+    const reader = document.createElement('section');
+    reader.className = 'lightink-reader';
+    reader.dataset.readerTheme = 'sepia';
+    reader.style.setProperty('--lightink-bg-elevated', '#f7f1e3');
+    reader.style.setProperty('--lightink-accent', '#8b5e3c');
+    reader.style.setProperty('--lightink-success', '#2f7a4f');
+    reader.hidden = true;
+    app.append(shelf, reader);
+    document.body.appendChild(app);
+
+    showToast('info', 'Shelf toast');
+    const node = region()!;
+    expect(node.dataset.libraryTheme).toBe('ink');
+    expect(node.dataset.readerTheme).toBeUndefined();
+    expect(node.style.getPropertyValue('--lightink-bg-elevated')).toBe('#1d2127');
+
+    // Switch to reader surface.
+    shelf.hidden = true;
+    reader.hidden = false;
+    showToast('success', 'Reader toast');
+    expect(node.dataset.libraryTheme).toBeUndefined();
+    expect(node.dataset.readerTheme).toBe('sepia');
+    expect(node.style.getPropertyValue('--lightink-bg-elevated')).toBe('#f7f1e3');
+    expect(node.style.getPropertyValue('--lightink-success')).toBe('#2f7a4f');
+
+    // Switch to editor workspace (no library/reader host) -> stale surface tokens cleared.
+    reader.hidden = true;
+    app.classList.add('is-workspace-editor');
+    showToast('info', 'Editor toast');
+    expect(node.dataset.libraryTheme).toBeUndefined();
+    expect(node.dataset.readerTheme).toBeUndefined();
+    expect(node.style.getPropertyValue('--lightink-bg-elevated')).toBe('');
+    expect(node.style.getPropertyValue('--lightink-success')).toBe('');
+  });
+
+  it('clears bottom bars, restores 44px mobile close target, and removes duplicate theme.css rules', () => {
+    const toastCss = readFileSync(resolve(process.cwd(), 'src/ui/toast.css'), 'utf-8');
+    const themeCss = readFileSync(resolve(process.cwd(), 'src/ui/theme.css'), 'utf-8');
+
+    // Default bottom clears 26px status bar; reader clears ~40-50px reader bottom bar.
+    expect(toastCss).toMatch(/\.lightink-toast-region\s*\{[^}]*bottom:\s*max\(40px/);
+    expect(toastCss).toMatch(
+      /body:has\(#app\.is-workspace-reader\)\s*\.lightink-toast-region[\s\S]*?bottom:\s*max\(64px/,
+    );
+    // Mobile 44px close target appears after desktop 26px close rule (not clobbered).
+    const desktopCloseIdx = toastCss.indexOf('min-height: 26px;');
+    const mobileBlockIdx = toastCss.indexOf('@media (max-width: 760px)');
+    const mobileCloseIdx = toastCss.indexOf('min-height: 44px;', mobileBlockIdx);
+    expect(desktopCloseIdx).toBeGreaterThan(-1);
+    expect(mobileBlockIdx).toBeGreaterThan(desktopCloseIdx);
+    expect(mobileCloseIdx).toBeGreaterThan(mobileBlockIdx);
+    expect(toastCss.slice(mobileBlockIdx)).toMatch(
+      /\.lightink-toast-close\s*\{[^}]*min-width:\s*44px[^}]*min-height:\s*44px/,
+    );
+    expect(toastCss).toMatch(/\.lightink-toast-action\s*\{/);
+    // Duplicate toast override block removed from theme.css.
+    expect(themeCss).not.toMatch(/\.lightink-toast\s*\{/);
+    expect(themeCss).not.toMatch(/\.lightink-toast-region\s*\{/);
   });
 });

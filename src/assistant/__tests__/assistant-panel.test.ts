@@ -24,6 +24,7 @@ import {
   ASSISTANT_COPY_FEEDBACK_MS,
   ASSISTANT_MAX_TOOL_ROUNDS,
   ASSISTANT_PANEL_ACTIONS,
+  ASSISTANT_THEME_VARS,
   assistantActionContent,
   clipAssistantContext,
   createAssistantPanel,
@@ -32,6 +33,7 @@ import {
   parseAssistantPendingConfirmations,
   streamAssistantChat,
   stripAssistantPendingConfirmations,
+  syncAssistantHostTheme,
   type AssistantInvoke,
   type AssistantPanelDeps,
 } from '../assistant-panel.js';
@@ -4416,5 +4418,47 @@ describe('createAssistantPanel ink studio reskin (§3.13)', () => {
     expect(
       ruleBody(/\.lightink-reader-assistant-history-delete:hover\s*\{([^}]*)\}/),
     ).toMatch(/color-mix\(in srgb, var\(--lightink-fg\) 8%, transparent\)/);
+  });
+
+  it('bridges accent-contrast, shadow-pop, and border-strong tokens and tokenizes panel z-index', () => {
+    expect(ASSISTANT_THEME_VARS).toContain('--lightink-accent-contrast');
+    expect(ASSISTANT_THEME_VARS).toContain('--lightink-shadow-pop');
+    expect(ASSISTANT_THEME_VARS).toContain('--lightink-border-strong');
+
+    const host = document.createElement('div');
+    host.dataset.libraryTheme = 'ink';
+    host.style.setProperty('--lightink-accent-contrast', '#0d1520');
+    host.style.setProperty('--lightink-shadow-pop', '0 10px 28px rgba(0, 0, 0, 0.32)');
+    host.style.setProperty('--lightink-border-strong', '#3b4658');
+    document.body.appendChild(host);
+
+    const overlay = document.createElement('aside');
+    syncAssistantHostTheme(overlay, host);
+    expect(overlay.style.getPropertyValue('--lightink-accent-contrast')).toBe('#0d1520');
+    expect(overlay.style.getPropertyValue('--lightink-shadow-pop')).toBe(
+      '0 10px 28px rgba(0, 0, 0, 0.32)',
+    );
+    expect(overlay.style.getPropertyValue('--lightink-border-strong')).toBe('#3b4658');
+
+    host.style.removeProperty('--lightink-shadow-pop');
+    syncAssistantHostTheme(overlay, host);
+    expect(overlay.style.getPropertyValue('--lightink-shadow-pop')).toBe('');
+    host.remove();
+
+    const panelRule = ruleBody(/\.lightink-reader-assistant-panel\s*\{([^}]*)\}/);
+    expect(panelRule).toMatch(/z-index:\s*calc\(var\(--lightink-z-dialog/);
+    expect(panelRule).not.toMatch(/z-index:\s*14\s*;/);
+
+    const touchSetupHover = ruleBody(
+      /:is\(html\[data-android\], html\[data-touch-primary\]\)\s*\.lightink-reader-assistant-setup:hover:not\(:active\)\s*\{([^}]*)\}/,
+    );
+    expect(touchSetupHover).toMatch(/background:\s*var\(--lightink-accent\)/);
+    expect(touchSetupHover).toMatch(/color:\s*var\(--lightink-accent-contrast\)/);
+    expect(touchSetupHover).not.toMatch(/--lightink-accent-soft/);
+
+    const touchSetupActive = ruleBody(
+      /:is\(html\[data-android\], html\[data-touch-primary\]\)\s*\.lightink-reader-assistant-setup:not\(:disabled\):active\s*\{([^}]*)\}/,
+    );
+    expect(touchSetupActive).toMatch(/color:\s*var\(--lightink-accent-contrast\)/);
   });
 });

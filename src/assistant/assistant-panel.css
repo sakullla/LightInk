@@ -22,7 +22,7 @@
 
 .lightink-reader-assistant-panel {
   position: fixed;
-  z-index: 14;
+  z-index: calc(var(--lightink-z-dialog, 100) - 30);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -1681,7 +1681,6 @@
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-assistant-history-delete:active,
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-assistant-quote-chip-clear:active,
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-assistant-history-open:active,
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-assistant-setup:active,
 :is(html[data-android], html[data-touch-primary])
   .lightink-reader-assistant-context-chip-action:active,
 :is(html[data-android], html[data-touch-primary])
@@ -1762,8 +1761,16 @@
 }
 
 :is(html[data-android], html[data-touch-primary])
+  .lightink-reader-assistant-setup:not(:disabled):active {
+  background: color-mix(in srgb, var(--lightink-accent) 82%, var(--lightink-fg));
+  color: var(--lightink-accent-contrast);
+  transition: background-color 100ms ease;
+}
+
+:is(html[data-android], html[data-touch-primary])
   .lightink-reader-assistant-setup:hover:not(:active) {
-  background: var(--lightink-accent-soft);
+  background: var(--lightink-accent);
+  color: var(--lightink-accent-contrast);
 }
 :is(html[data-android], html[data-touch-primary])
   .lightink-reader-assistant-retry:hover:not(:active),
@@ -2103,6 +2110,7 @@
 
 .lightink-reader-assistant-setup:hover {
   background: color-mix(in srgb, var(--lightink-accent) 86%, var(--lightink-fg));
+  color: var(--lightink-accent-contrast);
 }
 
 .lightink-reader-assistant-settings {

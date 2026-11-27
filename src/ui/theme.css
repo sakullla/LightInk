@@ -526,7 +526,7 @@ html[data-platform='mac'] #app.is-workspace-editor .lightink-menu-trigger {
   box-shadow: var(--lightink-shadow-strong);
   color: var(--lightink-fg);
   font: inherit;
-  font-size: var(--lightink-type-ui, 0.875rem);
+  font-size: var(--lightink-font-size-ui, 0.875rem);
   font-weight: 600;
 }
 
@@ -3275,7 +3275,7 @@ html[data-reading-layout='scroll']:has(
 
 :is(html[data-android], html[data-touch-primary]) .lightink-confirm-dialog .lightink-modal-btn {
   min-height: 44px;
-  font-size: var(--lightink-type-ui, 14px);
+  font-size: var(--lightink-font-size-ui, 14px);
 }
 
 /* T4：触屏确认对话框圆角与书架三模态/密码对话框统一（16px 浮层语言）。 */
@@ -4361,15 +4361,12 @@ html:is([data-android], [data-touch-primary]) {
  * 本段只覆盖视觉属性，不改任何选择器契约与交互钩子。
  * ===================================================================== */
 
-/* ---- 1. 画布：纸面微光 + 极细颗粒，内容表面保持纯色 ---- */
+/* ---- 1. 画布：纸面微光，内容表面保持纯色；字号继续跟随 data-display 令牌 ---- */
 body {
   background-color: var(--lightink-bg);
   background-image:
     radial-gradient(1100px 620px at 12% -10%, color-mix(in srgb, var(--lightink-accent) 7%, transparent), transparent 62%),
-    radial-gradient(900px 520px at 100% 0%, color-mix(in srgb, var(--lightink-info) 5%, transparent), transparent 58%),
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='0.05'/></svg>");
-  background-attachment: fixed;
-  font-size: 13.5px;
+    radial-gradient(900px 520px at 100% 0%, color-mix(in srgb, var(--lightink-info) 5%, transparent), transparent 58%);
   font-feature-settings: 'liga' 1, 'kern' 1;
 }
 
@@ -4507,7 +4504,7 @@ body {
   max-width: 15rem;
   border: 1px solid transparent;
   border-bottom: 2px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--lightink-radius-control, 8px);
   padding: 0 3px 0 0;
   color: var(--lightink-muted);
   font-size: 12.5px;
@@ -4614,23 +4611,22 @@ body {
   background: var(--lightink-accent-soft);
 }
 
-/* ---- 6. 菜单与右键菜单：纸片浮层 ---- */
+/* ---- 6. 菜单与右键菜单：实心纸片浮层（无透明重影，也不做无效 backdrop-filter） ---- */
 .lightink-menu-panel,
 .lightink-menu-flyout,
 .lightink-context-menu {
   padding: 6px;
   border-color: color-mix(in srgb, var(--lightink-border) 86%, transparent);
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--lightink-bg-elevated) 94%, transparent);
+  border-radius: var(--lightink-radius-panel, 12px);
+  background: var(--lightink-bg-elevated);
   box-shadow: var(--lightink-shadow-pop);
-  backdrop-filter: blur(22px) saturate(1.12);
 }
 
 .lightink-menu-item,
 .lightink-context-menu__item {
   min-height: 34px;
   padding: 6px 11px;
-  border-radius: 8px;
+  border-radius: var(--lightink-radius-control, 8px);
   font-size: 13px;
 }
 
@@ -4662,7 +4658,7 @@ body {
 .lightink-modal-dialog {
   padding: 22px 24px;
   border-color: color-mix(in srgb, var(--lightink-border) 92%, transparent);
-  border-radius: 18px;
+  border-radius: var(--lightink-radius-dialog, 16px);
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--lightink-bg-elevated) 100%, transparent), var(--lightink-bg-elevated));
   box-shadow: var(--lightink-shadow-strong);
@@ -4687,7 +4683,7 @@ body {
   min-height: 34px;
   padding: 5px 18px;
   border-color: color-mix(in srgb, var(--lightink-border) 92%, transparent);
-  border-radius: 9px;
+  border-radius: var(--lightink-radius-control, 8px);
   font-weight: 550;
   transition: background-color var(--lightink-duration-fast) var(--lightink-easing-standard),
     border-color var(--lightink-duration-fast) var(--lightink-easing-standard),
@@ -4716,7 +4712,7 @@ body {
 .lightink-modal-dismiss {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--lightink-radius-control, 8px);
 }
 
 .lightink-modal-close {
@@ -4725,14 +4721,14 @@ body {
   justify-content: center;
   margin-left: auto;
   min-height: 34px;
-  border-radius: 9px;
+  border-radius: var(--lightink-radius-control, 8px);
   font-weight: 500;
 }
 
 /* 对话框内输入控件统一纸面样式（不依赖各功能自带规则）。 */
 .lightink-modal-dialog :is(input[type='text'], input[type='password'], input[type='url'], input[type='number'], input:not([type]), select, textarea) {
   border: 1px solid color-mix(in srgb, var(--lightink-border) 92%, transparent);
-  border-radius: 8px;
+  border-radius: var(--lightink-radius-control, 8px);
   background: color-mix(in srgb, var(--lightink-bg-sunken) 42%, var(--lightink-bg-elevated));
   color: var(--lightink-fg);
   transition: border-color var(--lightink-duration-fast), box-shadow var(--lightink-duration-fast);
@@ -4748,14 +4744,14 @@ body {
 /* ---- 8. 划选格式条 / 斜杠菜单：更轻的浮起纸片 ---- */
 .lightink-format-toolbar {
   padding: 4px;
-  border-radius: 12px;
+  border-radius: var(--lightink-radius-panel, 12px);
   background: color-mix(in srgb, var(--lightink-bg-elevated) 96%, transparent);
   box-shadow: var(--lightink-shadow-pop);
   backdrop-filter: blur(18px);
 }
 
 .lightink-format-tool {
-  border-radius: 8px;
+  border-radius: var(--lightink-radius-control, 8px);
 }
 
 .lightink-format-tool:hover {
@@ -4766,8 +4762,7 @@ body {
 #lightink-editor-area {
   background-color: color-mix(in srgb, var(--lightink-bg-sunken) 38%, var(--lightink-bg));
   background-image:
-    radial-gradient(900px 420px at 50% -10%, color-mix(in srgb, var(--lightink-bg-elevated) 55%, transparent), transparent 68%),
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='0.04'/></svg>");
+    radial-gradient(900px 420px at 50% -10%, color-mix(in srgb, var(--lightink-bg-elevated) 55%, transparent), transparent 68%);
 }
 
 /* 阅读壳自己铺纸，不继承编辑器桌面纹理。 */
@@ -4843,12 +4838,12 @@ body {
 .lightink-sync-status {
   padding: 12px 14px;
   border-color: color-mix(in srgb, var(--lightink-border) 72%, transparent);
-  border-radius: 12px;
+  border-radius: var(--lightink-radius-panel, 12px);
   background: color-mix(in srgb, var(--lightink-bg-sunken) 32%, transparent);
 }
 
 .lightink-sync-message {
-  border-radius: 10px;
+  border-radius: var(--lightink-radius-control, 8px);
 }
 
 .lightink-sync-footer {
@@ -4870,13 +4865,7 @@ html[data-platform='mac'] #app.is-workspace-editor #lightink-tabbar {
 }
 
 
-/* 菜单是实心纸片：半透明会把下方标签/正文透出来，读起来像重影。 */
-.lightink-menu-panel,
-.lightink-menu-flyout,
-.lightink-context-menu {
-  background: var(--lightink-bg-elevated);
-}
-
+/* 菜单阴影强化（背景已在第 6 节统一为实心 --lightink-bg-elevated）。 */
 .lightink-menu-panel,
 .lightink-menu-flyout {
   box-shadow: 0 18px 44px -18px color-mix(in srgb, var(--lightink-fg) 45%, transparent),
@@ -4888,58 +4877,310 @@ html[data-platform='mac'] #app.is-workspace-editor #lightink-tabbar {
   backdrop-filter: blur(3px) saturate(0.98);
 }
 
-/* ---- 12. Toast：角落纸条 ---- */
-.lightink-toast {
-  min-width: min(300px, calc(100vw - 32px));
-  padding: 12px 14px;
-  border-color: color-mix(in srgb, var(--lightink-border) 80%, transparent);
-  border-left-width: 3px;
-  border-radius: 14px;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--lightink-bg-elevated) 100%, transparent), var(--lightink-bg-elevated));
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--lightink-fg) 6%, transparent),
-    0 20px 44px -20px color-mix(in srgb, var(--lightink-fg) 52%, transparent);
+/* ---- 12. 首屏外壳级状态栏交互、编辑器空态与版本对比预览（无需等待懒加载 editor.css） ---- */
+.lightink-status-save[data-clickable='true'] {
+  padding: 1px 7px;
+  margin-left: -7px;
+  border-radius: var(--lightink-radius-pill, 999px);
+  cursor: pointer;
+  transition: background-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard);
 }
 
-.lightink-toast-title {
+.lightink-status-save[data-clickable='true']:hover {
+  background: color-mix(in srgb, var(--lightink-warning) 14%, transparent);
+}
+
+.lightink-status-details > .lightink-status-mode[hidden] {
+  display: none !important;
+}
+
+.lightink-status-details > .lightink-status-mode[hidden] + span::before {
+  content: none;
+  margin-right: 0;
+}
+
+.lightink-status-mode {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 78%, transparent);
+  border-radius: var(--lightink-radius-pill, 999px);
+  background: color-mix(in srgb, var(--lightink-bg-elevated) 65%, transparent);
+  color: var(--lightink-muted);
+  font-family: var(--lightink-font-ui);
+  font-size: 10.5px;
+  font-weight: 550;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
+    border-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
+    color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard);
+}
+
+.lightink-status-mode:hover {
+  border-color: var(--lightink-border-strong, var(--lightink-border));
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg);
+}
+
+.lightink-status-mode[data-editor-mode='source'] {
+  border-color: color-mix(in srgb, var(--lightink-accent) 38%, transparent);
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+  font-weight: 650;
+}
+
+.lightink-status-counts[data-has-selection='true'] {
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+  font-weight: 550;
+}
+
+.lightink-editor-empty {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: 32px 20px;
+}
+
+.lightink-editor-empty[hidden] {
+  display: none !important;
+}
+
+.lightink-editor-empty__card {
+  width: min(420px, 100%);
+  padding: 28px 30px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 82%, transparent);
+  border-radius: var(--lightink-radius-dialog, 16px);
+  background: var(--lightink-bg-elevated);
+  box-shadow: var(--lightink-shadow);
+  text-align: left;
+}
+
+.lightink-editor-empty__title {
+  margin: 0 0 6px;
   color: var(--lightink-fg-strong, var(--lightink-fg));
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.5;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
 }
 
-.lightink-toast-close {
-  width: 26px;
-  min-width: 26px;
-  height: 26px;
-  min-height: 26px;
-  border-radius: 7px;
-  font-size: 15px;
+.lightink-editor-empty__hint {
+  margin: 0 0 18px;
+  color: var(--lightink-muted);
+  font-size: 13px;
+  line-height: 1.6;
 }
 
-.lightink-toast-copy {
-  min-height: 26px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  border-color: color-mix(in srgb, var(--lightink-border) 84%, transparent);
+.lightink-editor-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lightink-editor-empty__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 14px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 92%, transparent);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: var(--lightink-bg);
+  color: var(--lightink-fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
+    border-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard);
+}
+
+.lightink-editor-empty__btn:hover {
+  border-color: var(--lightink-border-strong, var(--lightink-border));
+  background: var(--lightink-accent-soft);
+}
+
+.lightink-editor-empty__btn--primary {
+  border-color: transparent;
+  background: var(--lightink-accent);
+  color: var(--lightink-accent-contrast);
+}
+
+.lightink-editor-empty__btn--primary:hover {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--lightink-accent) 88%, var(--lightink-fg));
+  color: var(--lightink-accent-contrast);
+}
+
+.lightink-editor-empty__kbd {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-family: var(--lightink-font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.88;
+}
+
+.lightink-editor-empty__recents {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid color-mix(in srgb, var(--lightink-border) 62%, transparent);
+}
+
+.lightink-editor-empty__recents[hidden] {
+  display: none !important;
+}
+
+.lightink-editor-empty__recents-title {
+  margin-bottom: 6px;
+  color: var(--lightink-muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.lightink-editor-empty__recents-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lightink-editor-empty__recent-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--lightink-radius-control, 8px);
+  background: transparent;
+  color: var(--lightink-fg);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lightink-editor-empty__recent-item:hover {
+  background: var(--lightink-accent-soft);
+}
+
+.lightink-editor-empty__recent-name {
+  min-width: 0;
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lightink-editor-empty__recent-dir {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--lightink-muted);
   font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.lightink-toast-detail summary {
-  color: color-mix(in srgb, var(--lightink-muted) 90%, transparent);
+.lightink-versions-preview-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lightink-versions-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.lightink-versions-toolbar[hidden] {
+  display: none !important;
+}
+
+.lightink-versions-diff-meta {
+  color: var(--lightink-muted);
+  font-family: var(--lightink-font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lightink-versions-diff-meta[data-identical='true'] {
+  font-family: var(--lightink-font-ui);
+}
+
+.lightink-versions-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 80%, transparent);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: var(--lightink-bg-sunken);
+}
+
+.lightink-versions-mode-btn {
+  height: 24px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lightink-muted);
+  font-family: var(--lightink-font-ui);
   font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
 }
 
-.lightink-toast--error {
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--lightink-danger) 4%, var(--lightink-bg-elevated)), var(--lightink-bg-elevated));
+.lightink-versions-mode-btn:hover {
+  color: var(--lightink-fg);
 }
 
-/* 让 toast 与底栏/状态栏错开，不贴死在角落。 */
-.lightink-toast-region {
-  bottom: max(20px, calc(var(--lightink-safe-bottom, 0px) + 12px));
-  right: max(20px, var(--lightink-safe-right, 0px));
+.lightink-versions-mode-btn.is-active {
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 8%, transparent);
+}
+
+.lightink-versions-preview.is-diff {
+  padding: 8px 0;
+}
+
+.lightink-diff-line {
+  padding: 1px 14px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.lightink-diff-line--add {
+  background: color-mix(in srgb, var(--lightink-success) 15%, transparent);
+  color: var(--lightink-fg);
+}
+
+.lightink-diff-line--del {
+  background: color-mix(in srgb, var(--lightink-danger) 14%, transparent);
+  color: color-mix(in srgb, var(--lightink-fg) 82%, var(--lightink-danger));
+}
+
+.lightink-versions-diff-identical {
+  padding: 18px 14px;
+  color: var(--lightink-muted);
+  font-family: var(--lightink-font-ui);
+  font-size: 12.5px;
+  text-align: center;
 }
 
 

@@ -1859,3 +1859,46 @@ describe('Markdown editor quick affordances (+ new tab, Ctrl+H replace, source c
     expect(label).toBe('✓ view.sourceMode');
   });
 });
+
+describe('first-paint shell CSS, display-scale fidelity, and tabbar polish (R8)', () => {
+  const themeCss = readFileSync(new URL('../theme.css', import.meta.url), 'utf-8');
+  const tabbarCss = readFileSync(new URL('../tabbar.css', import.meta.url), 'utf-8');
+
+  it('ships status bar actions, editor empty state, and versions diff styles in first-paint theme.css', () => {
+    expect(themeCss).toMatch(/\.lightink-status-save\[data-clickable='true'\]\s*\{/);
+    expect(themeCss).toMatch(/\.lightink-status-mode\s*\{/);
+    expect(themeCss).toMatch(/\.lightink-status-counts\[data-has-selection='true'\]\s*\{/);
+    expect(themeCss).toMatch(/\.lightink-editor-empty\s*\{/);
+    expect(themeCss).toMatch(/\.lightink-editor-empty__card\s*\{/);
+    expect(themeCss).toMatch(/\.lightink-versions-preview-pane\s*\{/);
+  });
+
+  it('preserves data-display body font scaling and drops undefined tokens and heavy chrome paint', () => {
+    expect(themeCss).not.toContain('--lightink-type-ui');
+    expect(themeCss).not.toMatch(/background-attachment:\s*fixed/);
+    expect(themeCss).not.toContain('feTurbulence');
+    // No late hardcoded body { font-size: 13.5px } overriding html[data-display].
+    const bodyBlocks = [...themeCss.matchAll(/(?:^|\n)body\s*\{([^}]*)\}/g)].map((m) => m[1] ?? '');
+    expect(bodyBlocks.length).toBeGreaterThan(0);
+    for (const bodyBlock of bodyBlocks) {
+      expect(bodyBlock).not.toMatch(/font-size:\s*13\.5px/);
+    }
+    // Opaque menus should not carry redundant backdrop-filter.
+    const menuBlock =
+      /\.lightink-menu-panel,\s*\.lightink-menu-flyout,\s*\.lightink-context-menu\s*\{([^}]*)\}/.exec(
+        themeCss,
+      )?.[1] ?? '';
+    expect(menuBlock).toMatch(/border-radius:\s*var\(--lightink-radius-panel/);
+    expect(menuBlock).not.toMatch(/backdrop-filter/);
+  });
+
+  it('gives tab-new a 32px hit area, narrows desktop tab-close bleed, and adds tabbar overflow fades', () => {
+    expect(tabbarCss).toMatch(/\.lightink-tab-new\s*\{[^}]*width:\s*32px[^}]*height:\s*32px/);
+    expect(tabbarCss).toMatch(
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s*\.lightink-tab-close::after\s*\{[^}]*inset:\s*-3px\s+-2px/,
+    );
+    expect(tabbarCss).toMatch(
+      /#lightink-tabbar\s*\{[^}]*background-attachment:\s*local,\s*local,\s*scroll,\s*scroll/,
+    );
+  });
+});

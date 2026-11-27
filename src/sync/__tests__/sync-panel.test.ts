@@ -10,7 +10,11 @@ import type { SyncPanelDeps } from '../sync-panel.js';
 import type { SyncStatus } from '../sync-client.js';
 import type { SyncProfileInput } from '../webdav-client.js';
 import type { ManagedMigrationPreview, ManagedMigrationResult } from '../../library/library-client.js';
-import { applyLibraryTheme, LIBRARY_THEME_STORAGE_KEY } from '../../library/library-theme.js';
+import {
+  applyLibraryTheme,
+  LIBRARY_THEME_STORAGE_KEY,
+  libraryThemeTokens,
+} from '../../library/library-theme.js';
 import { applyReaderTheme } from '../../reader/reader-theme.js';
 
 const idle: SyncStatus = {
@@ -486,10 +490,11 @@ describe('sync panel', () => {
     document.body.append(host);
     showSyncPanel({ ...createDeps(), themeHost: host });
     const overlay = document.querySelector<HTMLElement>('.lightink-modal-overlay');
+    const ink = libraryThemeTokens('ink');
     expect(overlay).not.toBeNull();
     expect(overlay!.dataset.libraryTheme).toBe('ink');
-    expect(overlay!.style.getPropertyValue('--lightink-bg')).toBe('#14161a');
-    expect(overlay!.style.getPropertyValue('--lightink-accent')).toBe('#7ba3c9');
+    expect(overlay!.style.getPropertyValue('--lightink-bg')).toBe(ink.page);
+    expect(overlay!.style.getPropertyValue('--lightink-accent')).toBe(ink.accent);
     expect(overlay!.style.backgroundColor).toBe('');
     host.remove();
   });
@@ -758,6 +763,13 @@ describe('sync-panel.css 增补层（纸墨工作室 §3.17）', () => {
   it('uses the info semantic color for the running status dot', () => {
     expect(css).toMatch(
       /\.lightink-sync-status\.is-running \.lightink-sync-status-dot\s*\{[^}]*--lightink-info/,
+    );
+  });
+
+  it('wraps and stacks the danger section cleanly on narrow viewports', () => {
+    expect(css).toMatch(/\.lightink-sync-section--danger\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(css).toMatch(
+      /@media \(max-width: 600px\)\s*\{[\s\S]*?\.lightink-sync-section--danger\s*\{[^}]*flex-direction:\s*column[^}]*align-items:\s*stretch/,
     );
   });
 
