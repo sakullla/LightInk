@@ -513,10 +513,11 @@ html[data-android] .lightink-library-edit.lightink-workspace-travel {
   display: none !important;
 }
 
-.lightink-library-primary {
-  border-radius: var(--lightink-radius-control) !important;
-  background: var(--lightink-fg) !important;
-  color: var(--lightink-bg) !important;
+.lightink-library-primary,
+.lightink-library button.lightink-library-primary {
+  border-radius: var(--lightink-radius-control);
+  background: var(--lightink-accent);
+  color: var(--lightink-accent-contrast);
   font-weight: 600;
 }
 
@@ -531,10 +532,17 @@ html[data-android] .lightink-library-edit.lightink-workspace-travel {
   min-width: 28px;
   min-height: 28px;
   height: 28px;
-  padding: 0 !important;
-  border-radius: var(--lightink-radius-control) !important;
-  font-size: 16px !important;
+  padding: 0;
+  border-radius: var(--lightink-radius-control);
+  font-size: 16px;
   line-height: 1;
+}
+
+/* 仅用 (0,2,0) 压过 .lightink-library button (0,1,1)，不再用 !important 锁死后文顶栏/关闭钮覆盖。 */
+.lightink-library .lightink-library-icon-button {
+  padding: 0;
+  border-radius: var(--lightink-radius-control);
+  font-size: 16px;
 }
 
 .lightink-library-icon-button.is-open {
@@ -1095,7 +1103,7 @@ html[data-android] .lightink-library-edit.lightink-workspace-travel {
 .lightink-library-source:hover,
 .lightink-library-group:hover,
 .lightink-library-smart-group:hover {
-  background: color-mix(in srgb, var(--lightink-accent-soft) 62%, transparent) !important;
+  background: color-mix(in srgb, var(--lightink-accent-soft) 62%, transparent);
 }
 
 .lightink-library-nav-item.is-active,
@@ -1848,10 +1856,10 @@ html[data-android] .lightink-library-edit.lightink-workspace-travel {
   min-height: 36px !important;
   min-width: max-content !important;
   padding: 0 14px !important;
-  border: 1px solid var(--lightink-border) !important;
-  border-radius: 8px !important;
-  background: var(--lightink-bg) !important;
-  color: var(--lightink-fg) !important;
+  border: 1px solid var(--lightink-border);
+  border-radius: 8px;
+  background: var(--lightink-bg);
+  color: var(--lightink-fg);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -1865,9 +1873,9 @@ html[data-android] .lightink-library-edit.lightink-workspace-travel {
 .lightink-library-tag-actions .lightink-library-primary,
 .lightink-library-membership-actions .lightink-library-primary,
 .lightink-library-cache-limit-form .lightink-library-primary {
-  border-color: var(--lightink-fg) !important;
-  background: var(--lightink-fg) !important;
-  color: var(--lightink-bg) !important;
+  border-color: var(--lightink-accent);
+  background: var(--lightink-accent);
+  color: var(--lightink-accent-contrast);
 }
 
 .lightink-library-group-form-actions button:hover,
@@ -1876,16 +1884,17 @@ html[data-android] .lightink-library-edit.lightink-workspace-travel {
 .lightink-library-membership-actions button:hover,
 .lightink-library-tag-index-actions button:hover,
 .lightink-library-tag-create-add:hover {
-  background: color-mix(in srgb, var(--lightink-fg) 6%, var(--lightink-bg)) !important;
+  background: color-mix(in srgb, var(--lightink-fg) 6%, var(--lightink-bg));
 }
 
-.lightink-library-group-form-actions .lightink-library-primary:hover,
-.lightink-library-source-form-actions .lightink-library-primary:hover,
-.lightink-library-tag-actions .lightink-library-primary:hover,
-.lightink-library-membership-actions .lightink-library-primary:hover,
-.lightink-library-cache-limit-form .lightink-library-primary:hover {
-  background: color-mix(in srgb, var(--lightink-fg) 86%, white) !important;
-  color: var(--lightink-bg) !important;
+.lightink-library-group-form-actions .lightink-library-primary:hover:not(:disabled),
+.lightink-library-source-form-actions .lightink-library-primary:hover:not(:disabled),
+.lightink-library-tag-actions .lightink-library-primary:hover:not(:disabled),
+.lightink-library-membership-actions .lightink-library-primary:hover:not(:disabled),
+.lightink-library-cache-limit-form .lightink-library-primary:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--lightink-accent) 88%, var(--lightink-fg));
+  background: color-mix(in srgb, var(--lightink-accent) 88%, var(--lightink-fg));
+  color: var(--lightink-accent-contrast);
 }
 
 .lightink-library-tag-actions .lightink-library-danger {
@@ -4664,7 +4673,7 @@ html:not([data-android]):not([data-touch-primary])
   width: auto;
   min-width: 0;
   min-height: var(--lightink-control-h-sm, 28px);
-  padding: 0 var(--lightink-space-3, 12px) !important;
+  padding: 0 var(--lightink-space-3, 12px);
   font-size: var(--lightink-text-md, 13px);
   font-weight: 600;
 }
@@ -7801,10 +7810,10 @@ html:not([data-android]):not([data-touch-primary])
     color var(--lightink-duration-fast) var(--lightink-easing-standard);
 }
 
-html:not([data-android]):not([data-touch-primary]) .lightink-library-nav-item:hover,
-html:not([data-android]):not([data-touch-primary]) .lightink-library-source:hover,
-html:not([data-android]):not([data-touch-primary]) .lightink-library-group:hover,
-html:not([data-android]):not([data-touch-primary]) .lightink-library-smart-group:hover {
+html:not([data-android]):not([data-touch-primary]) .lightink-library-nav-item:not(.is-active):hover,
+html:not([data-android]):not([data-touch-primary]) .lightink-library-source:not(.is-active):hover,
+html:not([data-android]):not([data-touch-primary]) .lightink-library-group:not(.is-active):hover,
+html:not([data-android]):not([data-touch-primary]) .lightink-library-smart-group:not(.is-active):hover {
   background: color-mix(in srgb, var(--lightink-bg-elevated) 72%, transparent);
   color: var(--lightink-fg-strong, var(--lightink-fg));
 }
@@ -8766,8 +8775,9 @@ html:not([data-android]):not([data-touch-primary]) .lightink-library-detail-clos
   pointer-events: none;
 }
 
-/* 书库主按钮统一为强调色实底（详情/分组/来源/标签弹层共用）。 */
-.lightink-library-primary {
+/* 书库主按钮统一为强调色实底（空态/详情/分组/来源/标签弹层共用），无 !important。 */
+.lightink-library-primary,
+.lightink-library button.lightink-library-primary {
   border-radius: var(--lightink-radius-control);
   background: var(--lightink-accent);
   color: var(--lightink-accent-contrast);
@@ -8775,8 +8785,37 @@ html:not([data-android]):not([data-touch-primary]) .lightink-library-detail-clos
   box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-accent) 28%, transparent);
 }
 
-.lightink-library-primary:hover:not(:disabled) {
+.lightink-library-primary:hover:not(:disabled),
+.lightink-library button.lightink-library-primary:hover:not(:disabled),
+.lightink-library button.lightink-library-primary:focus-visible {
   background: color-mix(in srgb, var(--lightink-accent) 88%, var(--lightink-fg));
+  color: var(--lightink-accent-contrast);
+}
+
+/* 触屏实底主按钮在粘滞 hover 与按压期间保持强调色可读对比。 */
+:is(html[data-android], html[data-touch-primary])
+  :is(
+    .lightink-library,
+    .lightink-library-source-modal,
+    .lightink-library-group-modal,
+    .lightink-library-cache-limit-modal,
+    .lightink-library-membership-overlay
+  )
+  button.lightink-library-primary:hover:not(:disabled):not(:active) {
+  background: var(--lightink-accent);
+  color: var(--lightink-accent-contrast);
+}
+
+:is(html[data-android], html[data-touch-primary])
+  :is(
+    .lightink-library,
+    .lightink-library-source-modal,
+    .lightink-library-group-modal,
+    .lightink-library-cache-limit-modal,
+    .lightink-library-membership-overlay
+  )
+  button.lightink-library-primary:not(:disabled):active {
+  background: color-mix(in srgb, var(--lightink-accent) 82%, var(--lightink-bg));
   color: var(--lightink-accent-contrast);
 }
 

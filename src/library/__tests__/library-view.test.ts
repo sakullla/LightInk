@@ -9014,6 +9014,63 @@ describe('LibraryView home visual system (R2)', () => {
     );
   });
 
+  it('prevents earlier !important rules from overriding narrow desktop header padding, wide desktop font-size, primary buttons, detail close radius, and sidebar hover', () => {
+    const stripped = homeCss().replace(/\/\*[\s\S]*?\*\//g, '');
+
+    // 1) 窄桌面（<=760px / 640px）顶栏导入与 AI 图标钮不得被前文 padding !important 裁切。
+    const desktopHeaderActionBlocks = ruleBodies(
+      stripped,
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+:is\(\.lightink-library-header-import,\s*\.lightink-library-header-assistant\)/,
+    );
+    expect(desktopHeaderActionBlocks.length).toBeGreaterThan(0);
+    for (const block of desktopHeaderActionBlocks) {
+      expect(block).not.toMatch(/padding\s*:[^;]*!important/);
+    }
+    expect(stripped).toMatch(
+      /@media \(max-width:\s*760px\)\s*\{[\s\S]*?html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-library\s+button:is\(\.lightink-library-header-import,\s*\.lightink-library-header-assistant\):not\(\[hidden\]\)\s*\{[^}]*width:\s*32px[^}]*padding:\s*0/,
+    );
+
+    // 2) .lightink-library-icon-button 不再用 !important 锁死宽桌面 12.5px 字号或详情关闭钮圆角。
+    const iconButtonBlocks = ruleBodies(stripped, /^\.lightink-library-icon-button(?![\w-])/m);
+    expect(iconButtonBlocks.length).toBeGreaterThan(0);
+    for (const block of iconButtonBlocks) {
+      expect(block).not.toMatch(/padding\s*:[^;]*!important/);
+      expect(block).not.toMatch(/border-radius\s*:[^;]*!important/);
+      expect(block).not.toMatch(/font-size\s*:[^;]*!important/);
+    }
+    expect(stripped).toMatch(
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-library\s+button:is\(\.lightink-library-header-import,\s*\.lightink-library-header-assistant\):not\(\[hidden\]\)\s*\{[^}]*font-size:\s*12\.5px/,
+    );
+    expect(stripped).toMatch(
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-library-detail-close\s*\{[^}]*border-radius:\s*var\(--lightink-radius-pill\)/,
+    );
+
+    // 3) .lightink-library-primary 不得被前文黑白块 !important 覆盖，统一走主题强调色且悬停生效。
+    expect(stripped).not.toMatch(
+      /\.lightink-library-primary(?::hover)?[^{]*\{[^}]*background:\s*var\(--lightink-fg\)\s*!important/,
+    );
+    expect(stripped).not.toMatch(
+      /\.lightink-library-primary(?::hover)?[^{]*\{[^}]*color:\s*var\(--lightink-bg\)\s*!important/,
+    );
+    expect(stripped).not.toMatch(
+      /\.lightink-library-group-form-actions button[^{]*\{[^}]*background:\s*var\(--lightink-bg\)\s*!important/,
+    );
+    expect(stripped).toMatch(
+      /\.lightink-library-primary,\s*\.lightink-library button\.lightink-library-primary\s*\{[^}]*background:\s*var\(--lightink-accent\)[^}]*color:\s*var\(--lightink-accent-contrast\)/,
+    );
+    expect(stripped).toMatch(
+      /\.lightink-library-primary:hover:not\(:disabled\),\s*\.lightink-library button\.lightink-library-primary:hover:not\(:disabled\)/,
+    );
+
+    // 4) 桌面侧栏导航 hover 不再被前文 !important 压制，同时保留触屏中和规则。
+    expect(stripped).not.toMatch(
+      /\.lightink-library-nav-item:hover,\s*\.lightink-library-source:hover,\s*\.lightink-library-group:hover,\s*\.lightink-library-smart-group:hover\s*\{[^}]*!important/,
+    );
+    expect(stripped).toMatch(
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-library-nav-item:not\(\.is-active\):hover,[\s\S]*?\{[^}]*background:\s*color-mix\(in srgb, var\(--lightink-bg-elevated\) 72%, transparent\)/,
+    );
+  });
+
   it('uses the same title-keyed jacket placeholder on the continue strip and the wall', async () => {
     const reading = localItem({
       id: 'local:/books/hero.epub',
