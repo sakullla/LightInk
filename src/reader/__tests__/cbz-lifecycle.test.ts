@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { invoke } from '@tauri-apps/api/core';
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -3192,6 +3194,104 @@ describe('CBZ chrome overlay and system bars (R4)', () => {
     );
     expect(setVisible).not.toHaveBeenCalled();
     await handle.destroy();
+  });
+
+  it('suspends chrome auto-hide while hovering topbar/bottombar and resumes on leave', async () => {
+    const container = document.createElement('div');
+    sizeCanvas(container);
+    const handle = await renderCbzInto(await buildCbz(4), container, undefined, {
+      preferenceStorage: pagedStorage(),
+    });
+    const topbar = container.querySelector<HTMLElement>('.lightink-reader-comic-topbar')!;
+    const bottombar = container.querySelector<HTMLElement>('.lightink-reader-comic-bottombar')!;
+    vi.useFakeTimers();
+    try {
+      // Hovering topbar suspends the 2800ms auto-hide timer.
+      topbar.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+      vi.advanceTimersByTime(6000);
+      expect(container.dataset.comicChrome).toBe('visible');
+
+      // Leaving topbar reschedules auto-hide and hides after idle delay.
+      topbar.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+      vi.advanceTimersByTime(3000);
+      expect(container.dataset.comicChrome).toBe('hidden');
+
+      // Hovering bottombar reveals and suspends auto-hide until pointer leaves.
+      bottombar.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+      expect(container.dataset.comicChrome).toBe('visible');
+      vi.advanceTimersByTime(6000);
+      expect(container.dataset.comicChrome).toBe('visible');
+
+      bottombar.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+      vi.advanceTimersByTime(3000);
+      expect(container.dataset.comicChrome).toBe('hidden');
+
+      // Touch pointerenter does not stick hover lock.
+      clickCanvas(container, 500);
+      expect(container.dataset.comicChrome).toBe('visible');
+      topbar.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'touch' }));
+      vi.advanceTimersByTime(3000);
+      expect(container.dataset.comicChrome).toBe('hidden');
+    } finally {
+      vi.useRealTimers();
+    }
+    await handle.destroy();
+  });
+
+  it('suspends chrome auto-hide while an external overlay (bookmarks/typography) is open', async () => {
+    let overlayOpen = false;
+    const container = document.createElement('div');
+    sizeCanvas(container);
+    const handle = await renderCbzInto(await buildCbz(4), container, undefined, {
+      preferenceStorage: pagedStorage(),
+      isExternalOverlayOpen: () => overlayOpen,
+      onOpenBookmarks: () => {
+        overlayOpen = true;
+      },
+      onOpenTypography: () => {
+        overlayOpen = true;
+      },
+    });
+    vi.useFakeTimers();
+    try {
+      // Opening typography via topbar button suspends auto-hide while overlay stays open.
+      container.querySelector<HTMLButtonElement>('.lightink-reader-comic-typography')!.click();
+      vi.advanceTimersByTime(6000);
+      expect(container.dataset.comicChrome).toBe('visible');
+
+      // Closing external overlay and re-arming resumes auto-hide.
+      overlayOpen = false;
+      handle.scheduleChromeHide?.();
+      vi.advanceTimersByTime(3000);
+      expect(container.dataset.comicChrome).toBe('hidden');
+
+      // External overlay opening after chrome reveal also prevents already-armed timer from hiding.
+      clickCanvas(container, 500);
+      expect(container.dataset.comicChrome).toBe('visible');
+      overlayOpen = true;
+      vi.advanceTimersByTime(6000);
+      expect(container.dataset.comicChrome).toBe('visible');
+
+      overlayOpen = false;
+      handle.scheduleChromeHide?.();
+      vi.advanceTimersByTime(3000);
+      expect(container.dataset.comicChrome).toBe('hidden');
+    } finally {
+      vi.useRealTimers();
+    }
+    await handle.destroy();
+  });
+
+  it('styles comic chrome as floating glass bars over the near-black canvas with narrow-screen ribbon scroll', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/reader/reader.css'), 'utf-8');
+    expect(css).toMatch(/\.lightink-reader-pages\[data-comic-reader='true'\]\s*\{[^}]*--lightink-comic-canvas:\s*#111/);
+    expect(css).toMatch(
+      /\.lightink-reader-comic-topbar,\s*\.lightink-reader-comic-bottombar\s*\{[^}]*border-radius:\s*var\(--lightink-radius-panel\)[^}]*backdrop-filter:\s*blur\(24px\)/,
+    );
+    expect(css).toMatch(/\.lightink-reader-comic-typography::before\s*\{[^}]*mask-image:/);
+    expect(css).toMatch(
+      /@media\s*\(max-width:\s*640px\)\s*\{[\s\S]*?\.lightink-reader-comic-modes\s*\{[^}]*flex-wrap:\s*nowrap[^}]*overflow-x:\s*auto/,
+    );
   });
 });
 

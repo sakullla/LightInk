@@ -141,16 +141,16 @@ describe('comic scrub bubble', () => {
     slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     const bubble = bubbleOf(container);
     expect(bubble.hidden).toBe(false);
-    expect(bubble.textContent).toBe('1');
+    expect(bubble.textContent).toBe('1 / 6');
 
     slider.value = '4';
     slider.dispatchEvent(new Event('input'));
-    expect(bubble.textContent).toBe('4');
+    expect(bubble.textContent).toBe('4 / 6');
     expect(handle.currentPage).toBe(4);
 
     slider.value = '6';
     slider.dispatchEvent(new Event('input'));
-    expect(bubble.textContent).toBe('6');
+    expect(bubble.textContent).toBe('6 / 6');
     expect(handle.currentPage).toBe(6);
 
     slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
@@ -159,33 +159,94 @@ describe('comic scrub bubble', () => {
     await handle.destroy();
   });
 
-  it('shows the first page of the target spread in double-page mode', async () => {
-    const { container, handle } = await renderComic(5, {
+  it('shows the spread page range in both page button and scrub bubble in double-page mode', async () => {
+    const { container, handle } = await renderComic(10, {
       mode: 'paged',
       direction: 'ltr',
       spread: 'double',
       fit: 'screen',
     });
-    const spreads = comicSpreadList(5, { mode: 'paged', spread: 'double' }, new Set());
+    const spreads = comicSpreadList(10, { mode: 'paged', spread: 'double' }, new Set());
     const slider = sliderOf(container);
+    const pageButton = container.querySelector<HTMLButtonElement>('.lightink-reader-comic-page')!;
     expect(slider.max).toBe(String(spreads.length));
+    expect(pageButton.textContent).toBe('1 / 10');
 
     slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     const bubble = bubbleOf(container);
+    expect(bubble.textContent).toBe('1 / 10');
+
     slider.value = '2';
     slider.dispatchEvent(new Event('input'));
     const targetFirst = spreads[1]![0]! + 1;
-    expect(bubble.textContent).toBe(String(targetFirst));
+    expect(bubble.textContent).toBe('2–3 / 10');
+    expect(pageButton.textContent).toBe('2–3 / 10');
     expect(handle.currentPage).toBe(targetFirst);
 
     slider.value = String(spreads.length);
     slider.dispatchEvent(new Event('input'));
     const lastFirst = spreads[spreads.length - 1]![0]! + 1;
-    expect(bubble.textContent).toBe(String(lastFirst));
+    expect(bubble.textContent).toBe('10 / 10');
+    expect(pageButton.textContent).toBe('10 / 10');
     expect(handle.currentPage).toBe(lastFirst);
+
+    handle.setPreferences({ spreadOffset: true });
+    handle.scrollToPage(1);
+    expect(pageButton.textContent).toBe('1–2 / 10');
 
     slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
     expect(bubble.hidden).toBe(true);
+    await handle.destroy();
+  });
+
+  it('mirrors scrub rail direction, nav arrows, and bubble position in RTL mode', async () => {
+    const { container, handle } = await renderComic(6, {
+      mode: 'paged',
+      direction: 'rtl',
+      spread: 'single',
+      fit: 'screen',
+    });
+    const scrub = container.querySelector<HTMLElement>('.lightink-reader-comic-scrub')!;
+    const slider = sliderOf(container);
+    const prevBtn = container.querySelector<HTMLButtonElement>('[aria-label="Previous page"]')!;
+    const nextBtn = container.querySelector<HTMLButtonElement>('[aria-label="Next page"]')!;
+    expect(scrub.dir).toBe('rtl');
+    expect(scrub.dataset.comicDirection).toBe('rtl');
+    expect(slider.dir).toBe('rtl');
+    expect(prevBtn.textContent).toBe('›');
+    expect(nextBtn.textContent).toBe('‹');
+    expect(prevBtn.disabled).toBe(true);
+    expect(nextBtn.disabled).toBe(false);
+
+    // Clicking next advances toward higher page numbers; never goes out of bounds.
+    nextBtn.click();
+    expect(handle.currentPage).toBe(2);
+    expect(prevBtn.disabled).toBe(false);
+    prevBtn.click();
+    expect(handle.currentPage).toBe(1);
+    prevBtn.click();
+    expect(handle.currentPage).toBe(1);
+
+    // RTL scrub bubble anchors on the right for page 1 and moves left for last page.
+    slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    const bubble = bubbleOf(container);
+    expect(bubble.dir).toBe('ltr');
+    expect(bubble.style.left).toMatch(/100(?:\.00)?%/);
+    slider.value = '6';
+    slider.dispatchEvent(new Event('input'));
+    expect(bubble.textContent).toBe('6 / 6');
+    expect(bubble.style.left).toMatch(/\b0(?:\.00)?%/);
+    expect(nextBtn.disabled).toBe(true);
+    nextBtn.click();
+    expect(handle.currentPage).toBe(6);
+    slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+
+    // Switching back to LTR restores standard direction and arrows.
+    handle.setPreferences({ direction: 'ltr' });
+    expect(scrub.dir).toBe('ltr');
+    expect(slider.dir).toBe('ltr');
+    expect(prevBtn.textContent).toBe('‹');
+    expect(nextBtn.textContent).toBe('›');
     await handle.destroy();
   });
 
@@ -315,6 +376,36 @@ describe('comic page jump dialog', () => {
 
     pressEscape(input);
     expect(jumpOverlay()).toBeNull();
+    await handle.destroy();
+  });
+
+  it('handles Escape across the entire dialog container and closes pageJump before hiding chrome', async () => {
+    const { container, handle } = await renderComic(6, {
+      mode: 'paged',
+      direction: 'ltr',
+      spread: 'single',
+      fit: 'screen',
+    });
+    container.querySelector<HTMLButtonElement>('.lightink-reader-comic-page')!.click();
+    const confirm = jumpOverlay()!.querySelector<HTMLButtonElement>('.lightink-reader-comic-jump-confirm')!;
+    confirm.focus();
+    expect(jumpInput().value).toBe('1');
+
+    // Focus moved to confirm button: Escape must close immediately rather than leaking out.
+    pressEscape(confirm);
+    expect(jumpOverlay()).toBeNull();
+    expect(container.dataset.comicChrome).toBe('visible');
+
+    // Layered hideChrome: closes open pageJump first while keeping chrome visible, then hides chrome.
+    container.querySelector<HTMLButtonElement>('.lightink-reader-comic-page')!.click();
+    expect(jumpOverlay()).not.toBeNull();
+    expect(handle.hideChrome()).toBe(true);
+    expect(jumpOverlay()).toBeNull();
+    expect(container.dataset.comicChrome).toBe('visible');
+
+    expect(handle.hideChrome()).toBe(true);
+    expect(container.dataset.comicChrome).toBe('hidden');
+    expect(handle.hideChrome()).toBe(false);
     await handle.destroy();
   });
 

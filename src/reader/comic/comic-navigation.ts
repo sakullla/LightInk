@@ -14,26 +14,42 @@
 import { comicSpreadList } from '../comic-preferences.js';
 import { mountReaderOverlay } from '../reader-chrome-panels.js';
 import { outlineSearchKeyIsComposing } from '../../outline/outline-model.js';
-import { scheduleChromeHide, setChromeVisible } from './comic-chrome.js';
+import {
+  formatComicSpreadProgress,
+  scheduleChromeHide,
+  setChromeVisible,
+} from './comic-chrome.js';
 import { comicLayoutSpreadPrefs, type ComicSession } from './comic-session.js';
 
 /** 滑杆 thumb 宽度的近似值（px），用于气泡跟随 thumb 中心的边缘补偿。 */
 const COMIC_SCRUB_THUMB_PX = 16;
 
 /**
- * 滑杆值 → 目标页码（1 基）。双页 spread 模式下滑杆值是跨页序号，
- * 显示/落到该跨页首页码；其余模式滑杆值即页码。越界值钳制到总页数内。
+ * 滑杆值 → 目标页序号列表（0 基）。双页 spread 模式下滑杆值是跨页序号，
+ * 返回该跨页全部页序号（单页/封面返回单元素）；其余模式返回单页序号。
  */
-export function comicScrubTargetPage(session: ComicSession, sliderValue: number): number {
+export function comicScrubTargetPages(
+  session: ComicSession,
+  sliderValue: number,
+): readonly number[] {
   const total = session.images.length;
   const spreadPrefs = comicLayoutSpreadPrefs(session);
   if (session.preferences.mode === 'paged' && spreadPrefs.spread === 'double') {
     const spreads = comicSpreadList(total, spreadPrefs, session.landscapePages);
     const clamped = Math.min(spreads.length, Math.max(1, sliderValue));
-    const first = spreads[clamped - 1]?.[0];
-    if (first !== undefined) return first + 1;
+    const spread = spreads[clamped - 1];
+    if (spread !== undefined && spread.length > 0) return spread;
   }
-  return Math.min(total, Math.max(1, sliderValue));
+  const page = Math.min(total, Math.max(1, sliderValue));
+  return [page - 1];
+}
+
+/**
+ * 滑杆值 → 目标页码（1 基）。双页 spread 模式下滑杆值是跨页序号，
+ * 落到该跨页首页码；其余模式滑杆值即页码。越界值钳制到总页数内。
+ */
+export function comicScrubTargetPage(session: ComicSession, sliderValue: number): number {
+  return (comicScrubTargetPages(session, sliderValue)[0] ?? 0) + 1;
 }
 
 export interface ComicScrubFeedback {
@@ -51,6 +67,7 @@ export interface ComicScrubFeedback {
 export function createComicScrubFeedback(session: ComicSession): ComicScrubFeedback {
   const bubble = document.createElement('div');
   bubble.className = 'lightink-reader-comic-scrub-bubble';
+  bubble.dir = 'ltr';
   bubble.hidden = true;
   bubble.setAttribute('aria-hidden', 'true');
   const wrap = session.pageSlider.parentElement;
@@ -59,11 +76,15 @@ export function createComicScrubFeedback(session: ComicSession): ComicScrubFeedb
   const sync = (): void => {
     const value = Number.parseInt(session.pageSlider.value, 10);
     if (!Number.isSafeInteger(value)) return;
-    bubble.textContent = String(comicScrubTargetPage(session, value));
+    bubble.textContent = formatComicSpreadProgress(
+      comicScrubTargetPages(session, value),
+      session.images.length,
+    );
     const min = Number.parseFloat(session.pageSlider.min) || 0;
     const max = Number.parseFloat(session.pageSlider.max) || min;
     const percent = max > min ? (value - min) / (max - min) : 0;
-    bubble.style.left = `calc(${(percent * 100).toFixed(2)}% + ${((0.5 - percent) * COMIC_SCRUB_THUMB_PX).toFixed(1)}px)`;
+    const visualPercent = session.preferences.direction === 'rtl' ? 1 - percent : percent;
+    bubble.style.left = `calc(${(visualPercent * 100).toFixed(2)}% + ${((0.5 - visualPercent) * COMIC_SCRUB_THUMB_PX).toFixed(1)}px)`;
   };
 
   return {
@@ -81,7 +102,7 @@ export function createComicScrubFeedback(session: ComicSession): ComicScrubFeedb
 /**
  * 接线 pageSlider：拖动即时跳页（拆分前行为保留）+ 拖动页码气泡 +
  * 拖动期间暂停 chrome 自动隐藏（触屏拖动不会让滑杆拿到焦点，
- * scheduleChromeHide 的 focus 豁免不可靠，需显式清计时器）。
+ * scheduleChromeHide 的 focus 豁免不可靠，需显式置 scrubbing 并清计时器）。
  */
 export function wireComicScrubNavigation(
   session: ComicSession,
@@ -89,6 +110,7 @@ export function wireComicScrubNavigation(
 ): void {
   const feedback = createComicScrubFeedback(session);
   const suspendChromeHide = (): void => {
+    session.scrubbing = true;
     if (session.chromeTimer !== null) {
       clearTimeout(session.chromeTimer);
       session.chromeTimer = null;
@@ -105,12 +127,16 @@ export function wireComicScrubNavigation(
     feedback.sync();
   });
   const finishScrub = (): void => {
+    session.scrubbing = false;
     feedback.hide();
     scheduleChromeHide(session);
   };
   session.pageSlider.addEventListener('pointerup', finishScrub);
   session.pageSlider.addEventListener('pointercancel', finishScrub);
-  session.pageSlider.addEventListener('blur', () => feedback.hide());
+  session.pageSlider.addEventListener('blur', () => {
+    feedback.hide();
+    if (!session.scrubbing && session.chromeVisible) scheduleChromeHide(session);
+  });
 }
 
 export interface ComicPageJumpDialog {
@@ -167,6 +193,7 @@ export function createComicPageJumpDialog(
     overlay = null;
     input = null;
     error = null;
+    session.pageJumpOpen = false;
     if (!session.destroyed) scheduleChromeHide(session);
   };
 
@@ -221,20 +248,27 @@ export function createComicPageJumpDialog(
     overlay.addEventListener('pointerdown', (event) => {
       if (event.target === overlay) close();
     });
-    // IME 安全 keydown（TOC 搜索框口径）：组合期间的 Enter/Escape 不吞。
-    input.addEventListener('keydown', (event) => {
-      if (outlineSearchKeyIsComposing(event)) return;
-      if (event.key === 'Escape') {
+    // 全弹窗容器捕获 Escape（IME 安全）：焦点移至确认按钮或容器其它区域同样关闭；
+    // 焦点位于输入框且有内容时沿用「首次 Escape 清空、再次关闭」。
+    overlay.addEventListener(
+      'keydown',
+      (event) => {
+        if (outlineSearchKeyIsComposing(event)) return;
+        if (event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
-        if (input !== null && input.value.trim() !== '') {
+        if (event.target === input && input !== null && input.value.trim() !== '') {
           input.value = '';
           clearError();
-        } else {
-          close();
+          return;
         }
-        return;
-      }
+        close();
+      },
+      true,
+    );
+    // IME 安全 keydown（TOC 搜索框口径）：组合期间的 Enter 不吞。
+    input.addEventListener('keydown', (event) => {
+      if (outlineSearchKeyIsComposing(event)) return;
       if (event.key === 'Enter') {
         event.preventDefault();
         event.stopPropagation();
@@ -242,6 +276,7 @@ export function createComicPageJumpDialog(
       }
     });
     input.addEventListener('input', clearError);
+    session.pageJumpOpen = true;
     mountReaderOverlay(overlay, session.container);
     if (session.chromeTimer !== null) {
       clearTimeout(session.chromeTimer);

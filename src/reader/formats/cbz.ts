@@ -66,6 +66,7 @@ import {
   buildComicChrome,
   notifyComicSystemBars,
   revealChrome,
+  scheduleChromeHide,
   setChromeVisible,
   syncComicBookmarkButton,
   updateToolbar,
@@ -129,6 +130,8 @@ export interface ComicToolbarLabels {
   readonly bookmark?: string;
   /** 顶栏书签列表入口（打开统一标注面板并定位书签分类）。 */
   readonly bookmarks?: string;
+  /** 顶栏排版/阅读设置入口（与文字/PDF 阅读器一致）。 */
+  readonly typography?: string;
   readonly toggleChrome: string;
   readonly imageDecodeFailed: string;
   readonly nestedArchive: string;
@@ -170,6 +173,16 @@ export interface CbzRenderHandle {
    * 可选扩展：缺省（旧 fake 句柄）时调用方跳过。
    */
   openBookmarks?(): void;
+  /**
+   * 顶栏排版/阅读设置入口：打开既有漫画排版设置浮层。
+   * 可选扩展：缺省（旧 fake 句柄）时调用方跳过。
+   */
+  openTypography?(): void;
+  /**
+   * 外部浮层关闭后通知漫画 chrome 重新评估自动隐藏计时器。
+   * 可选扩展：缺省（旧 fake 句柄）时调用方跳过。
+   */
+  scheduleChromeHide?(): void;
   destroy(): Promise<void>;
 }
 
@@ -197,6 +210,16 @@ export interface CbzRenderOptions {
    * 书签刻度在漫画模式被 suppressProgressDock 隐藏）。未注入时按钮为无操作。
    */
   readonly onOpenBookmarks?: () => void;
+  /**
+   * 顶栏排版/阅读设置入口（ADR-5）：打开既有漫画排版浮层（`formatKind: 'comic'`）。
+   * 未注入时按钮为无操作。
+   */
+  readonly onOpenTypography?: () => void;
+  /**
+   * 宿主外部浮层（书签/标注侧栏、排版浮层等）是否处于打开态；返回 true 时
+   * 漫画 chrome 自动隐藏暂停，防止浮层打开期间顶底栏突然收起。
+   */
+  readonly isExternalOverlayOpen?: () => boolean;
   /**
    * Android 系统栏成对显隐。未注入时走 MainActivity 桥 / Tauri invoke；
    * 失败忽略。桌面默认不调用。
@@ -386,6 +409,7 @@ function defaultLabels(): ComicToolbarLabels {
         jumpToPageInvalid: '请输入 1 到 {total} 之间的页码',
         bookmark: '书签',
         bookmarks: '书签列表',
+        typography: '排版',
         toggleChrome: '显示或隐藏阅读控件',
         imageDecodeFailed: '无法解码此图片',
         nestedArchive: '内层归档',
@@ -419,6 +443,7 @@ function defaultLabels(): ComicToolbarLabels {
         jumpToPageInvalid: 'Enter a page number between 1 and {total}',
         bookmark: 'Bookmark',
         bookmarks: 'Bookmarks',
+        typography: 'Typography',
         toggleChrome: 'Show or hide reader controls',
         imageDecodeFailed: 'This image could not be decoded',
         nestedArchive: 'Nested archive',
@@ -505,12 +530,15 @@ export async function renderCbzInto(
       container,
       chrome: dom.chrome,
       topbar: dom.topbar,
+      bottombar: dom.bottombar,
       pageButton: dom.pageButton,
       bookmarkButton: dom.bookmarkButton,
       bookmarksButton: dom.bookmarksButton,
+      typographyButton: dom.typographyButton,
       directionBadge: dom.directionBadge,
       pagesRoot: dom.pagesRoot,
       scroller: dom.pagesRoot,
+      scrubContainer: dom.scrubContainer,
       previousButton: dom.previousButton,
       nextButton: dom.nextButton,
       pageSlider: dom.pageSlider,
@@ -566,6 +594,10 @@ export async function renderCbzInto(
       dragTurnEase: null,
       chromeVisible: true,
       chromeTimer: null,
+      chromeHovered: false,
+      scrubbing: false,
+      pageJumpOpen: false,
+      isExternalOverlayOpen: options.isExternalOverlayOpen,
       activePointers: new Map(),
       pinchDistance: 0,
       pinchScale: 1,
@@ -667,9 +699,25 @@ export async function renderCbzInto(
     /** 书签列表入口（B 键同机械）：与顶栏按钮同路径，经装配注入面板打开。 */
     const openBookmarks = (): void => {
       setChromeVisible(session, true);
+      if (session.chromeTimer !== null) {
+        clearTimeout(session.chromeTimer);
+        session.chromeTimer = null;
+      }
       session.options.onOpenBookmarks?.();
+      scheduleChromeHide(session);
     };
     session.bookmarksButton.addEventListener('click', openBookmarks);
+    /** 排版/阅读设置入口（ADR-5）：与顶栏按钮同路径，经装配打开既有漫画排版浮层。 */
+    const openTypography = (): void => {
+      setChromeVisible(session, true);
+      if (session.chromeTimer !== null) {
+        clearTimeout(session.chromeTimer);
+        session.chromeTimer = null;
+      }
+      session.options.onOpenTypography?.();
+      scheduleChromeHide(session);
+    };
+    session.typographyButton.addEventListener('click', openTypography);
     wireComicScrubNavigation(session, scrollToIndex);
     const pageJump = wireComicPageJump(session, scrollToIndex);
     /** G 键等价入口（CbzRenderHandle.openPageJump）：与 pageButton 点击同机械。 */
@@ -679,7 +727,27 @@ export async function renderCbzInto(
     };
 
     const handlers = createComicGestureHandlers(session);
-    const onChromePointerEnter = (): void => revealChrome(session);
+    const hoveredChromeParts = new Set<HTMLElement>();
+    const chromeHoverTargets = [session.chrome, session.topbar, session.bottombar] as const;
+    const chromeHoverHandlers = chromeHoverTargets.map((part) => {
+      const onEnter = (event: PointerEvent): void => {
+        if (event.pointerType === 'touch') return;
+        hoveredChromeParts.add(part);
+        session.chromeHovered = true;
+        revealChrome(session);
+      };
+      const onLeave = (event: PointerEvent): void => {
+        if (event.pointerType === 'touch') return;
+        hoveredChromeParts.delete(part);
+        if (hoveredChromeParts.size === 0) {
+          session.chromeHovered = false;
+          if (session.chromeVisible) scheduleChromeHide(session);
+        }
+      };
+      part.addEventListener('pointerenter', onEnter);
+      part.addEventListener('pointerleave', onLeave);
+      return { part, onEnter, onLeave };
+    });
     session.chrome.addEventListener('click', handlers.stopChromeBubble);
     session.chrome.addEventListener('pointermove', handlers.stopChromeBubble);
     container.addEventListener('selectstart', handlers.blockNativeSelect);
@@ -691,7 +759,6 @@ export async function renderCbzInto(
     container.addEventListener('pointermove', handlers.onHoverPointerMove);
     container.addEventListener('pointerup', handlers.onPointerUp);
     container.addEventListener('pointercancel', handlers.onPointerUp);
-    session.chrome.addEventListener('pointerenter', onChromePointerEnter);
     container.addEventListener('wheel', handlers.onWheel, { passive: false });
 
     session.scroller.addEventListener('scroll', handlers.onScrollEvent, { passive: true });
@@ -754,7 +821,12 @@ export async function renderCbzInto(
         window.removeEventListener('resize', onViewportChange);
         window.removeEventListener('orientationchange', onViewportChange);
       }
-      session.chrome.removeEventListener('pointerenter', onChromePointerEnter);
+      for (const { part, onEnter, onLeave } of chromeHoverHandlers) {
+        part.removeEventListener('pointerenter', onEnter);
+        part.removeEventListener('pointerleave', onLeave);
+      }
+      hoveredChromeParts.clear();
+      session.chromeHovered = false;
       session.chrome.removeEventListener('click', handlers.stopChromeBubble);
       session.chrome.removeEventListener('pointermove', handlers.stopChromeBubble);
       for (const operation of session.pending.values()) operation.controller.abort();
@@ -818,7 +890,13 @@ export async function renderCbzInto(
       previousPage: () => advancePage(-1),
       setPreferences,
       hideChrome() {
+        if (pageJump.isOpen()) {
+          pageJump.close();
+          return true;
+        }
         if (!session.chromeVisible) return false;
+        hoveredChromeParts.clear();
+        session.chromeHovered = false;
         setChromeVisible(session, false);
         return true;
       },
@@ -840,6 +918,10 @@ export async function renderCbzInto(
       openPageJump,
       refreshBookmarkState: () => syncComicBookmarkButton(session),
       openBookmarks,
+      openTypography,
+      scheduleChromeHide: () => {
+        if (session.chromeVisible) scheduleChromeHide(session);
+      },
       destroy: async () => {
         signal?.removeEventListener('abort', onAbort);
         await destroy();

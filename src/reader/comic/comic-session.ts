@@ -96,15 +96,19 @@ export interface ComicSession {
   readonly container: HTMLElement;
   readonly chrome: HTMLElement;
   readonly topbar: HTMLElement;
+  readonly bottombar: HTMLElement;
   readonly pageButton: HTMLButtonElement;
   /** T4（ADR-5）：顶栏书签开关（状态同步在 comic-chrome）。 */
   readonly bookmarkButton: HTMLButtonElement;
   /** 顶栏书签列表入口（打开统一标注面板的书签分类）。 */
   readonly bookmarksButton: HTMLButtonElement;
+  /** 顶栏排版/阅读设置入口（与文字/PDF 阅读器一致，打开既有 comic 排版浮层）。 */
+  readonly typographyButton: HTMLButtonElement;
   /** 标题行阅读方向徽标（ui-redesign §3.9）：RTL 显示方向箭头。 */
   readonly directionBadge: HTMLElement;
   readonly pagesRoot: HTMLElement;
   readonly scroller: HTMLElement;
+  readonly scrubContainer: HTMLElement;
   readonly previousButton: HTMLButtonElement;
   readonly nextButton: HTMLButtonElement;
   readonly pageSlider: HTMLInputElement;
@@ -169,6 +173,10 @@ export interface ComicSession {
 
   chromeVisible: boolean;
   chromeTimer: ReturnType<typeof setTimeout> | null;
+  chromeHovered: boolean;
+  scrubbing: boolean;
+  pageJumpOpen: boolean;
+  readonly isExternalOverlayOpen?: () => boolean;
 
   readonly activePointers: Map<number, { x: number; y: number }>;
   pinchDistance: number;

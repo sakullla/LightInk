@@ -36,6 +36,8 @@ const createObjectUrl = vi.fn<(blob: Blob) => string>();
 const revokeObjectUrl = vi.fn<(url: string) => void>();
 /** 书签列表入口回调（onOpenBookmarks 注入面，B 键与顶栏按钮同机械）。 */
 const onOpenBookmarksCallback = vi.fn();
+/** 排版设置入口回调（onOpenTypography 注入面）。 */
+const onOpenTypographyCallback = vi.fn();
 
 beforeEach(() => {
   let nextUrl = 0;
@@ -60,6 +62,7 @@ afterEach(() => {
   createObjectUrl.mockReset();
   revokeObjectUrl.mockReset();
   onOpenBookmarksCallback.mockReset();
+  onOpenTypographyCallback.mockReset();
   invokeMock.mockReset();
   invokeMock.mockResolvedValue(undefined);
   globalThis.IntersectionObserver = originalIntersectionObserver;
@@ -92,6 +95,7 @@ interface ComicBookmarkHarness {
   handle: CbzRenderHandle;
   button: HTMLButtonElement;
   bookmarksButton: HTMLButtonElement;
+  typographyButton: HTMLButtonElement;
   bookmarked: Set<number>;
 }
 
@@ -117,6 +121,7 @@ async function renderWithBookmark(pageCount: number): Promise<ComicBookmarkHarne
     },
     isPageBookmarked: (page) => bookmarked.has(page),
     onOpenBookmarks: onOpenBookmarksCallback,
+    onOpenTypography: onOpenTypographyCallback,
   };
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -127,7 +132,11 @@ async function renderWithBookmark(pageCount: number): Promise<ComicBookmarkHarne
     '.lightink-reader-comic-bookmarks',
   )!;
   expect(bookmarksButton).not.toBeNull();
-  return { container, handle, button, bookmarksButton, bookmarked };
+  const typographyButton = container.querySelector<HTMLButtonElement>(
+    '.lightink-reader-comic-typography',
+  )!;
+  expect(typographyButton).not.toBeNull();
+  return { container, handle, button, bookmarksButton, typographyButton, bookmarked };
 }
 
 function jumpOverlay(): HTMLElement | null {
@@ -261,6 +270,61 @@ describe('comic chrome bookmarks list entry', () => {
     expect(onOpenBookmarksCallback).not.toHaveBeenCalled();
     handle.openBookmarks?.();
     expect(onOpenBookmarksCallback).not.toHaveBeenCalled();
+    await handle.destroy();
+  });
+});
+
+describe('comic chrome typography entry', () => {
+  it('renders after the bookmarks list button without breaking bookmark adjacency', async () => {
+    const { container, handle, button, bookmarksButton, typographyButton } =
+      await renderWithBookmark(4);
+    const topbar = container.querySelector('.lightink-reader-comic-topbar')!;
+    expect(topbar.contains(typographyButton)).toBe(true);
+    expect(bookmarksButton.previousElementSibling).toBe(button);
+    expect(typographyButton.previousElementSibling).toBe(bookmarksButton);
+    expect(typographyButton.className).toContain('lightink-reader-comic-tool');
+    expect(typographyButton.hasAttribute('data-reader-chrome-action')).toBe(false);
+    expect(typographyButton.getAttribute('aria-label')).toBe('Typography');
+    expect(typographyButton.title).toBe('Typography');
+    await handle.destroy();
+
+    document.documentElement.lang = 'zh-CN';
+    const zh = await renderWithBookmark(4);
+    expect(zh.typographyButton.getAttribute('aria-label')).toBe('排版');
+    await zh.handle.destroy();
+  });
+
+  it('opens typography settings via click and handle entry while revealing chrome', async () => {
+    const { container, handle, typographyButton } = await renderWithBookmark(4);
+    typographyButton.click();
+    expect(onOpenTypographyCallback).toHaveBeenCalledTimes(1);
+
+    container.dataset.comicChrome = 'hidden';
+    handle.openTypography?.();
+    expect(onOpenTypographyCallback).toHaveBeenCalledTimes(2);
+    expect(container.dataset.comicChrome).toBe('visible');
+    await handle.destroy();
+  });
+
+  it('is a no-op when no typography wiring is injected', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const handle = await renderCbzInto(await buildCbz(3), container, undefined, {
+      preferenceStorage: storageFor({
+        mode: 'paged',
+        direction: 'ltr',
+        spread: 'single',
+        fit: 'screen',
+      }),
+      cacheBudgetBytes: 4,
+    });
+    const typographyButton = container.querySelector<HTMLButtonElement>(
+      '.lightink-reader-comic-typography',
+    )!;
+    typographyButton.click();
+    expect(onOpenTypographyCallback).not.toHaveBeenCalled();
+    handle.openTypography?.();
+    expect(onOpenTypographyCallback).not.toHaveBeenCalled();
     await handle.destroy();
   });
 });

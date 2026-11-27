@@ -39,18 +39,34 @@ function comicTitle(metadata: ComicMetadata, fallback: string): string {
   return volume === undefined || volume === '' ? series : `${series} ${volume}`;
 }
 
+/** 将 0 基页序号列表（单页或双页跨页）格式化为 `1 / 10` 或 `2–3 / 10`。 */
+export function formatComicSpreadProgress(
+  pages: readonly number[],
+  totalPages: number,
+): string {
+  const safeTotal = Math.max(1, totalPages);
+  const first = (pages[0] ?? 0) + 1;
+  const last = (pages[pages.length - 1] ?? pages[0] ?? 0) + 1;
+  const range = last > first ? `${first}–${last}` : `${first}`;
+  return `${range} / ${safeTotal}`;
+}
+
 /** buildComicChrome 创建并返回的全部 chrome/页面 DOM 引用。 */
 export interface ComicChromeDom {
   readonly chrome: HTMLElement;
   readonly topbar: HTMLElement;
+  readonly bottombar: HTMLElement;
   readonly pageButton: HTMLButtonElement;
   /** T4（ADR-5）：顶栏书签开关（当前页添加/移除，走标注系统）。 */
   readonly bookmarkButton: HTMLButtonElement;
   /** 顶栏书签列表入口（打开统一标注面板，B 键同族约定）。 */
   readonly bookmarksButton: HTMLButtonElement;
+  /** 顶栏排版/阅读设置入口（与文字/PDF 阅读器一致，位于书签列表之后）。 */
+  readonly typographyButton: HTMLButtonElement;
   /** 标题行内的阅读方向徽标（ui-redesign §3.9）：RTL 才显示，updateToolbar 同步。 */
   readonly directionBadge: HTMLElement;
   readonly pagesRoot: HTMLElement;
+  readonly scrubContainer: HTMLElement;
   readonly previousButton: HTMLButtonElement;
   readonly nextButton: HTMLButtonElement;
   readonly pageSlider: HTMLInputElement;
@@ -148,6 +164,13 @@ export function buildComicChrome(
     labels.bookmarks ?? labels.bookmark ?? labels.pageSlider,
     'lightink-reader-comic-bookmarks',
   );
+  // 顶栏排版/阅读设置入口（ADR-5）：紧随 bookmarksButton 之后，保持 bookmarkButton
+  // 与 bookmarksButton 相邻契约，点击打开既有漫画排版设置浮层。
+  const typographyButton = toolbarButton(
+    '',
+    labels.typography ?? (chineseChrome ? '排版' : 'Typography'),
+    'lightink-reader-comic-typography',
+  );
   const bottombar = document.createElement('div');
   bottombar.className = 'lightink-reader-comic-bottombar';
   bottombar.setAttribute('role', 'toolbar');
@@ -164,7 +187,14 @@ export function buildComicChrome(
   backButton.textContent = labels.backToShelf;
   backButton.setAttribute('aria-label', labels.backToShelf);
   backButton.addEventListener('click', () => options.onReturnToShelf?.());
-  topbar.append(backButton, title, pageButton, bookmarkButton, bookmarksButton);
+  topbar.append(
+    backButton,
+    title,
+    pageButton,
+    bookmarkButton,
+    bookmarksButton,
+    typographyButton,
+  );
   bottombar.append(scrub, modes);
   chrome.append(topbar, bottombar);
   container.append(chrome, pagesRoot);
@@ -217,11 +247,14 @@ export function buildComicChrome(
   return {
     chrome,
     topbar,
+    bottombar,
     pageButton,
     bookmarkButton,
     bookmarksButton,
+    typographyButton,
     directionBadge,
     pagesRoot,
+    scrubContainer: scrub,
     previousButton,
     nextButton,
     pageSlider,
@@ -242,16 +275,22 @@ export function buildComicChrome(
 
 export function updateToolbar(session: ComicSession): void {
   const { labels, preferences } = session;
-  const progress = `${session.currentPage} / ${session.images.length}`;
   syncComicBookmarkButton(session); // 翻页/重排版后按当前页刷新书签两态
   session.verticalButton.setAttribute('aria-pressed', String(preferences.mode === 'strip'));
   session.pagedButton.setAttribute('aria-pressed', String(preferences.mode === 'paged'));
   session.ltrButton.setAttribute('aria-pressed', String(preferences.direction === 'ltr'));
   session.rtlButton.setAttribute('aria-pressed', String(preferences.direction === 'rtl'));
+  const rtl = preferences.direction === 'rtl';
   // RTL 方向徽标（ui-redesign §3.9）：只在右到左时占位，LTR 是默认不显示。
   if (session.directionBadge !== undefined) {
-    session.directionBadge.hidden = preferences.direction !== 'rtl';
+    session.directionBadge.hidden = !rtl;
   }
+  // RTL 进度轨与步进按钮镜像（ADR-5）：右到左漫画进度从右向左增长，左右箭头与方向一致。
+  session.scrubContainer.dir = rtl ? 'rtl' : 'ltr';
+  session.scrubContainer.dataset.comicDirection = preferences.direction;
+  session.pageSlider.dir = rtl ? 'rtl' : 'ltr';
+  session.previousButton.textContent = rtl ? '›' : '‹';
+  session.nextButton.textContent = rtl ? '‹' : '›';
   session.singleButton.setAttribute('aria-pressed', String(preferences.spread === 'single'));
   session.doubleButton.setAttribute('aria-pressed', String(preferences.spread === 'double'));
   session.autoButton.setAttribute('aria-pressed', String(preferences.spread === 'auto'));
@@ -263,11 +302,11 @@ export function updateToolbar(session: ComicSession): void {
   session.spreadGroup.hidden = preferences.mode === 'strip';
   const spreadPrefs = comicLayoutSpreadPrefs(session);
   // 偏移开关仅解析后双页可用；单页/条带下禁用并视为未按下。
-  const offsetEnabled = preferences.mode === 'paged' && spreadPrefs.spread === 'double';
-  session.offsetButton.disabled = !offsetEnabled;
+  const isDoubleSpread = preferences.mode === 'paged' && spreadPrefs.spread === 'double';
+  session.offsetButton.disabled = !isDoubleSpread;
   session.offsetButton.setAttribute(
     'aria-pressed',
-    String(offsetEnabled && preferences.spreadOffset),
+    String(isDoubleSpread && preferences.spreadOffset),
   );
   session.previousButton.disabled = session.currentPage <= 1;
   session.nextButton.disabled =
@@ -279,22 +318,26 @@ export function updateToolbar(session: ComicSession): void {
       session.landscapePages,
     ) ===
     session.currentPage - 1;
-  const sliderMax =
-    preferences.mode === 'paged' && spreadPrefs.spread === 'double'
-      ? Math.max(
-          1,
-          comicSpreadList(session.images.length, spreadPrefs, session.landscapePages).length,
-        )
-      : Math.max(1, session.images.length);
-  const sliderValue =
-    preferences.mode === 'paged' && spreadPrefs.spread === 'double'
-      ? comicSpreadIndex(
-          session.currentPage - 1,
-          session.images.length,
-          spreadPrefs,
-          session.landscapePages,
-        ) + 1
-      : session.currentPage;
+  const spreads = isDoubleSpread
+    ? comicSpreadList(session.images.length, spreadPrefs, session.landscapePages)
+    : null;
+  const currentSpreadIndex = isDoubleSpread
+    ? comicSpreadIndex(
+        session.currentPage - 1,
+        session.images.length,
+        spreadPrefs,
+        session.landscapePages,
+      )
+    : session.currentPage - 1;
+  const currentPages =
+    spreads !== null
+      ? (spreads[currentSpreadIndex] ?? [session.currentPage - 1])
+      : [session.currentPage - 1];
+  const progress = formatComicSpreadProgress(currentPages, session.images.length);
+  const sliderMax = isDoubleSpread
+    ? Math.max(1, spreads?.length ?? 1)
+    : Math.max(1, session.images.length);
+  const sliderValue = isDoubleSpread ? currentSpreadIndex + 1 : session.currentPage;
   session.pageSlider.max = String(sliderMax);
   session.pageSlider.value = String(sliderValue);
   session.pageButton.textContent = progress;
@@ -325,9 +368,22 @@ export function notifyComicSystemBars(session: ComicSession, visible: boolean): 
   }
 }
 
+export function isComicChromeHideSuspended(session: ComicSession): boolean {
+  return (
+    session.chromeHovered ||
+    session.scrubbing ||
+    session.pageJumpOpen ||
+    session.isExternalOverlayOpen?.() === true
+  );
+}
+
 export function setChromeVisible(session: ComicSession, visible: boolean): void {
   const changed = session.chromeVisible !== visible;
   session.chromeVisible = visible;
+  if (!visible && session.chromeTimer !== null) {
+    clearTimeout(session.chromeTimer);
+    session.chromeTimer = null;
+  }
   // data-comic-chrome 被 reader-view 的 MutationObserver 监听；等值重写
   // 也会触发回调，只在变化时写。
   const state = visible ? 'visible' : 'hidden';
@@ -353,9 +409,18 @@ export function armComicChromeIdle(session: ComicSession): void {
 
 export function scheduleChromeHide(session: ComicSession): void {
   if (!chromeIdleArmed.has(session)) return;
-  if (session.chromeTimer !== null) clearTimeout(session.chromeTimer);
+  if (session.chromeTimer !== null) {
+    clearTimeout(session.chromeTimer);
+    session.chromeTimer = null;
+  }
+  if (isComicChromeHideSuspended(session)) return;
   session.chromeTimer = setTimeout(() => {
-    if (!session.destroyed && !session.chrome.contains(document.activeElement)) {
+    session.chromeTimer = null;
+    if (
+      !session.destroyed &&
+      !session.chrome.contains(document.activeElement) &&
+      !isComicChromeHideSuspended(session)
+    ) {
       setChromeVisible(session, false);
     }
   }, COMIC_CHROME_IDLE_MS);
