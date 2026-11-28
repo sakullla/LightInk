@@ -17,11 +17,21 @@ import {
   nextToggledReaderTheme,
   nextToggledShelfTheme,
   parsePaletteQuery,
+  resolveSyncPanelThemeHost,
   scorePaletteText,
   splitHighlightSegments,
   type CommandPaletteItem,
   type CommandPaletteLabels,
 } from '../command-palette.js';
+import {
+  applyLibraryTheme,
+  LIBRARY_THEME_STORAGE_KEY,
+  type LibraryThemeStorage,
+} from '../../library/library-theme.js';
+import { applyReaderTheme } from '../../reader/reader-theme.js';
+import { showSyncPanel, type SyncPanelDeps } from '../../sync/sync-panel.js';
+import type { SyncStatus } from '../../sync/sync-client.js';
+import type { SyncProfileInput } from '../../sync/webdav-client.js';
 
 const LABELS: CommandPaletteLabels = {
   title: '命令面板',
@@ -113,6 +123,8 @@ function sampleItems(spies: Record<string, () => void> = {}): CommandPaletteItem
 
 afterEach(() => {
   document.body.replaceChildren();
+  document.documentElement.removeAttribute('data-theme');
+  document.documentElement.removeAttribute('style');
 });
 
 describe('command-palette pure helpers', () => {
@@ -547,5 +559,182 @@ describe('createCommandPalette modal lifecycle and keyboard interactions', () =>
         isComicReader: false,
       }),
     ).toBe(true);
+  });
+});
+
+function createSyncPanelTestDeps(overrides: Partial<SyncPanelDeps> = {}): SyncPanelDeps {
+  const idle: SyncStatus = {
+    state: 'idle',
+    uploaded: 0,
+    downloaded: 0,
+    conflicts: 0,
+  };
+  return {
+    doc: document,
+    webdav: {
+      getProfile: vi.fn(async () => null),
+      saveProfile: vi.fn(async (input: SyncProfileInput) => ({
+        id: input.id ?? 'profile-1',
+        name: input.name,
+        url: input.url,
+        authType: input.authType,
+        allowHttp: input.allowHttp === true,
+        needsCredential: false,
+        updatedAt: 1,
+      })),
+      testProfile: vi.fn(async () => ({
+        reachable: true,
+        supportsPropfind: true,
+        supportsMkcol: true,
+        supportsMove: true,
+        supportsConditionalPut: true,
+        finalUrl: 'https://dav.example',
+      })),
+      forgetProfile: vi.fn(async () => undefined),
+    },
+    sync: {
+      status: vi.fn(async () => idle),
+      run: vi.fn(async () => idle),
+      cancel: vi.fn(async () => undefined),
+      listConflicts: vi.fn(async () => []),
+      resolveConflict: vi.fn(async () => undefined),
+    },
+    locale: 'zh-CN',
+    ...overrides,
+  };
+}
+
+function createShelfThemeStorage(themeId: string): LibraryThemeStorage {
+  const map = new Map<string, string>([[LIBRARY_THEME_STORAGE_KEY, themeId]]);
+  return {
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      map.set(key, value);
+    },
+  };
+}
+
+describe('resolveSyncPanelThemeHost & WebDAV Sync Panel surface theming', () => {
+  it('adopts Dark Markdown Editor root tokens even when a hidden Sepia reader tab host exists', () => {
+    document.documentElement.dataset.theme = 'dark';
+    document.documentElement.style.setProperty('--lightink-bg', '#171614');
+    document.documentElement.style.setProperty('--lightink-bg-elevated', '#211f1c');
+    document.documentElement.style.setProperty('--lightink-fg', '#e6e1d8');
+    document.documentElement.style.colorScheme = 'dark';
+
+    const app = document.createElement('div');
+    app.id = 'app';
+    app.className = 'is-workspace-editor';
+
+    const hiddenTabHost = document.createElement('div');
+    hiddenTabHost.className = 'lightink-tab-host';
+    hiddenTabHost.style.display = 'none';
+    const sepiaReader = document.createElement('section');
+    sepiaReader.className = 'lightink-reader';
+    applyReaderTheme(sepiaReader, 'sepia');
+    hiddenTabHost.appendChild(sepiaReader);
+    app.appendChild(hiddenTabHost);
+    document.body.appendChild(app);
+
+    const themeHost = resolveSyncPanelThemeHost(document, 'editor');
+    expect(themeHost).toBe(document.documentElement);
+
+    showSyncPanel(
+      createSyncPanelTestDeps({
+        themeHost,
+        themeStorage: createShelfThemeStorage('gallery'),
+      }),
+    );
+
+    const overlay = document.querySelector<HTMLElement>('.lightink-modal-overlay');
+    expect(overlay).not.toBeNull();
+    expect(overlay!.dataset.readerTheme).toBeUndefined();
+    expect(overlay!.dataset.libraryTheme).toBeUndefined();
+    expect(overlay!.style.getPropertyValue('--lightink-bg')).toBe('#171614');
+    expect(overlay!.style.getPropertyValue('--lightink-bg-elevated')).toBe('#211f1c');
+    expect(overlay!.style.getPropertyValue('--lightink-fg')).toBe('#e6e1d8');
+    expect(overlay!.style.colorScheme).toBe('dark');
+  });
+
+  it('adopts Dark Markdown Editor root tokens with no book open instead of falling back to light shelf theme', () => {
+    document.documentElement.dataset.theme = 'dark';
+    document.documentElement.style.setProperty('--lightink-bg', '#171614');
+    document.documentElement.style.setProperty('--lightink-bg-elevated', '#211f1c');
+    document.documentElement.style.setProperty('--lightink-fg', '#e6e1d8');
+    document.documentElement.style.colorScheme = 'dark';
+
+    const app = document.createElement('div');
+    app.id = 'app';
+    app.className = 'is-workspace-editor';
+    document.body.appendChild(app);
+
+    const themeHost = resolveSyncPanelThemeHost(document, 'editor');
+    expect(themeHost).toBe(document.documentElement);
+    expect(resolveSyncPanelThemeHost(document)).toBe(document.documentElement);
+
+    showSyncPanel(
+      createSyncPanelTestDeps({
+        themeHost,
+        themeStorage: createShelfThemeStorage('gallery'),
+      }),
+    );
+
+    const overlay = document.querySelector<HTMLElement>('.lightink-modal-overlay');
+    expect(overlay).not.toBeNull();
+    expect(overlay!.dataset.libraryTheme).toBeUndefined();
+    expect(overlay!.dataset.readerTheme).toBeUndefined();
+    expect(overlay!.style.getPropertyValue('--lightink-bg-elevated')).toBe('#211f1c');
+    expect(overlay!.style.getPropertyValue('--lightink-fg')).toBe('#e6e1d8');
+    expect(overlay!.style.colorScheme).toBe('dark');
+  });
+
+  it('resolves visible shelf or visible reader surface while ignoring hidden background reader tabs', () => {
+    const app = document.createElement('div');
+    app.id = 'app';
+    app.className = 'is-workspace-shelf';
+
+    const shelf = document.createElement('section');
+    shelf.className = 'lightink-library';
+    applyLibraryTheme(shelf, 'ink');
+
+    const hiddenNightTab = document.createElement('div');
+    hiddenNightTab.className = 'lightink-tab-host';
+    hiddenNightTab.style.display = 'none';
+    const hiddenNightReader = document.createElement('section');
+    hiddenNightReader.className = 'lightink-reader';
+    applyReaderTheme(hiddenNightReader, 'night');
+    hiddenNightTab.appendChild(hiddenNightReader);
+
+    const activeReaderTab = document.createElement('div');
+    activeReaderTab.className = 'lightink-tab-host';
+    activeReaderTab.style.display = 'none';
+    const sepiaReader = document.createElement('section');
+    sepiaReader.className = 'lightink-reader';
+    applyReaderTheme(sepiaReader, 'sepia');
+    activeReaderTab.appendChild(sepiaReader);
+
+    app.append(shelf, hiddenNightTab, activeReaderTab);
+    document.body.appendChild(app);
+
+    // Shelf surface: picks visible shelf ('ink'), ignoring hidden reader tabs.
+    const shelfHost = resolveSyncPanelThemeHost(document, 'shelf');
+    expect(shelfHost).toBe(shelf);
+    showSyncPanel(createSyncPanelTestDeps({ themeHost: shelfHost }));
+    const shelfOverlay = document.querySelector<HTMLElement>('.lightink-modal-overlay');
+    expect(shelfOverlay?.dataset.libraryTheme).toBe('ink');
+    expect(shelfOverlay?.dataset.readerTheme).toBeUndefined();
+    shelfOverlay?.remove();
+
+    // Active Reader surface: hide shelf and display Sepia tab while Night tab stays display:none.
+    app.className = 'is-workspace-reader';
+    shelf.hidden = true;
+    activeReaderTab.style.display = '';
+
+    const readerHost = resolveSyncPanelThemeHost(document, 'reader');
+    expect(readerHost).toBe(sepiaReader);
+    showSyncPanel(createSyncPanelTestDeps({ themeHost: readerHost }));
+    const readerOverlay = document.querySelector<HTMLElement>('.lightink-modal-overlay');
+    expect(readerOverlay?.dataset.readerTheme).toBe('sepia');
+    expect(readerOverlay?.dataset.libraryTheme).toBeUndefined();
   });
 });

@@ -158,6 +158,7 @@ import {
   createCommandPalette,
   nextToggledReaderTheme,
   nextToggledShelfTheme,
+  resolveSyncPanelThemeHost,
   type CommandPaletteHandle,
   type CommandPaletteItem,
   type CommandPaletteLabels,
@@ -2835,10 +2836,7 @@ function openWebDavSyncPanel(): void {
     onClose: () => {
       syncPanelOpen = false;
     },
-    themeHost:
-      document.querySelector<HTMLElement>('.lightink-library:not([hidden])') ??
-      document.querySelector<HTMLElement>('.lightink-reader:not([hidden])') ??
-      undefined,
+    themeHost: resolveSyncPanelThemeHost(document, workspace.snapshot().surface),
     themeStorage: syncableStorage,
     syncNow: () => applicationStateSync?.syncNow() ?? syncRecordClient.run(),
     migration: {
