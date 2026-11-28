@@ -39,8 +39,10 @@ import {
 import {
   applyLibraryTheme,
   LIBRARY_THEMES,
+  LIBRARY_THEME_STORAGE_KEY,
   loadLibraryTheme,
   mountLibraryOverlay,
+  parseLibraryTheme,
   saveLibraryTheme,
   type LibraryThemeId,
   type LibraryThemeStorage,
@@ -2193,15 +2195,41 @@ export function createLibraryManage(
     doc.dispatchEvent(new CustomEvent('lightink:reader-prefs', { detail: currentReaderPrefs }));
   };
 
-  const onReaderPrefsStorage = (event: Event): void => {
-    const key = (event as CustomEvent<{ key?: string }>).detail?.key;
-    if (key !== READER_PREFS_STORAGE_KEY) {
+  const syncLibraryTheme = (next: LibraryThemeId): void => {
+    if (next === currentLibraryTheme) {
       return;
     }
-    syncReaderPrefsFromStorage();
+    currentLibraryTheme = next;
+    applyLibraryTheme(options.themeRoot, currentLibraryTheme);
+    renderThemeSwatches();
+  };
+
+  const onLibraryThemeChange = (event: Event): void => {
+    if (options.themeStorage != null) {
+      syncLibraryTheme(loadLibraryTheme(options.themeStorage));
+      return;
+    }
+    const detail = (event as CustomEvent<unknown>).detail;
+    if (typeof detail === 'string') {
+      syncLibraryTheme(parseLibraryTheme(detail));
+    }
+  };
+  doc.addEventListener('lightink:library-theme', onLibraryThemeChange);
+
+  const onSyncableStorageChange = (event: Event): void => {
+    const detail = (event as CustomEvent<{ key?: string; value?: string | null }>).detail;
+    if (detail?.key === READER_PREFS_STORAGE_KEY) {
+      syncReaderPrefsFromStorage();
+    } else if (detail?.key === LIBRARY_THEME_STORAGE_KEY) {
+      if (options.themeStorage != null) {
+        syncLibraryTheme(loadLibraryTheme(options.themeStorage));
+      } else if (typeof detail.value === 'string' || detail.value === null) {
+        syncLibraryTheme(parseLibraryTheme(detail.value));
+      }
+    }
   };
   const prefsTarget: Document | Window = doc.defaultView ?? doc;
-  prefsTarget.addEventListener('lightink:syncable-storage-change', onReaderPrefsStorage);
+  prefsTarget.addEventListener('lightink:syncable-storage-change', onSyncableStorageChange);
 
   progressBarInput.addEventListener('change', () => {
     commitReaderPrefs();
@@ -2421,7 +2449,8 @@ export function createLibraryManage(
     },
     retranslate,
     destroy(): void {
-      prefsTarget.removeEventListener('lightink:syncable-storage-change', onReaderPrefsStorage);
+      doc.removeEventListener('lightink:library-theme', onLibraryThemeChange);
+      prefsTarget.removeEventListener('lightink:syncable-storage-change', onSyncableStorageChange);
       concealUi?.destroy();
       cacheLimitOverlay.remove();
       element.remove();

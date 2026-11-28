@@ -7638,11 +7638,32 @@ html[data-platform='mac'] .lightink-library[data-library-nav-collapsed='true'] .
   padding: 0 10px 0 14px;
 }
 
+/* 桌面端收口层：动作组包含导入 / AI / 命令面板 / 编辑时，旧 1fr|auto|1fr 网格
+   叠加 42vw 搜索宽会在 1280px/900px 把动作组向左挤到搜索框下方。此处改为非重叠
+   flex 轨道：动作组 flex: 0 0 auto 永不收缩，搜索框在剩余空间内居中并可收缩至 0。 */
+html:not([data-android]):not([data-touch-primary]) .lightink-library-header-main {
+  display: flex;
+  align-items: center;
+  gap: var(--lightink-space-3, 12px);
+}
+
+html:not([data-android]):not([data-touch-primary]) .lightink-library-header-main > h1 {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+html:not([data-android]):not([data-touch-primary]) .lightink-library-header-actions {
+  flex: 0 0 auto;
+}
+
 html:not([data-android]):not([data-touch-primary]) .lightink-library-search {
+  flex: 1 1 180px;
+  width: 100%;
+  max-width: 24rem;
+  min-width: 0;
+  margin: 0 auto;
   height: 34px;
   min-height: 34px;
-  width: min(28rem, 42vw);
-  max-width: min(28rem, 42vw);
   padding: 0 30px 0 34px;
   border: 1px solid color-mix(in srgb, var(--lightink-border) 86%, transparent);
   border-radius: var(--lightink-radius-control, 8px);
@@ -8719,6 +8740,31 @@ html:not([data-android]):not([data-touch-primary]) .lightink-library-detail-clos
 }
 
 /* ---- 9. 窄窗与手机：保留留白但收紧网格 ---- */
+@media (max-width: 1040px) {
+  html:not([data-android]):not([data-touch-primary]) .lightink-library-header-main {
+    gap: 8px;
+    padding: 0 8px 0 10px;
+  }
+
+  html:not([data-android]):not([data-touch-primary])
+    .lightink-library-header-actions:has(
+      :is(.lightink-library-header-import, .lightink-library-header-assistant):not([hidden])
+    ) {
+    gap: 4px;
+  }
+
+  html:not([data-android]):not([data-touch-primary])
+    .lightink-library
+    button:is(.lightink-library-header-import, .lightink-library-header-assistant):not([hidden]) {
+    gap: 5px;
+    padding: 0 9px;
+  }
+
+  html:not([data-android]):not([data-touch-primary]) .lightink-library-edit.lightink-workspace-travel {
+    padding: 4px 10px;
+  }
+}
+
 @media (max-width: 900px) {
   .lightink-library-header {
     min-height: 48px;
@@ -8898,10 +8944,11 @@ html:not([data-android]):not([data-touch-primary]) .lightink-library-detail-clos
   }
 
   html:not([data-android]):not([data-touch-primary]) .lightink-library-search {
-    flex: 1 1 160px;
-    width: auto;
+    flex: 1 1 120px;
+    width: 100%;
     max-width: none;
     min-width: 0;
+    margin: 0;
   }
 
   html:not([data-android]):not([data-touch-primary]) .lightink-library-toolbar:empty {
@@ -9319,6 +9366,11 @@ html:not([data-android]):not([data-touch-primary])
 .lightink-library-item--cover.is-checked .lightink-library-cover {
   outline: 2px solid var(--lightink-accent);
   outline-offset: 2px;
+}
+
+/* 多选态隐藏左上角格式徽标，避免压住 .lightink-library-select-check。 */
+.lightink-library[data-library-multi-select='true'] .lightink-library-cover-kind {
+  display: none;
 }
 
 /* 紧凑列表视图（桌面 + 触屏同级特指度，覆写书墙 grid 与 148px/180px 卡片宽度限制） */

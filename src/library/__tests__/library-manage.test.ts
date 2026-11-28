@@ -42,7 +42,11 @@ import {
   createLibraryTabbar,
   type LibraryTabbarLabels,
 } from '../library-tabbar.js';
-import type { LibraryThemeId } from '../library-theme.js';
+import {
+  LIBRARY_THEME_STORAGE_KEY,
+  saveLibraryTheme,
+  type LibraryThemeId,
+} from '../library-theme.js';
 import '../library.css';
 
 type Locale = 'en' | 'zh-CN';
@@ -2347,5 +2351,75 @@ describe('createLibraryManage anchor navigation and setting search filter (R7)',
       manage.element.querySelector<HTMLElement>('[data-manage-group="appearance"]')?.hidden,
     ).toBe(false);
     manage.destroy();
+  });
+
+  it('refreshes Appearance summary and active swatch on external lightink:library-theme and syncable-storage-change events and unsubscribes on destroy', () => {
+    const themeStorage = memoryStorage();
+    saveLibraryTheme(themeStorage, 'gallery');
+    const themeLabels: Record<LibraryThemeId, string> = {
+      gallery: '画廊',
+      paper: '宣纸',
+      moss: '青苔',
+      walnut: '胡桃',
+      ink: '夜墨',
+    };
+    const { options, themeRoot } = manageOptions({
+      themeStorage,
+      themeLabel: (id) => themeLabels[id],
+    });
+    const manage = createLibraryManage(document, options);
+    document.body.appendChild(manage.element);
+
+    const summary = (): string =>
+      manage.element
+        .querySelector('[data-manage-group="appearance"] .lightink-library-manage-group-summary')
+        ?.textContent ?? '';
+    const checkedThemeId = (): string | undefined =>
+      manage.element.querySelector<HTMLButtonElement>(
+        '.lightink-library-theme-swatch[aria-checked="true"]',
+      )?.dataset.libraryThemeId;
+
+    expect(summary()).toBe('画廊');
+    expect(checkedThemeId()).toBe('gallery');
+
+    // Command Palette updates storage and dispatches lightink:library-theme on document.
+    saveLibraryTheme(themeStorage, 'walnut');
+    document.dispatchEvent(new CustomEvent('lightink:library-theme', { detail: 'walnut' }));
+    expect(summary()).toBe('胡桃');
+    expect(checkedThemeId()).toBe('walnut');
+    expect(themeRoot.dataset.libraryTheme).toBe('walnut');
+
+    // Sync / storage change updates storage and dispatches lightink:syncable-storage-change on window.
+    saveLibraryTheme(themeStorage, 'moss');
+    window.dispatchEvent(
+      new CustomEvent('lightink:syncable-storage-change', {
+        detail: { key: LIBRARY_THEME_STORAGE_KEY, value: 'moss' },
+      }),
+    );
+    expect(summary()).toBe('青苔');
+    expect(checkedThemeId()).toBe('moss');
+    expect(themeRoot.dataset.libraryTheme).toBe('moss');
+
+    // Unrelated storage key does not perturb Appearance state.
+    window.dispatchEvent(
+      new CustomEvent('lightink:syncable-storage-change', {
+        detail: { key: 'unrelated.key', value: 'x' },
+      }),
+    );
+    expect(summary()).toBe('青苔');
+    expect(checkedThemeId()).toBe('moss');
+
+    // After destroy(), listeners are cleaned up and further events do not mutate stale DOM/themeRoot.
+    manage.destroy();
+    saveLibraryTheme(themeStorage, 'ink');
+    document.dispatchEvent(new CustomEvent('lightink:library-theme', { detail: 'ink' }));
+    window.dispatchEvent(
+      new CustomEvent('lightink:syncable-storage-change', {
+        detail: { key: LIBRARY_THEME_STORAGE_KEY, value: 'ink' },
+      }),
+    );
+    expect(summary()).toBe('青苔');
+    expect(checkedThemeId()).toBe('moss');
+    expect(themeRoot.dataset.libraryTheme).toBe('moss');
   });
 });

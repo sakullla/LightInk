@@ -10308,4 +10308,59 @@ describe('LibraryView R3: local/managed book metadata editing in detail panel', 
     ).toBe(true);
     viewWithout.destroy();
   });
+
+  it('keeps desktop shelf header search flexible without vw overflow over actions and hides cover kind badge in multi-select', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/library/library.css'), 'utf-8');
+    const stripped = css.replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
+
+    function matchingRuleBodies(source: string, selector: RegExp): string[] {
+      const matcher = new RegExp(
+        `${selector.source}\\s*\\{([^}]*)\\}`,
+        selector.flags.includes('g') ? selector.flags : `${selector.flags}g`,
+      );
+      return Array.from(source.matchAll(matcher), (match) => match[1] ?? '');
+    }
+
+    // Effective desktop refinement rules (before @media narrow overrides) switch header-main
+    // to flex with non-shrinking actions and a flexible search track that never locks a vw width.
+    const refinementStart = stripped.indexOf('.lightink-library-header-main {\n  min-height: 52px;');
+    expect(refinementStart).toBeGreaterThan(0);
+    const media760Start = stripped.indexOf('@media (max-width: 760px)', refinementStart);
+    expect(media760Start).toBeGreaterThan(refinementStart);
+    const desktopRefinement = stripped.slice(refinementStart, media760Start);
+
+    const desktopHeaderMainBlocks = matchingRuleBodies(
+      desktopRefinement,
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-library-header-main(?![\w:-])/,
+    );
+    expect(desktopHeaderMainBlocks.length).toBeGreaterThan(0);
+    expect(desktopHeaderMainBlocks[0]).toMatch(/display:\s*flex/);
+
+    const desktopHeaderActionsBlocks = matchingRuleBodies(
+      desktopRefinement,
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-library-header-actions(?![\w:-])/,
+    );
+    expect(desktopHeaderActionsBlocks.length).toBeGreaterThan(0);
+    expect(
+      desktopHeaderActionsBlocks.some((block) => /flex:\s*0\s+0\s+auto/.test(block)),
+    ).toBe(true);
+
+    const desktopSearchBlocks = matchingRuleBodies(
+      desktopRefinement,
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-library-search(?![\w:-])/,
+    );
+    expect(desktopSearchBlocks.length).toBeGreaterThan(0);
+    for (const block of desktopSearchBlocks) {
+      expect(block).not.toMatch(/\d+vw/);
+    }
+    const effectiveDesktopSearch = desktopSearchBlocks[desktopSearchBlocks.length - 1] ?? '';
+    expect(effectiveDesktopSearch).toMatch(/width:\s*100%/);
+    expect(effectiveDesktopSearch).toMatch(/max-width:\s*24rem/);
+    expect(effectiveDesktopSearch).toMatch(/min-width:\s*0/);
+
+    // Multi-select hides top-left cover kind badge so it never overlaps .lightink-library-select-check.
+    expect(stripped).toMatch(
+      /\.lightink-library\[data-library-multi-select='true'\]\s+\.lightink-library-cover-kind\s*\{[^}]*display:\s*none/,
+    );
+  });
 });
