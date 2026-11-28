@@ -1161,10 +1161,10 @@ describe('readerPageSpread compact / narrow (R5)', () => {
       /\.lightink-reader\[data-reading-layout='scroll'\] \.lightink-reader-chapter\s*\{[^}]*max-width:\s*max\(var\(--lightink-reader-measure,\s*22rem\),\s*min\(42rem,\s*100%\)\)[^}]*margin-inline:\s*auto/,
     );
     expect(css).toMatch(
-      /\.lightink-reader:not\(\[data-reading-layout='scroll'\]\) \.lightink-reader-scroll\s*\{[^}]*box-sizing:\s*border-box;[^}]*padding:\s*26px/,
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader:not\(\[data-reading-layout='scroll'\]\)\s+\.lightink-reader-scroll\s*\{[^}]*box-sizing:\s*border-box;[^}]*padding:\s*60px/,
     );
     expect(css).toMatch(
-      /\.lightink-reader\[data-reading-layout='scroll'\] \.lightink-reader-scroll\s*\{[^}]*box-sizing:\s*border-box;[^}]*padding:\s*40px/,
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader\[data-reading-layout='scroll'\]\s+\.lightink-reader-scroll\s*\{[^}]*box-sizing:\s*border-box;[^}]*padding:\s*62px/,
     );
     expect(css).toMatch(
       /\.lightink-reader-chapter\.is-active\[data-reader-columns='2'\]::after/,
@@ -2175,5 +2175,87 @@ describe('reader Ctrl+M vs editor layout key', () => {
     expect(store[READER_FLOW_LAYOUT_STORAGE_KEY]).toBe('scroll');
     expect(reader.dataset.readingLayout).toBe('scroll');
     shell.destroy();
+  });
+
+  it('bounds paginated document width to the rendered chapter frame at high resolutions (2K / 4K)', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/reader/reader.css'), 'utf-8');
+    expect(css).toMatch(
+      /\.lightink-reader:not\(\[data-reading-layout='scroll'\]\)\s+\.lightink-reader-chapter\.is-active\s*\{[^}]*width:\s*100%[^}]*max-width:\s*none/,
+    );
+    expect(css).toMatch(
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader:not\(\[data-reading-layout='scroll'\]\)\s+\.lightink-reader-scroll\s*\{[^}]*padding:\s*60px/,
+    );
+
+    const root = document.createElement('div');
+    root.className = 'lightink-reader';
+    root.dataset.readingLayout = 'paginated';
+    const scrollHost = document.createElement('div');
+    scrollHost.className = 'lightink-reader-scroll';
+    const chapter = document.createElement('article');
+    chapter.className = 'lightink-reader-chapter is-active';
+    chapter.dataset.chapterIndex = '0';
+    const frame = document.createElement('iframe');
+    frame.className = 'lightink-reader-chapter-frame';
+    chapter.appendChild(frame);
+    scrollHost.appendChild(chapter);
+    root.appendChild(scrollHost);
+    document.body.appendChild(root);
+
+    // Simulate a 2560×1440 monitor where scrollHost has 2448px inner width,
+    // and also test a constrained 1216px chapter container to guarantee
+    // html/body width NEVER overflows the rendered iframe box.
+    Object.defineProperty(root, 'clientWidth', { value: 2560, configurable: true });
+    Object.defineProperty(root, 'clientHeight', { value: 1440, configurable: true });
+    Object.defineProperty(scrollHost, 'clientWidth', { value: 2560, configurable: true });
+    Object.defineProperty(scrollHost, 'clientHeight', { value: 1440, configurable: true });
+    Object.defineProperty(chapter, 'clientWidth', { value: 1216, configurable: true });
+    Object.defineProperty(frame, 'clientWidth', { value: 1216, configurable: true });
+    const prevInnerWidth = window.innerWidth;
+    const prevInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { value: 2560, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 1440, configurable: true });
+
+    try {
+      const frameDoc = frame.contentDocument!;
+      frameDoc.body.innerHTML = `<p>${'夫子登山观海，夜色如墨。'.repeat(120)}</p>`;
+      const renderer = createFlowRenderer(scrollHost, root, {
+        t: (key) => key,
+        remoteImagePolicy: sessionRemoteImagePolicy,
+        syncState: () => undefined,
+        applyPendingRestore: () => undefined,
+        onUserScrollIntent: () => undefined,
+        renderHighlights: () => undefined,
+        handleNoteMarkClick: () => false,
+        onSelectionMouseUp: () => undefined,
+        openSearch: () => undefined,
+        advanceReading: () => false,
+        goToPrevChapter: () => false,
+        goToNextChapter: () => false,
+        advancePagedWheel: () => false,
+        playPageTurn: () => undefined,
+        dismissSelectionToolbar: () => false,
+        isLayoutSwitching: () => false,
+        scrollContainer: () => scrollHost,
+      });
+
+      renderer.applyPaginatedDocument(frame, frameDoc);
+      expect(Number.parseFloat(frameDoc.documentElement.style.width)).toBeLessThanOrEqual(1216);
+      expect(Number.parseFloat(frameDoc.body.style.width)).toBeLessThanOrEqual(1216);
+
+      // Now let the active chapter fill the full 2448px 2K reading canvas
+      Object.defineProperty(chapter, 'clientWidth', { value: 2448, configurable: true });
+      Object.defineProperty(frame, 'clientWidth', { value: 2448, configurable: true });
+      renderer.applyPaginatedDocument(frame, frameDoc);
+      expect(Number.parseFloat(frameDoc.documentElement.style.width)).toBe(2448);
+      const spread = frameDoc.querySelector<HTMLElement>('.lightink-reader-spread');
+      expect(spread).not.toBeNull();
+      expect(Number.parseFloat(spread!.style.width)).toBeLessThanOrEqual(2448);
+      expect(spread!.style.marginInline).toBe('auto');
+      renderer.clear();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: prevInnerWidth, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { value: prevInnerHeight, configurable: true });
+      root.remove();
+    }
   });
 });

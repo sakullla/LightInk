@@ -1320,7 +1320,7 @@ function itemTitle(item: LibraryItem): string {
 }
 
 /** Display-only. Stored `item.title` keeps its extension. */
-const BOOK_TITLE_EXTENSION = /\.(?:pdf|epub|txt|cbz|cbr|cb7)$/i;
+const BOOK_TITLE_EXTENSION = /\.(?:pdf|epub|txt|cbz|cbr|cb7|azw3|mobi|fb2)$/i;
 
 function displayBookTitle(item: LibraryItem): string {
   return itemTitle(item).trimEnd().replace(BOOK_TITLE_EXTENSION, '');
@@ -1784,10 +1784,15 @@ export function createLibraryView(
   const heading = doc.createElement('h1');
   const searchForm = doc.createElement('form');
   searchForm.className = 'lightink-library-search';
+  searchForm.dataset.hasQuery = 'false';
   searchForm.setAttribute('role', 'search');
   const searchInput = doc.createElement('input');
   searchInput.type = 'text';
   searchInput.setAttribute('role', 'searchbox');
+  const searchKbd = doc.createElement('kbd');
+  searchKbd.className = 'lightink-library-search-kbd';
+  searchKbd.textContent = '/';
+  searchKbd.setAttribute('aria-hidden', 'true');
   const searchButton = button(doc, '', 'lightink-library-search-submit');
   searchButton.type = 'submit';
   searchButton.tabIndex = -1;
@@ -1795,7 +1800,7 @@ export function createLibraryView(
   const searchClear = button(doc, '×', 'lightink-library-icon-button lightink-library-search-clear');
   searchClear.type = 'button';
   searchClear.hidden = true;
-  searchForm.append(searchInput, searchClear, searchButton);
+  searchForm.append(searchInput, searchKbd, searchClear, searchButton);
   const headerMain = doc.createElement('div');
   headerMain.className = 'lightink-library-header-main';
   headerMain.setAttribute('data-tauri-drag-region', '');
@@ -2181,6 +2186,19 @@ export function createLibraryView(
   const shelfControls = doc.createElement('div');
   shelfControls.className = 'lightink-library-shelf-controls';
   shelfControls.hidden = true;
+  const quickFiltersGroup = doc.createElement('div');
+  quickFiltersGroup.className = 'lightink-library-quick-filters';
+  quickFiltersGroup.setAttribute('role', 'group');
+  const quickFilterButtons = new Map<ShelfGroup, HTMLButtonElement>();
+  for (const quickKey of ['all', 'in-progress', 'unread', 'finished'] as const) {
+    const quickBtn = button(doc, '', 'lightink-library-quick-filter-btn');
+    quickBtn.dataset.quickShelfGroup = quickKey;
+    quickBtn.addEventListener('click', () => {
+      selectShelfGroup(quickKey);
+    });
+    quickFilterButtons.set(quickKey, quickBtn);
+    quickFiltersGroup.appendChild(quickBtn);
+  }
   const sortGroup = doc.createElement('div');
   sortGroup.className = 'lightink-library-sort-group';
   const sortSelect = doc.createElement('select');
@@ -2208,7 +2226,7 @@ export function createLibraryView(
   const selectToggleButton = button(doc, '', 'lightink-library-select-toggle');
   selectToggleButton.dataset.librarySelectToggle = '';
   selectToggleButton.setAttribute('aria-pressed', 'false');
-  shelfControls.append(sortGroup, viewModeGroup, selectToggleButton);
+  shelfControls.append(quickFiltersGroup, sortGroup, viewModeGroup, selectToggleButton);
 
   // R1：聚合筛选芯片条（预设/自定义分组/智能分组/标签/搜索词 + 命中数 + 单项清除 + 一键清除）。
   const activeFiltersHost = doc.createElement('div');
@@ -3647,6 +3665,7 @@ export function createLibraryView(
     tally.className = 'lightink-library-group-count';
     tally.dataset.count = String(count);
     tally.textContent = String(count);
+    row.dataset.hasItems = count > 0 ? 'true' : 'false';
     row.append(name, tally);
     row.title = `${caption} · ${count}`;
   }
@@ -3752,6 +3771,17 @@ export function createLibraryView(
       !hasBooks ||
       status.dataset.status === 'error' ||
       status.dataset.status === 'loading';
+    quickFiltersGroup.setAttribute('aria-label', l.filter);
+    for (const [quickKey, quickBtn] of quickFilterButtons) {
+      const caption = groupLabel(l, quickKey);
+      const count = shelfGroupCount(quickKey);
+      const active = shelfGroupIsActive(quickKey);
+      quickBtn.textContent = caption;
+      quickBtn.title = `${caption} · ${count}`;
+      quickBtn.setAttribute('aria-label', caption);
+      quickBtn.setAttribute('aria-pressed', String(active));
+      quickBtn.classList.toggle('is-active', active);
+    }
     sortSelect.setAttribute('aria-label', l.sortBy);
     for (const [key, option] of sortOptions) {
       option.textContent = sortKeyLabel(l, key);
@@ -5165,6 +5195,7 @@ export function createLibraryView(
     const emptyCustom =
       groupList.querySelector('.lightink-library-custom-group') === null &&
       groupFilterQuery.trim() === '';
+    groupHeader.dataset.sectionEmpty = emptyCustom ? 'true' : 'false';
     setNavSectionCollapsed(
       groupToggle,
       groupBody,
@@ -5279,6 +5310,8 @@ export function createLibraryView(
     const visibleSources = sources.filter(
       (source) => matches(source.title) || matches(source.url),
     );
+    sourceHeader.dataset.sectionEmpty =
+      sources.length === 0 && sourceFilterQuery.trim() === '' ? 'true' : 'false';
     if (visibleSources.length === 0) {
       sourceList.appendChild(
         renderEmptyState(doc, {
@@ -6195,6 +6228,21 @@ export function createLibraryView(
         handleShelfCardSelection(display.item.id, 'toggle');
         return;
       }
+      if (
+        event.key.toLocaleLowerCase() === 'i' &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (selected?.item.id === display.item.id && !detail.hidden) {
+          closeDetail();
+        } else {
+          void selectItem(display);
+        }
+        return;
+      }
       if (event.key.toLocaleLowerCase() === 'g' && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         event.stopPropagation();
@@ -6279,14 +6327,63 @@ export function createLibraryView(
     bindLongPress(open, {
       onLongPress: (position) => openItemCollectionMenu(latest, position),
     });
-    // 「继续」主按钮（纸墨改版 §3.2）：书架首屏唯一的 accent 实底按钮。
-    // 独立按钮而非 open 内嵌——button 不能嵌套 button。
+    // 「继续」主按钮（纸墨改版 §3.2）与桌面右侧快捷操作台：
+    // 独立于 open 按钮（button 不能嵌套 button，且保持 open 的紧凑可访问文本）。
+    const aside = doc.createElement('div');
+    aside.className = 'lightink-library-continue-aside';
+    const contextParts: string[] = [];
+    const primaryAuthor = itemAuthors(latest.item)[0]?.trim() ?? '';
+    if (primaryAuthor !== '') {
+      contextParts.push(primaryAuthor);
+    }
+    const extBadge = latest.item.extension?.trim().toUpperCase() ?? '';
+    if (extBadge !== '') {
+      contextParts.push(extBadge);
+    }
+    if (contextParts.length > 0) {
+      const contextLine = doc.createElement('span');
+      contextLine.className = 'lightink-library-continue-context';
+      contextLine.setAttribute('aria-hidden', 'true');
+      contextLine.textContent = contextParts.join(' · ');
+      aside.appendChild(contextLine);
+    }
+    const actionCluster = doc.createElement('div');
+    actionCluster.className = 'lightink-library-continue-actions';
+    const inProgressTotal = shelfGroupCount('in-progress');
+    if (inProgressTotal > 1) {
+      const readingAllBtn = button(
+        doc,
+        `${groupLabel(labels(), 'in-progress')} · ${inProgressTotal}`,
+        'lightink-library-continue-reading-all',
+      );
+      readingAllBtn.title = `${groupLabel(labels(), 'in-progress')} · ${inProgressTotal}`;
+      readingAllBtn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        selectShelfGroup('in-progress');
+      });
+      actionCluster.appendChild(readingAllBtn);
+    }
+    const detailsBtn = button(
+      doc,
+      labels().details,
+      'lightink-library-continue-details',
+    );
+    detailsBtn.title = `${labels().details}: ${titleText}`;
+    detailsBtn.setAttribute('aria-label', `${labels().details}: ${titleText}`);
+    detailsBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      void selectItem(latest);
+    });
     const continueCue = button(doc, labels().continueShort, 'lightink-library-continue-cue');
     continueCue.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
       void openSelected(latest);
     });
+    actionCluster.append(detailsBtn, continueCue);
+    aside.appendChild(actionCluster);
     const dismiss = button(doc, '×', 'lightink-library-icon-button lightink-library-continue-dismiss');
     dismiss.setAttribute('aria-label', labels().dismissContinue);
     dismiss.addEventListener('click', (event) => {
@@ -6296,7 +6393,7 @@ export function createLibraryView(
       writeDismissedContinue(fingerprint);
       renderItems();
     });
-    continueHost.append(open, continueCue, dismiss, createItemMenuButton(latest));
+    continueHost.append(open, aside, dismiss, createItemMenuButton(latest));
     continueHost.hidden = false;
   }
 
@@ -8139,7 +8236,9 @@ export function createLibraryView(
   }
 
   function syncSearchClear(): void {
-    searchClear.hidden = searchInput.value.trim() === '';
+    const empty = searchInput.value.trim() === '';
+    searchClear.hidden = empty;
+    searchForm.dataset.hasQuery = empty ? 'false' : 'true';
   }
 
   function clearCatalogSearchTimer(): void {
@@ -8910,10 +9009,56 @@ export function createLibraryView(
     const current = doc.activeElement instanceof HTMLButtonElement ? rows.indexOf(doc.activeElement) : -1;
     const horizontal = event.key === 'ArrowRight' || event.key === 'ArrowLeft';
     const vertical = event.key === 'ArrowDown' || event.key === 'ArrowUp';
+    const jumpBoundary = event.key === 'Home' || event.key === 'End';
+    if (jumpBoundary && (activeSection === 'shelf' || catalogActive())) {
+      event.preventDefault();
+      const targetIdx = event.key === 'Home' ? 0 : rows.length - 1;
+      rows[targetIdx]?.focus();
+      if (catalogActive()) {
+        const display = shown.find((candidate) => candidate.item.id === rows[targetIdx]?.dataset.itemId);
+        if (display !== undefined) void selectItem(display);
+      }
+      return;
+    }
     if (vertical || (horizontal && (activeSection === 'shelf' || catalogActive()))) {
       event.preventDefault();
       const delta = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1;
-      const next = Math.max(0, Math.min(rows.length - 1, current + delta));
+      let next = Math.max(0, Math.min(rows.length - 1, current + delta));
+      if (
+        vertical &&
+        current >= 0 &&
+        itemList.classList.contains('lightink-library-cover-wall') &&
+        rows.length > 1
+      ) {
+        const rects = rows.map((el) => el.getBoundingClientRect());
+        const currentRect = rects[current]!;
+        const hasRealGridRows = rects.some((rect) => Math.abs(rect.top - currentRect.top) > 8);
+        if (hasRealGridRows) {
+          const centerX = currentRect.left + currentRect.width / 2;
+          const candidates = rects
+            .map((rect, idx) => ({ rect, idx }))
+            .filter(({ rect }) =>
+              delta > 0 ? rect.top > currentRect.top + 8 : rect.top < currentRect.top - 8,
+            );
+          if (candidates.length > 0) {
+            const targetRowTop =
+              delta > 0
+                ? Math.min(...candidates.map(({ rect }) => rect.top))
+                : Math.max(...candidates.map(({ rect }) => rect.top));
+            const sameRow = candidates.filter(
+              ({ rect }) => Math.abs(rect.top - targetRowTop) <= 12,
+            );
+            sameRow.sort(
+              (a, b) =>
+                Math.abs(a.rect.left + a.rect.width / 2 - centerX) -
+                Math.abs(b.rect.left + b.rect.width / 2 - centerX),
+            );
+            if (sameRow[0] !== undefined) {
+              next = sameRow[0].idx;
+            }
+          }
+        }
+      }
       rows[next]?.focus();
       if (catalogActive()) {
         const display = shown.find((candidate) => candidate.item.id === rows[next]?.dataset.itemId);

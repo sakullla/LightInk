@@ -3582,9 +3582,11 @@ html[data-keyboard] .lightink-note-textarea {
   background: var(--lightink-bg);
 }
 
-.lightink-reader[data-reading-layout='scroll'] .lightink-reader-scroll {
+html:not([data-android]):not([data-touch-primary])
+  .lightink-reader[data-reading-layout='scroll']
+  .lightink-reader-scroll {
   box-sizing: border-box;
-  padding: 40px clamp(20px, 4vw, 56px) 72px;
+  padding: 62px clamp(20px, 4vw, 56px) 84px;
 }
 
 .lightink-reader[data-reading-layout='scroll'] .lightink-reader-chapter {
@@ -3612,16 +3614,22 @@ html[data-keyboard] .lightink-note-textarea {
   text-transform: uppercase;
 }
 
-/* 翻页模式保留恒定、克制的书页上下呼吸边距（不随浮栏显隐改变高度，杜绝跳页重排），
-   同时把过去被常驻顶底栏占去的 ~170px 死空间还给正文。 */
-.lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-scroll {
+/* 桌面翻页模式保留恒定、充足的书页上下安全呼吸边距（不随浮栏显隐改变高度，杜绝跳页重排，
+   且大于顶部 52px 浮条与底部 56px 进度胶囊的视觉高度，彻底杜绝首末行文字被浮层拦腰压住）。 */
+html:not([data-android]):not([data-touch-primary])
+  .lightink-reader:not([data-reading-layout='scroll'])
+  .lightink-reader-scroll {
   box-sizing: border-box;
-  padding: 26px clamp(20px, 3vw, 52px) 34px;
+  padding: 60px clamp(24px, 3.2vw, 56px) 66px;
 }
 
+/* 章节激活容器占满可视页宽，由帧内 .lightink-reader-spread 的 margin-inline: auto 与
+   单栏/双栏最佳行宽上限统一居中。这样在 2K/4K/超宽屏等任意高分辨率下，iframe 绝不会被
+   外层 76rem 窄框截断，右栏文字不裁切，且 left: 50% 中缝线永远精确落在双栏中缝正中央。 */
 .lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-chapter.is-active {
   position: relative;
-  max-width: min(76rem, 100%);
+  width: 100%;
+  max-width: none;
   margin-inline: auto;
   overflow: hidden;
   border: 0;
@@ -3688,6 +3696,45 @@ html[data-keyboard] .lightink-note-textarea {
   letter-spacing: -0.01em;
 }
 
+/* 桌面顶栏左右平衡：左端锚定「返回书架 + 书名」，中间保留 Tauri 窗口拖拽热区，
+   右端对齐「目录 · 排版 · 书签 · 搜索 · 助手」，保持原始 DOM 顺序不变。 */
+html:not([data-android]):not([data-touch-primary])
+  .lightink-reader-chrome-bar
+  > .lightink-reader-chrome-title:not([hidden]) {
+  position: relative;
+  margin-left: 0.15rem;
+  padding-left: 0.75rem;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-reader-chrome-bar
+  > .lightink-reader-chrome-title:not([hidden])::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 14px;
+  transform: translateY(-50%);
+  background: color-mix(in srgb, var(--lightink-border) 82%, transparent);
+  pointer-events: none;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-reader-chrome-bar
+  > .lightink-reader-chrome-drag {
+  order: 1;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-reader-chrome-bar
+  > .lightink-reader-chrome-tools,
+html:not([data-android]):not([data-touch-primary])
+  .lightink-reader-chrome-bar
+  > .lightink-reader-conceal-toggle {
+  order: 2;
+}
+
 .lightink-reader-chrome-action {
   gap: 0.38rem;
   min-height: 30px;
@@ -3728,7 +3775,7 @@ html[data-keyboard] .lightink-note-textarea {
   right: 16px;
   bottom: 12px;
   left: 16px;
-  max-width: 720px;
+  max-width: min(880px, calc(100% - 32px));
   margin-inline: auto;
   padding: 7px 16px;
   border: 1px solid color-mix(in srgb, var(--lightink-border) 58%, transparent);
@@ -3743,9 +3790,9 @@ html[data-keyboard] .lightink-note-textarea {
 }
 
 .lightink-reader-chrome-whisper {
-  max-width: min(76rem, 100%);
+  max-width: min(84rem, 100%);
   margin-inline: auto;
-  padding: 4px clamp(20px, 3vw, 52px) 10px;
+  padding: 4px clamp(24px, 3.2vw, 56px) 10px;
   background: transparent;
   color: var(--lightink-muted);
   font-size: 11px;
@@ -4007,12 +4054,16 @@ html[data-keyboard] .lightink-note-textarea {
     padding-inline: 12px;
   }
 
-  .lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-scroll {
-    padding: 20px 14px 28px;
+  html:not([data-android]):not([data-touch-primary])
+    .lightink-reader:not([data-reading-layout='scroll'])
+    .lightink-reader-scroll {
+    padding: 52px 16px 58px;
   }
 
-  .lightink-reader[data-reading-layout='scroll'] .lightink-reader-scroll {
-    padding: 28px 14px 56px;
+  html:not([data-android]):not([data-touch-primary])
+    .lightink-reader[data-reading-layout='scroll']
+    .lightink-reader-scroll {
+    padding: 54px 14px 68px;
   }
 
   .lightink-reader[data-reading-layout='scroll'] .lightink-reader-chapter {

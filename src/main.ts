@@ -399,12 +399,15 @@ function readingSurfaceWidth(): number {
   if (scroller === null) {
     return 0;
   }
+  const style = getComputedStyle(scroller);
+  const padX =
+    (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
   const sidebar = scroller.querySelector<HTMLElement>('.lightink-reader-sidebar');
   const sidebarWidth =
     sidebar !== null && !sidebar.hidden && getComputedStyle(sidebar).display !== 'none'
       ? sidebar.getBoundingClientRect().width
       : 0;
-  return Math.max(1, scroller.clientWidth - sidebarWidth);
+  return Math.max(1, scroller.clientWidth - padX - sidebarWidth);
 }
 
 /**
@@ -419,10 +422,14 @@ function syncReadingColumns(): void {
   }
   if (readingLayout !== 'paginated') {
     clearPagedSpreadVars(scroller);
+    scroller.style.removeProperty('--lightink-reader-page-step');
     return;
   }
-  const fontSize = parseFloat(getComputedStyle(scroller).fontSize);
-  applyPagedSpreadVars(scroller, pagedSpreadMetrics(readingSurfaceWidth(), fontSize));
+  const fontSize = parseFloat(getComputedStyle(scroller).fontSize) || 16;
+  const gapPx = Math.round(Math.min(64, Math.max(32, fontSize * 2.75)));
+  const metrics = pagedSpreadMetrics(readingSurfaceWidth(), fontSize, { gapPx });
+  applyPagedSpreadVars(scroller, metrics);
+  scroller.style.setProperty('--lightink-reader-page-step', `${metrics.step}px`);
 }
 
 // R5：窗口尺寸/大纲三态/chrome pin 变化时分栏重算合并去抖（settle 180ms），
@@ -2073,6 +2080,9 @@ async function openLibraryItem(
   signal?: AbortSignal,
 ): Promise<void> {
   const { item } = request;
+  const cleanBookTitle = item.title
+    .trimEnd()
+    .replace(/\.(?:pdf|epub|txt|cbz|cbr|cb7|azw3|mobi|fb2)$/i, '');
   const reportProgress = (progress: LibraryOpenProgress): void => {
     request.onProgress?.(progress);
   };
@@ -2093,7 +2103,7 @@ async function openLibraryItem(
     if (item.sourceKind === 'managed') {
       managedItemIdsByPath.set(location.path, location.itemId);
     }
-    const tab = await openPathByKind(location.path, { title: item.title, signal });
+    const tab = await openPathByKind(location.path, { title: cleanBookTitle || item.title, signal });
     if (signal?.aborted === true) {
       return;
     }

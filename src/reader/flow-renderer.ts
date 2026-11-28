@@ -974,13 +974,30 @@ function resolveFlowPageSpread(
   layout: ReturnType<typeof readerFlowSpreadFromTypography>;
 } {
   const compact = readerSurfaceIsCompact(root);
-  const pageWidth = compact
-    ? resolveReaderVisualPageWidth(root)
-    : Math.max(
-        viewport.width,
-        Math.round(frame?.getBoundingClientRect().width || 0),
-        Math.round(frame?.clientWidth || 0),
-      );
+  const frameRectWidth = Math.round(frame?.getBoundingClientRect().width || 0);
+  const frameClientWidth = Math.round(frame?.clientWidth || 0);
+  const frameBoxWidth = Math.max(frameRectWidth, frameClientWidth);
+  const chapterEl =
+    frame !== null && typeof frame.closest === 'function'
+      ? frame.closest('.lightink-reader-chapter')
+      : null;
+  const chapterWidth =
+    chapterEl instanceof HTMLElement
+      ? Math.round(chapterEl.clientWidth || chapterEl.getBoundingClientRect().width || 0)
+      : 0;
+  const containerWidth = chapterWidth > 32 ? chapterWidth : frameBoxWidth;
+  // When the outer viewport has real layout dimensions (> 32px), never let
+  // pageWidth exceed the actual rendered chapter/frame box; otherwise a wider
+  // viewport measurement overflows the iframe horizontally, clips the right
+  // column, and shifts the dual-column spine off-center at high resolutions.
+  // When viewport.width <= 32 (unlaid-out jsdom host), fall back to containerWidth.
+  const desktopPageWidth =
+    viewport.width <= 32
+      ? Math.max(viewport.width, containerWidth)
+      : containerWidth > 32
+        ? Math.min(viewport.width, containerWidth)
+        : viewport.width;
+  const pageWidth = compact ? resolveReaderVisualPageWidth(root) : desktopPageWidth;
   const pad = readerPageInnerPadPx(viewport.fontPx, compact);
   const widthUsable = Number.isFinite(pageWidth) && pageWidth > 1;
   const innerWidth = widthUsable ? Math.max(1, pageWidth - pad * 2) : Number.NaN;
@@ -2687,6 +2704,7 @@ export function createFlowRenderer(
           hooks.remoteImagePolicy,
         );
         let lastPagedViewportKey = '';
+        const chapterHost = frame.closest('.lightink-reader-chapter');
         const resizeObserver =
           typeof ResizeObserver === 'undefined'
             ? null
@@ -2699,7 +2717,12 @@ export function createFlowRenderer(
                 // actually changed (first layout often starts at 0×0).
                 if (isFlowPaginated(root)) {
                   const viewport = pagedViewport();
-                  const key = `${viewport.width}x${viewport.height}`;
+                  const chapterBox =
+                    chapterHost instanceof HTMLElement
+                      ? chapterHost.clientWidth ||
+                        Math.round(chapterHost.getBoundingClientRect().width || 0)
+                      : 0;
+                  const key = `${viewport.width}x${viewport.height}x${chapterBox}`;
                   if (key === lastPagedViewportKey || viewport.width < 32 || viewport.height < 32) {
                     return;
                   }
@@ -2708,6 +2731,10 @@ export function createFlowRenderer(
                 syncHeight();
               });
         resizeObserver?.observe(frameDocument.body);
+        resizeObserver?.observe(scrollHost);
+        if (chapterHost instanceof HTMLElement) {
+          resizeObserver?.observe(chapterHost);
+        }
         const onImageLoad = (): void => {
           if (!applyingFrame && !hooks.isLayoutSwitching()) {
             syncHeight();

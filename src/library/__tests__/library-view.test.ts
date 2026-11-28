@@ -10442,4 +10442,87 @@ describe('LibraryView R3: local/managed book metadata editing in detail panel', 
     );
     expect(stripped).not.toMatch(/\.lightink-library-smart-type-heading::after/);
   });
+
+  it('supports reading-desk quick actions, collapsed-rail quick filters, I-key detail toggle, and 2D grid arrow navigation', async () => {
+    const b1 = localItem({ id: 'local:/books/b1.txt', title: '第一本.txt', authors: ['甲'], localPath: '/books/b1.txt' });
+    const b2 = localItem({ id: 'local:/books/b2.txt', title: '第二本.azw3', authors: ['乙'], localPath: '/books/b2.azw3' });
+    const b3 = localItem({ id: 'local:/books/b3.epub', title: '第三本', localPath: '/books/b3.epub' });
+    const b4 = localItem({ id: 'local:/books/b4.epub', title: '第四本', localPath: '/books/b4.epub' });
+    const b5 = localItem({ id: 'local:/books/b5.epub', title: '第五本', localPath: '/books/b5.epub' });
+    const getProgress = vi.fn((item: LibraryProgressQuery) => {
+      if (item.id === b1.id) {
+        return { status: 'in-progress' as const, unit: 'chapter' as const, index: 4, ratio: 0.3, percent: 30, updatedAt: 500 };
+      }
+      if (item.id === b2.id) {
+        return { status: 'in-progress' as const, unit: 'chapter' as const, index: 1, ratio: 0.1, percent: 10, updatedAt: 300 };
+      }
+      return { status: 'not-started' as const };
+    });
+    const base = dependencies();
+    const deps = dependencies({
+      getProgress,
+      library: { ...base.library, listItems: vi.fn(async () => [b1, b2, b3, b4, b5]) },
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+    await view.show();
+
+    // Reading desk quick details opens the right-hand detail panel for the hero book
+    const heroDetails = host.querySelector<HTMLButtonElement>('.lightink-library-continue-details');
+    expect(heroDetails).not.toBeNull();
+    heroDetails!.click();
+    await settle();
+    expect(isShown(host.querySelector('.lightink-library-detail'))).toBe(true);
+    expect(host.querySelector('.lightink-library-detail h3')?.textContent).toBe('第一本');
+
+    // Reading desk multi-book in-progress button jumps to the in-progress filter
+    const readingAll = host.querySelector<HTMLButtonElement>('.lightink-library-continue-reading-all');
+    expect(readingAll?.textContent).toBe('在读 · 2');
+    readingAll!.click();
+    await settle();
+    expect(wallHeading(host).textContent).toBe('在读 · 2');
+    expect(itemRow(host, b2.id).querySelector('strong')?.textContent).toBe('第二本');
+
+    // Quick filter pill switches back to all books
+    const quickAll = host.querySelector<HTMLButtonElement>('.lightink-library-quick-filter-btn[data-quick-shelf-group="all"]');
+    expect(quickAll).not.toBeNull();
+    quickAll!.click();
+    await settle();
+    expect(wallHeading(host).hidden).toBe(true);
+
+    // Pressing 'i' on a focused cover card toggles the detail panel
+    const card2 = host.querySelector<HTMLButtonElement>(`.lightink-library-item[data-item-id="${b2.id}"]`)!;
+    card2.focus();
+    card2.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', bubbles: true, cancelable: true }));
+    await settle();
+    expect(isShown(host.querySelector('.lightink-library-detail'))).toBe(true);
+    expect(host.querySelector('.lightink-library-detail h3')?.textContent).toBe('第二本');
+    card2.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', bubbles: true, cancelable: true }));
+    await settle();
+    expect(isShown(host.querySelector('.lightink-library-detail'))).toBe(false);
+
+    // 2D grid ArrowDown / ArrowUp jumps vertically across laid-out grid rows
+    const cards = Array.from(host.querySelectorAll<HTMLButtonElement>('.lightink-library-item'));
+    expect(cards).toHaveLength(4);
+    const fakeRects = [
+      { left: 0, top: 0, width: 160, height: 240 },
+      { left: 180, top: 0, width: 160, height: 240 },
+      { left: 0, top: 260, width: 160, height: 240 },
+      { left: 180, top: 260, width: 160, height: 240 },
+    ];
+    cards.forEach((el, idx) => {
+      const box = fakeRects[idx]!;
+      el.getBoundingClientRect = () =>
+        ({ ...box, x: box.left, y: box.top, right: box.left + box.width, bottom: box.top + box.height, toJSON: () => ({}) }) as DOMRect;
+    });
+    cards[0]!.focus();
+    const listEl = host.querySelector<HTMLElement>('.lightink-library-items')!;
+    listEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(cards[2]);
+    listEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(cards[0]);
+
+    view.destroy();
+  });
 });

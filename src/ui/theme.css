@@ -968,10 +968,13 @@ body.lightink-outline-resizing * {
    still mounted) must not turn Markdown scroll mode into horizontal columns. */
 html[data-workspace-mode='editor'][data-reading-layout='paginated']
   #lightink-editor-area[data-surface='markdown'] {
+  box-sizing: border-box;
+  padding-inline: clamp(24px, 4vw, 64px);
   overflow-x: auto;
   overflow-y: hidden;
   column-width: var(--lightink-reader-column-width, 42rem);
   column-gap: var(--lightink-reader-column-gap, 2rem);
+  column-rule: 1px solid color-mix(in srgb, var(--lightink-border) 48%, transparent);
   column-fill: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--lightink-border) transparent;

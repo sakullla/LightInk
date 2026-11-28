@@ -10084,4 +10084,480 @@ html:not([data-android]):not([data-touch-primary])
   min-height: 40px;
 }
 
+/* =====================================================================
+ * 14. 书房首页精修层（2026-11 二阶段 UI/UX 深化）
+ * 目标：
+ *  1) 顶栏 `/` 搜索键帽提示 + 统一高度与层级的右侧动作簇（导入/AI/命令面板/编辑）；
+ *  2) 收起态 56px 侧栏居中纯图标轨（隐藏拥挤的数字徽标、消除空分区噪点）+ 展开态空分区降噪；
+ *  3) 继续阅读「书案主卡」立体书脊质感、平衡留白与一键「在读筛选 / 作品详情 / 继续」操作台；
+ *  4) 收起侧栏时书墙顶行自动浮出「全部 / 在读 / 未读 / 读完」快捷分段筛选，兼顾极简与效率；
+ *  5) 封面墙与无封面书衣的书脊压痕、角标基线对齐与暗色下拉箭头对比度。
+ * ===================================================================== */
+
+/* ---- 14.1 顶栏搜索 `/` 快捷键提示与动作簇一致性 ---- */
+.lightink-library-search-kbd {
+  display: none;
+}
+
+html:not([data-android]):not([data-touch-primary]) .lightink-library-search-kbd {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 19px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 88%, transparent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--lightink-bg-elevated) 85%, transparent);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--lightink-fg) 6%, transparent);
+  color: color-mix(in srgb, var(--lightink-muted) 88%, transparent);
+  font-family: var(--lightink-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity var(--lightink-duration-fast) var(--lightink-easing-standard);
+}
+
+html:not([data-android]):not([data-touch-primary]) .lightink-library-search:focus-within .lightink-library-search-kbd,
+html:not([data-android]):not([data-touch-primary]) .lightink-library-search[data-has-query='true'] .lightink-library-search-kbd {
+  opacity: 0;
+  visibility: hidden;
+}
+
+@media (max-width: 760px) {
+  html:not([data-android]):not([data-touch-primary]) .lightink-library-search-kbd {
+    display: none;
+  }
+}
+
+/* 鼠标点击侧栏折叠开关后不残留突兀蓝框，键盘 Tab 聚焦仍保留清晰 focus-visible 环。 */
+.lightink-library button.lightink-library-nav-collapse:focus:not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+
+/* 顶栏右侧动作簇统一 32px 节奏：导入带柔和主操作辨识度，AI 与命令面板对齐为一致轻按钮。 */
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button.lightink-library-header-import:not([hidden]) {
+  border-color: color-mix(in srgb, var(--lightink-accent) 30%, var(--lightink-border));
+  background: color-mix(in srgb, var(--lightink-accent-soft) 36%, var(--lightink-bg-elevated));
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button.lightink-library-header-import:not([hidden])
+  svg {
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+  opacity: 0.95;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button.lightink-library-header-assistant:not([hidden]) {
+  border-color: color-mix(in srgb, var(--lightink-border) 64%, transparent);
+  background: color-mix(in srgb, var(--lightink-bg-elevated) 62%, transparent);
+  color: color-mix(in srgb, var(--lightink-fg) 86%, var(--lightink-muted));
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button.lightink-library-header-palette:not([hidden]) {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 64%, transparent);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: color-mix(in srgb, var(--lightink-bg-elevated) 62%, transparent);
+  color: var(--lightink-muted);
+  transition:
+    background-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    border-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    color var(--lightink-duration-fast) var(--lightink-easing-standard);
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button.lightink-library-header-palette:hover:not(:disabled),
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button.lightink-library-header-palette:focus-visible:not(:disabled) {
+  border-color: color-mix(in srgb, var(--lightink-accent) 44%, var(--lightink-border));
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+/* ---- 14.2 侧栏：收起态 56px 纯净居中图标轨 & 展开态空分区降噪 ---- */
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav-collapsed='true']
+  .lightink-library-nav {
+  padding: 12px 8px;
+  align-items: center;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav-collapsed='true']
+  .lightink-library-groups,
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav-collapsed='true']
+  .lightink-library-filter-list,
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav-collapsed='true']
+  .lightink-library-manage,
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav-collapsed='true']
+  .lightink-library-manage-nav {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav-collapsed='true']
+  .lightink-library-filter-list {
+  gap: 4px;
+}
+
+/* 收起轨内隐藏拥挤的数字胶囊（悬停 tooltip 已完整展示「在读 · 10」等计数），保证图标严格居中对齐。 */
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav-collapsed='true']
+  .lightink-library-group-count {
+  display: none;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav-collapsed='true']
+  :is(.lightink-library-group, .lightink-library-nav-item) {
+  justify-content: center;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  margin-inline: auto;
+  padding: 0;
+  border-radius: 9px;
+  gap: 0;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav-collapsed='true']
+  :is(.lightink-library-group, .lightink-library-nav-item)
+  .lightink-library-nav-icon {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+}
+
+/* 收起轨内「在读」若有书籍且未选中，右上角点缀一枚克制的 5px 墨点提示。 */
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav-collapsed='true']
+  .lightink-library-group[data-shelf-group='in-progress'][data-has-items='true']:not(.is-active)::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--lightink-accent);
+  pointer-events: none;
+}
+
+/* 收起轨内隐藏无法直接在 56px 窄轨展开操作的次级分区标题行，避免孤立灰色小图标堆叠。 */
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav-collapsed='true']
+  :is(.lightink-library-pane-heading, .lightink-library-sources) {
+  display: none;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav-collapsed='true']
+  .lightink-library-nav-collapse {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  border-radius: 8px;
+}
+
+/* 展开态：空分区（0 个自定义分组 / 0 个书库源）隐藏无意义的搜索放大镜与折叠箭头，只留「+」新建入口。 */
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library-pane-heading[data-section-empty='true']
+  .lightink-library-section-filter-toggle,
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library-pane-heading[data-section-empty='true']
+  :is(h2, h3)::after {
+  display: none;
+}
+
+/* ---- 14.3 继续阅读「书案主卡」：立体书封、平衡信息流与右侧快捷操作台 ---- */
+.lightink-library-continue-aside {
+  display: none;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue {
+  position: relative;
+  padding: 18px 22px;
+  border-radius: 16px;
+  border-color: color-mix(in srgb, var(--lightink-border) 88%, transparent);
+  background:
+    radial-gradient(
+      65% 120% at 0% 0%,
+      color-mix(in srgb, var(--lightink-accent) 6%, transparent),
+      transparent 70%
+    ),
+    var(--lightink-bg-elevated);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 38%, transparent),
+    0 1px 2px color-mix(in srgb, var(--lightink-fg) 5%, transparent),
+    0 14px 32px -22px color-mix(in srgb, var(--lightink-fg) 24%, transparent);
+  gap: 24px;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue-open {
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue
+  .lightink-library-cover {
+  width: 76px;
+  height: auto;
+  aspect-ratio: 2 / 3;
+  border-radius: 4px 9px 9px 4px;
+  box-shadow:
+    inset 3px 0 5px -2px rgba(0, 0, 0, 0.24),
+    inset 1px 0 0 color-mix(in srgb, #fff 26%, transparent),
+    0 3px 6px color-mix(in srgb, var(--lightink-fg) 16%, transparent),
+    0 12px 24px -12px color-mix(in srgb, var(--lightink-fg) 38%, transparent);
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue
+  .lightink-library-item-text {
+  gap: 5px;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue-meter-row {
+  max-width: 500px;
+  margin-top: 6px;
+  gap: 12px;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue
+  .lightink-library-continue-meter {
+  height: 6px;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue-aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-top: 14px;
+}
+
+.lightink-library-continue-context {
+  color: var(--lightink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.lightink-library-continue-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button:is(.lightink-library-continue-details, .lightink-library-continue-reading-all) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 90%, transparent);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: color-mix(in srgb, var(--lightink-bg-sunken) 45%, var(--lightink-bg-elevated));
+  color: var(--lightink-fg);
+  font-size: 12.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    border-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    color var(--lightink-duration-fast) var(--lightink-easing-standard);
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button.lightink-library-continue-reading-all {
+  border-color: color-mix(in srgb, var(--lightink-accent) 26%, var(--lightink-border));
+  background: color-mix(in srgb, var(--lightink-accent-soft) 45%, transparent);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button:is(.lightink-library-continue-details, .lightink-library-continue-reading-all):hover {
+  border-color: color-mix(in srgb, var(--lightink-accent) 48%, var(--lightink-border));
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+/* 窄窗或触屏回落：保留单一主按钮/整卡点击，避免挤占书名宽度。 */
+@media (max-width: 820px) {
+  html:not([data-android]):not([data-touch-primary])
+    .lightink-library[data-library-nav='shelf']
+    .lightink-library-continue-aside {
+    padding-top: 0;
+  }
+
+  html:not([data-android]):not([data-touch-primary])
+    .lightink-library-continue-context,
+  html:not([data-android]):not([data-touch-primary])
+    .lightink-library
+    button:is(.lightink-library-continue-details, .lightink-library-continue-reading-all) {
+    display: none;
+  }
+}
+
+:is(html[data-android], html[data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue-aside {
+  display: contents;
+}
+
+:is(html[data-android], html[data-touch-primary])
+  :is(
+    .lightink-library-continue-context,
+    .lightink-library-continue-details,
+    .lightink-library-continue-reading-all
+  ) {
+  display: none;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-library-continue-actions {
+  display: contents;
+}
+
+/* ---- 14.4 收起侧栏时的书架顶行快捷筛选胶囊 & 暗色下拉箭头 ---- */
+.lightink-library-quick-filters {
+  display: none;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav-collapsed='true']
+  .lightink-library-quick-filters {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: var(--lightink-bg-sunken);
+  gap: 2px;
+  margin-right: 4px;
+}
+
+.lightink-library button.lightink-library-quick-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(var(--lightink-radius-control, 8px) - 2px);
+  background: transparent;
+  color: var(--lightink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    color var(--lightink-duration-fast) var(--lightink-easing-standard);
+}
+
+.lightink-library button.lightink-library-quick-filter-btn:hover:not(.is-active) {
+  background: color-mix(in srgb, var(--lightink-bg-elevated) 55%, transparent);
+  color: var(--lightink-fg);
+}
+
+.lightink-library button.lightink-library-quick-filter-btn.is-active {
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 10%, transparent);
+}
+
+/* 暗色书架主题下排序下拉框箭头提亮，保证清晰可读。 */
+.lightink-library[data-library-theme='ink'] select.lightink-library-sort-select,
+.lightink-library[data-library-theme='midnight'] select.lightink-library-sort-select {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%239ca3af' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'><path d='M4.5 6.5L8 10l3.5-3.5'/></svg>");
+}
+
+/* ---- 14.5 封面墙与无封面书衣：装帧书脊压痕、角标基线对齐与进度可读性 ---- */
+.lightink-library-cover-imprint {
+  top: 11px;
+  right: 11px;
+}
+
+.lightink-library-cover-glaze {
+  box-shadow:
+    inset 4px 0 6px -3px rgba(0, 0, 0, 0.22),
+    inset 1px 0 0 rgba(255, 255, 255, 0.24),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+/* 有进度的封面底部铺设柔和暗角衬底，让亮色插画封面上的 3px 阅读进度轨清晰可辨。 */
+.lightink-library[data-library-nav='shelf']
+  .lightink-library-item--cover[data-progress-fill]
+  .lightink-library-cover-glaze::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 18px;
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.34));
+  pointer-events: none;
+}
+
+
 
