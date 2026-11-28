@@ -115,8 +115,11 @@ import {
   hostShowsComicReader,
   syncComicWindowChromeClass,
   loadReaderTheme,
+  READER_THEME_IDS,
   readerNativeWindowChrome,
   resetReaderTheme,
+  saveReaderTheme,
+  type ReaderThemeId,
 } from './reader/reader-theme.js';
 import { applyReaderPrefs, loadReaderPrefs } from './reader/reader-prefs.js';
 import {
@@ -129,8 +132,11 @@ import {
 import {
   adoptLibraryOverlayTheme,
   applyLibraryTheme,
+  LIBRARY_THEME_IDS,
   libraryNativeWindowChrome,
   loadLibraryTheme,
+  saveLibraryTheme,
+  type LibraryThemeId,
 } from './library/library-theme.js';
 import { resetWindowTitlebarTheme } from './ui/window-titlebar.js';
 import { loadReaderTypography, nextReaderFontScaleStep } from './reader/reader-typography.js';
@@ -145,11 +151,18 @@ import { BUILTIN_THEMES, createStyleTagSlot, ThemeService } from './theme/theme-
 import type { CheatBinding } from './ui/help-cheatsheet.js';
 import { abbreviatePath, createAppShell, pathDirName } from './ui/app-shell.js';
 import {
+  canOpenPaletteAssistant,
+  canTogglePaletteLayout,
+  canTogglePaletteSourceMode,
+  canTogglePaletteTheme,
   createCommandPalette,
+  nextToggledReaderTheme,
+  nextToggledShelfTheme,
   type CommandPaletteHandle,
   type CommandPaletteItem,
   type CommandPaletteLabels,
   type CommandPaletteMode,
+  type PaletteCommandAvailabilityContext,
 } from './ui/command-palette.js';
 import {
   applyMarkdownOpenSurface,
@@ -4341,8 +4354,39 @@ function buildCommandPaletteLabels(): CommandPaletteLabels {
   };
 }
 
+function applyShelfTheme(next: LibraryThemeId): void {
+  const applied = saveLibraryTheme(syncableStorage, next);
+  if (libraryView !== undefined) {
+    applyLibraryTheme(libraryView.element, applied);
+  }
+  document.dispatchEvent(new CustomEvent('lightink:library-theme', { detail: applied }));
+}
+
+function applyReaderPaperTheme(next: ReaderThemeId): void {
+  const applied = saveReaderTheme(syncableStorage, next);
+  shell.refreshReaderPreferences();
+  for (const tab of manager?.tabList ?? []) {
+    if (tab.kind === 'reader') tab.reader.refreshPreferences?.();
+  }
+  document.dispatchEvent(new CustomEvent('lightink:reader-theme', { detail: applied }));
+}
+
 function buildCommandPaletteCommands(): CommandPaletteItem[] {
   const surface = workspace.snapshot().surface;
+  const activeReader = activeReaderTab();
+  const isComicReader = hostShowsComicReader(activeReader?.hostElement);
+  const readerAssistantBtn =
+    activeReader?.hostElement.querySelector<HTMLButtonElement>(
+      '.lightink-reader-chrome-action--assistant',
+    ) ?? null;
+  const availabilityCtx: PaletteCommandAvailabilityContext = {
+    surface,
+    isAndroid: isAndroidApp,
+    hasActiveMarkdownTab: activeMarkdownTab() !== null,
+    hasActiveReaderTab: activeReader !== null,
+    hasReaderAssistantAction: readerAssistantBtn !== null,
+    isComicReader,
+  };
   const sc = (combo: string): string => formatShortcutLabel(combo, isMac);
   const commands: CommandPaletteItem[] = [
     {
@@ -4377,7 +4421,7 @@ function buildCommandPaletteCommands(): CommandPaletteItem[] {
       keywords: ['manage', 'settings', 'preferences', '管理', '设置'],
       priority: 86,
       run: () => {
-        workspace.returnToShelf();
+        workspace.enterReaderHome();
         const view = ensureLibraryView();
         void view.show().then(() => {
           view.element
@@ -4435,21 +4479,22 @@ function buildCommandPaletteCommands(): CommandPaletteItem[] {
       category: 'commands',
       title: i18n.t('palette.cmd.openAssistant'),
       keywords: ['ai', 'assistant', 'chat', '助手'],
+      available: () => canOpenPaletteAssistant(availabilityCtx),
       priority: 74,
       run: () => {
         const currentSurface = workspace.snapshot().surface;
-        if (currentSurface === 'editor' && !isAndroidApp) {
-          openEditorAssistant();
+        if (currentSurface === 'editor') {
+          if (!isAndroidApp && activeMarkdownTab() !== null) {
+            openEditorAssistant();
+          }
           return;
         }
         if (currentSurface === 'reader') {
           const readerBtn = activeReaderTab()?.hostElement.querySelector<HTMLButtonElement>(
             '.lightink-reader-chrome-action--assistant',
           );
-          if (readerBtn !== null && readerBtn !== undefined) {
-            readerBtn.click();
-            return;
-          }
+          readerBtn?.click();
+          return;
         }
         ensureShelfAssistant().open();
       },
@@ -4458,19 +4503,70 @@ function buildCommandPaletteCommands(): CommandPaletteItem[] {
       id: 'cmd:toggle-theme',
       category: 'commands',
       title: i18n.t('palette.cmd.toggleTheme'),
-      keywords: ['theme', 'dark', 'light', '主题', '浅色', '深色'],
-      shortcut: sc('Ctrl+J'),
+      keywords: ['theme', 'dark', 'light', 'shelf theme', '主题', '书架主题', '浅色', '深色'],
+      shortcut: surface === 'editor' ? sc('Ctrl+J') : undefined,
+      available: () => canTogglePaletteTheme(availabilityCtx),
       priority: 70,
       run: () => {
+        if (surface === 'shelf' || (isAndroidApp && surface !== 'reader')) {
+          applyShelfTheme(nextToggledShelfTheme(loadLibraryTheme(syncableStorage)));
+          return;
+        }
+        if (surface === 'reader') {
+          applyReaderPaperTheme(nextToggledReaderTheme(loadReaderTheme(syncableStorage)));
+          return;
+        }
         themeService.toggle();
       },
     },
+    ...LIBRARY_THEME_IDS.map((themeId) => ({
+      id: `cmd:shelf-theme-${themeId}`,
+      category: 'commands' as const,
+      title: i18n.t('palette.cmd.shelfThemePreset', { theme: i18n.t(`library.theme.${themeId}`) }),
+      keywords: [
+        'shelf theme',
+        'library theme',
+        'theme',
+        themeId,
+        i18n.t(`library.theme.${themeId}`),
+        '书架主题',
+        '主题',
+      ],
+      available: () =>
+        (surface === 'shelf' || isAndroidApp) && loadLibraryTheme(syncableStorage) !== themeId,
+      priority: 64,
+      run: () => {
+        applyShelfTheme(themeId);
+      },
+    })),
+    ...READER_THEME_IDS.map((themeId) => ({
+      id: `cmd:reader-theme-${themeId}`,
+      category: 'commands' as const,
+      title: i18n.t('palette.cmd.readerThemePreset', { theme: i18n.t(`reader.theme.${themeId}`) }),
+      keywords: [
+        'reader theme',
+        'paper theme',
+        'theme',
+        themeId,
+        i18n.t(`reader.theme.${themeId}`),
+        '阅读主题',
+        '纸张主题',
+        '主题',
+      ],
+      available: () =>
+        surface === 'reader' && !isComicReader && loadReaderTheme(syncableStorage) !== themeId,
+      priority: 63,
+      run: () => {
+        applyReaderPaperTheme(themeId);
+      },
+    })),
     ...BUILTIN_THEMES.map((theme) => ({
       id: `cmd:theme-${theme.id}`,
       category: 'commands' as const,
       title: i18n.t('palette.cmd.themePreset', { theme: i18n.t(`theme.${theme.id}`) }),
-      keywords: ['theme', theme.id, i18n.t(`theme.${theme.id}`), '主题'],
-      available: () => !isAndroidApp && themeService.currentThemeId !== theme.id,
+      keywords: ['editor theme', 'theme', theme.id, i18n.t(`theme.${theme.id}`), '主题'],
+      available: () =>
+        !isAndroidApp && surface === 'editor' && themeService.currentThemeId !== theme.id,
       priority: 62,
       run: () => {
         themeService.apply(theme.id);
@@ -4482,7 +4578,7 @@ function buildCommandPaletteCommands(): CommandPaletteItem[] {
       title: i18n.t('palette.cmd.toggleLayout'),
       keywords: ['layout', 'scroll', 'paginated', '翻页', '滚动', '布局'],
       shortcut: sc('Ctrl+M'),
-      available: () => !isAndroidApp || surface === 'reader',
+      available: () => canTogglePaletteLayout(availabilityCtx),
       priority: 60,
       run: () => {
         if (workspace.mode === 'reader') {
@@ -4510,7 +4606,7 @@ function buildCommandPaletteCommands(): CommandPaletteItem[] {
       title: i18n.t('palette.cmd.toggleSourceMode'),
       keywords: ['source', 'markdown', '源码'],
       shortcut: sc('Ctrl+/'),
-      available: () => !isAndroidApp && activeMarkdownTab() !== null,
+      available: () => canTogglePaletteSourceMode(availabilityCtx),
       priority: 56,
       run: () => toggleActiveSourceMode(),
     },
@@ -4519,7 +4615,7 @@ function buildCommandPaletteCommands(): CommandPaletteItem[] {
       category: 'commands',
       title: i18n.t('palette.cmd.toggleStatusBar'),
       keywords: ['status', 'word count', '状态栏', '字数'],
-      available: () => !isAndroidApp,
+      available: () => !isAndroidApp && surface === 'editor',
       priority: 54,
       run: () => {
         statusBar?.toggle();

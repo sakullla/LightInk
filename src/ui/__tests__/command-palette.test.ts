@@ -6,10 +6,16 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  canOpenPaletteAssistant,
+  canTogglePaletteLayout,
+  canTogglePaletteSourceMode,
+  canTogglePaletteTheme,
   createCommandPalette,
   filterAndGroupPaletteItems,
   matchPaletteItem,
   mergeMatchRanges,
+  nextToggledReaderTheme,
+  nextToggledShelfTheme,
   parsePaletteQuery,
   scorePaletteText,
   splitHighlightSegments,
@@ -386,12 +392,160 @@ describe('createCommandPalette modal lifecycle and keyboard interactions', () =>
     palette.destroy();
   });
 
-  it('ships responsive 640px width, 44px touch targets, and keyboard-inset rules in command-palette.css', () => {
+  it('ships responsive 640px width, 44px touch targets, input specificity override, and keyboard-inset rules in command-palette.css', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/ui/command-palette.css'), 'utf-8');
     expect(css).toContain('width: min(640px, calc(100vw - 24px))');
     expect(css).toContain('--lightink-keyboard-inset');
     expect(css).toMatch(/:is\(html\[data-android\], html\[data-touch-primary\]\)[\s\S]*min-height:\s*44px/);
     expect(css).toMatch(/@media \(pointer: coarse\)[\s\S]*min-height:\s*44px/);
     expect(css).toContain('@media (forced-colors: active)');
+    // Specificity (0,3,1) and (0,4,1) beat theme.css modal input (0,2,1).
+    expect(css).toMatch(
+      /\.lightink-modal-dialog\.lightink-palette-dialog\s+input\.lightink-palette-input\s*\{[^}]*border:\s*none[^}]*background:\s*transparent[^}]*box-shadow:\s*none/,
+    );
+    expect(css).toMatch(
+      /\.lightink-modal-dialog\.lightink-palette-dialog\s+input\.lightink-palette-input:focus\s*\{[^}]*border:\s*none[^}]*background:\s*transparent[^}]*box-shadow:\s*none/,
+    );
+  });
+
+  it('computes surface-aware theme toggles and command availability accurately', () => {
+    // Shelf light/dark toggles
+    expect(nextToggledShelfTheme('gallery')).toBe('ink');
+    expect(nextToggledShelfTheme('paper')).toBe('ink');
+    expect(nextToggledShelfTheme('moss')).toBe('ink');
+    expect(nextToggledShelfTheme('walnut')).toBe('gallery');
+    expect(nextToggledShelfTheme('ink')).toBe('gallery');
+
+    // Reader light/dark toggles
+    expect(nextToggledReaderTheme('white')).toBe('night');
+    expect(nextToggledReaderTheme('sepia')).toBe('night');
+    expect(nextToggledReaderTheme('gray')).toBe('sepia');
+    expect(nextToggledReaderTheme('night')).toBe('sepia');
+
+    // Assistant availability: shelf always openable; editor requires open markdown tab; reader requires reader assistant action.
+    expect(
+      canOpenPaletteAssistant({
+        surface: 'shelf',
+        isAndroid: true,
+        hasActiveMarkdownTab: false,
+        hasActiveReaderTab: false,
+        hasReaderAssistantAction: false,
+        isComicReader: false,
+      }),
+    ).toBe(true);
+    expect(
+      canOpenPaletteAssistant({
+        surface: 'editor',
+        isAndroid: false,
+        hasActiveMarkdownTab: false,
+        hasActiveReaderTab: false,
+        hasReaderAssistantAction: false,
+        isComicReader: false,
+      }),
+    ).toBe(false);
+    expect(
+      canOpenPaletteAssistant({
+        surface: 'editor',
+        isAndroid: false,
+        hasActiveMarkdownTab: true,
+        hasActiveReaderTab: false,
+        hasReaderAssistantAction: false,
+        isComicReader: false,
+      }),
+    ).toBe(true);
+    expect(
+      canOpenPaletteAssistant({
+        surface: 'reader',
+        isAndroid: false,
+        hasActiveMarkdownTab: false,
+        hasActiveReaderTab: true,
+        hasReaderAssistantAction: false,
+        isComicReader: true,
+      }),
+    ).toBe(false);
+    expect(
+      canOpenPaletteAssistant({
+        surface: 'reader',
+        isAndroid: true,
+        hasActiveMarkdownTab: false,
+        hasActiveReaderTab: true,
+        hasReaderAssistantAction: true,
+        isComicReader: false,
+      }),
+    ).toBe(true);
+
+    // Source mode toggle requires editor surface (never toggles hidden background markdown tab on shelf/reader).
+    expect(
+      canTogglePaletteSourceMode({
+        surface: 'shelf',
+        isAndroid: false,
+        hasActiveMarkdownTab: true,
+        hasActiveReaderTab: false,
+        hasReaderAssistantAction: false,
+        isComicReader: false,
+      }),
+    ).toBe(false);
+    expect(
+      canTogglePaletteSourceMode({
+        surface: 'reader',
+        isAndroid: false,
+        hasActiveMarkdownTab: true,
+        hasActiveReaderTab: true,
+        hasReaderAssistantAction: false,
+        isComicReader: false,
+      }),
+    ).toBe(false);
+    expect(
+      canTogglePaletteSourceMode({
+        surface: 'editor',
+        isAndroid: false,
+        hasActiveMarkdownTab: true,
+        hasActiveReaderTab: false,
+        hasReaderAssistantAction: false,
+        isComicReader: false,
+      }),
+    ).toBe(true);
+
+    // Layout & theme toggle gating on shelf vs comic reader
+    expect(
+      canTogglePaletteLayout({
+        surface: 'shelf',
+        isAndroid: false,
+        hasActiveMarkdownTab: true,
+        hasActiveReaderTab: false,
+        hasReaderAssistantAction: false,
+        isComicReader: false,
+      }),
+    ).toBe(false);
+    expect(
+      canTogglePaletteLayout({
+        surface: 'reader',
+        isAndroid: true,
+        hasActiveMarkdownTab: false,
+        hasActiveReaderTab: true,
+        hasReaderAssistantAction: false,
+        isComicReader: false,
+      }),
+    ).toBe(true);
+    expect(
+      canTogglePaletteTheme({
+        surface: 'reader',
+        isAndroid: false,
+        hasActiveMarkdownTab: false,
+        hasActiveReaderTab: true,
+        hasReaderAssistantAction: false,
+        isComicReader: true,
+      }),
+    ).toBe(false);
+    expect(
+      canTogglePaletteTheme({
+        surface: 'shelf',
+        isAndroid: true,
+        hasActiveMarkdownTab: false,
+        hasActiveReaderTab: false,
+        hasReaderAssistantAction: false,
+        isComicReader: false,
+      }),
+    ).toBe(true);
   });
 });

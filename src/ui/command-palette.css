@@ -64,13 +64,15 @@
   line-height: 1;
 }
 
-.lightink-palette-input {
+.lightink-modal-dialog.lightink-palette-dialog input.lightink-palette-input {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 36px;
   padding: 4px 2px;
   border: none;
+  border-radius: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--lightink-fg-strong, var(--lightink-fg));
   font-family: var(--lightink-font-ui, inherit);
   font-size: 14px;
@@ -78,7 +80,14 @@
   outline: none;
 }
 
-.lightink-palette-input::placeholder {
+.lightink-modal-dialog.lightink-palette-dialog input.lightink-palette-input:focus {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+.lightink-modal-dialog.lightink-palette-dialog input.lightink-palette-input::placeholder {
   color: var(--lightink-muted);
 }
 

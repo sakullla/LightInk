@@ -57,7 +57,12 @@ import {
   inferDialogThemeHost,
 } from './confirm-dialog.js';
 import { labelModal, mountModalFocus } from './modal-focus.js';
-import { hasActiveModalOverlay, matchEvent } from './shortcuts.js';
+import {
+  hasActiveModalOverlay,
+  isImeComposing,
+  isModalTarget,
+  matchEvent,
+} from './shortcuts.js';
 import { createWindowTitlebar, type WindowTitlebar } from './window-titlebar.js';
 import { isTouchPrimary } from './mobile-platform.js';
 import {
@@ -1255,6 +1260,12 @@ export function createAppShell(
 
   const onReaderLayoutShortcut = (event: Event): void => {
     const keyEvent = event as KeyboardEvent;
+    if (isImeComposing(keyEvent)) {
+      return;
+    }
+    if (isModalTarget(keyEvent.target) || hasActiveModalOverlay()) {
+      return;
+    }
     if (!matchEvent(keyEvent, 'Ctrl+M')) {
       return;
     }

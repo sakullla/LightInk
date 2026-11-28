@@ -1970,4 +1970,77 @@ describe('command palette trigger & openCheatsheet exposure (R6)', () => {
     expect(doc.querySelectorAll('.lightink-modal-overlay')).toHaveLength(1);
     shell.destroy();
   });
+
+  it('guards Ctrl+M reader layout shortcut against IME composition and active modal overlays', () => {
+    const doc = installFakeDocument();
+    const onSetReaderFlowLayout = vi.fn();
+    const root = document.createElement('div') as unknown as HTMLElement;
+    const shell = createAppShell(
+      root,
+      {
+        ...stubActions(),
+        getWorkspaceMode: () => 'reader',
+        getWorkspaceSnapshot: () => ({ mode: 'reader', surface: 'reader' }),
+        onSetReaderFlowLayout,
+      },
+      { shortcutBindings: () => [], storage: null },
+    );
+
+    const makeCtrlM = (extra: Record<string, unknown> = {}) => {
+      let prevented = false;
+      let stopped = false;
+      const ev = {
+        type: 'keydown',
+        key: 'm',
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: false,
+        altKey: false,
+        target: null,
+        preventDefault() {
+          prevented = true;
+        },
+        stopImmediatePropagation() {
+          stopped = true;
+        },
+        ...extra,
+      };
+      return {
+        ev,
+        isPrevented: () => prevented,
+        isStopped: () => stopped,
+      };
+    };
+
+    // 1. IME isComposing: true -> ignored
+    const ime1 = makeCtrlM({ isComposing: true });
+    doc.dispatchEvent(ime1.ev);
+    expect(onSetReaderFlowLayout).not.toHaveBeenCalled();
+    expect(ime1.isPrevented()).toBe(false);
+
+    // 2. IME keyCode: 229 -> ignored
+    const ime2 = makeCtrlM({ keyCode: 229 });
+    doc.dispatchEvent(ime2.ev);
+    expect(onSetReaderFlowLayout).not.toHaveBeenCalled();
+    expect(ime2.isPrevented()).toBe(false);
+
+    // 3. Active modal overlay -> ignored
+    const overlay = doc.createElement('div');
+    overlay.className = 'lightink-modal-overlay';
+    doc.body.appendChild(overlay);
+    const underModal = makeCtrlM();
+    doc.dispatchEvent(underModal.ev);
+    expect(onSetReaderFlowLayout).not.toHaveBeenCalled();
+    expect(underModal.isPrevented()).toBe(false);
+
+    // 4. After modal closes -> Ctrl+M toggles reader layout normally
+    overlay.remove();
+    const normal = makeCtrlM();
+    doc.dispatchEvent(normal.ev);
+    expect(onSetReaderFlowLayout).toHaveBeenCalledTimes(1);
+    expect(normal.isPrevented()).toBe(true);
+    expect(normal.isStopped()).toBe(true);
+
+    shell.destroy();
+  });
 });

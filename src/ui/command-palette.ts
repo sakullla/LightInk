@@ -9,12 +9,21 @@
  */
 
 import {
+  libraryThemeTokens,
+  type LibraryThemeId,
+} from '../library/library-theme.js';
+import {
+  readerThemeTokens,
+  type ReaderThemeId,
+} from '../reader/reader-theme.js';
+import {
   adoptDialogSurfaceTheme,
   clearDialogSurfaceTheme,
   inferDialogThemeHost,
 } from './confirm-dialog.js';
 import { labelModal, mountModalFocus } from './modal-focus.js';
 import { hasActiveModalOverlay, isImeComposing } from './shortcuts.js';
+import type { WorkspaceSurface } from './workspace-mode.js';
 
 export type CommandPaletteMode = 'quick' | 'commands';
 
@@ -480,6 +489,49 @@ export function filterAndGroupPaletteItems(
     groups,
     flatItems,
   };
+}
+
+/** Toggle shelf light/dark theme cleanly (`gallery` <-> `ink`). */
+export function nextToggledShelfTheme(current: LibraryThemeId): LibraryThemeId {
+  return libraryThemeTokens(current).colorScheme === 'dark' ? 'gallery' : 'ink';
+}
+
+/** Toggle reader paper light/dark theme cleanly (`sepia` <-> `night`). */
+export function nextToggledReaderTheme(current: ReaderThemeId): ReaderThemeId {
+  return readerThemeTokens(current).colorScheme === 'dark' ? 'sepia' : 'night';
+}
+
+export interface PaletteCommandAvailabilityContext {
+  readonly surface: WorkspaceSurface;
+  readonly isAndroid: boolean;
+  readonly hasActiveMarkdownTab: boolean;
+  readonly hasActiveReaderTab: boolean;
+  readonly hasReaderAssistantAction: boolean;
+  readonly isComicReader: boolean;
+}
+
+/** Whether the AI Assistant command can meaningfully execute on the current surface. */
+export function canOpenPaletteAssistant(ctx: PaletteCommandAvailabilityContext): boolean {
+  if (ctx.surface === 'shelf') return true;
+  if (ctx.surface === 'editor') return !ctx.isAndroid && ctx.hasActiveMarkdownTab;
+  return ctx.hasActiveReaderTab && ctx.hasReaderAssistantAction;
+}
+
+/** Whether Source Mode toggle is valid on the current surface (never toggles hidden background tabs). */
+export function canTogglePaletteSourceMode(ctx: PaletteCommandAvailabilityContext): boolean {
+  return !ctx.isAndroid && ctx.surface === 'editor' && ctx.hasActiveMarkdownTab;
+}
+
+/** Whether Scroll/Paginated layout toggle is valid on the current surface. */
+export function canTogglePaletteLayout(ctx: PaletteCommandAvailabilityContext): boolean {
+  if (ctx.surface === 'editor') return !ctx.isAndroid && ctx.hasActiveMarkdownTab;
+  if (ctx.surface === 'reader') return ctx.hasActiveReaderTab && !ctx.isComicReader;
+  return false;
+}
+
+/** Whether the surface-aware light/dark theme toggle is applicable. */
+export function canTogglePaletteTheme(ctx: PaletteCommandAvailabilityContext): boolean {
+  return ctx.surface !== 'reader' || !ctx.isComicReader;
 }
 
 // ---------------------------------------------------------------------------
