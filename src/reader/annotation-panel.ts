@@ -880,6 +880,8 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
         node instanceof HTMLElement &&
         (node.classList.contains('lightink-reader-sidebar-hit') ||
           node.classList.contains('lightink-reader-sidebar-empty') ||
+          node.classList.contains('lightink-reader-sidebar-empty-hint') ||
+          node.classList.contains('lightink-reader-sidebar-empty-action') ||
           node.classList.contains('lightink-reader-sidebar-more')),
     );
     let prefix = 0;

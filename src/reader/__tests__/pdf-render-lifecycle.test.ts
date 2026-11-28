@@ -912,8 +912,11 @@ describe('page host CSS contract', () => {
     expect(css).toMatch(
       /\.lightink-reader-pages\[data-reader-format='pdf'\]\[data-reader-active='true'\][\s\S]*?\{[^}]*overflow:\s*auto/,
     );
-    expect(css).toMatch(
+    expect(css).not.toMatch(
       /\.lightink-reader:has\(\.lightink-reader-pages\[data-reader-format='pdf'\]\)[\s\S]*?\.lightink-reader-chrome-footer[\s\S]*?\.lightink-reader-chrome-scrubber[\s\S]*?\{[^}]*display:\s*none/,
+    );
+    expect(css).toMatch(
+      /html\[data-reader-progress-bar='off'\][\s\S]*?\.lightink-reader-chrome-footer\s+\.lightink-reader-chrome-scrubber[\s\S]*?\{[^}]*display:\s*none/,
     );
     expect(css).toMatch(
       /\.lightink-reader:has\(\>\s*\.lightink-reader-pages\[data-reader-active='true'\]\)\s*\{[^}]*position:\s*absolute/,

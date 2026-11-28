@@ -4142,4 +4142,133 @@ describe('T5 R4/R5: 章节直达与快捷键、PDF 进度预览、标注导出/�
 
     await view.destroy();
   });
+
+  it('漫画跳页弹窗 Escape 保护：输入法组合态与弹窗内 Escape 不抢先关闭底层面板或跳过清空', async () => {
+    let capturedOptions:
+      | {
+          onOpenTypography?: () => void;
+          onOpenBookmarks?: () => void;
+        }
+      | undefined;
+    let jumpOverlay: HTMLElement | null = null;
+    const hideChrome = vi.fn(() => {
+      if (jumpOverlay !== null) {
+        jumpOverlay.remove();
+        jumpOverlay = null;
+        return true;
+      }
+      return false;
+    });
+    cbzMock.renderCbzInto.mockImplementation(async (_source, stagedHost, _signal, options) => {
+      capturedOptions = options;
+      stagedHost.dataset.comicReader = 'true';
+      stagedHost.dataset.comicChrome = 'visible';
+      return {
+        totalPages: 8,
+        currentPage: 2,
+        metadata: { title: 'Jump Guard Comic', readingDirection: 'ltr' },
+        preferences: {
+          mode: 'paged',
+          direction: 'ltr',
+          spread: 'single',
+          spreadOffset: false,
+          fit: 'screen',
+          cropMargins: false,
+        },
+        scrollToPage: () => undefined,
+        scrollToProgress: () => undefined,
+        nextPage: () => true,
+        previousPage: () => true,
+        setPreferences: () => undefined,
+        hideChrome,
+        adjustZoom: () => undefined,
+        destroy: async () => undefined,
+      };
+    });
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createReaderView(host, {
+      t: (key, vars) => translate('zh-CN', key, vars),
+      readBytes: async () => new Uint8Array([0x50, 0x4b, 0x03, 0x04]),
+    });
+    await view.load('jump-guard.cbz');
+
+    // 底层先打开排版浮层，再挂出顶层 .lightink-reader-comic-jump（模拟 body portal 跳页弹窗）
+    capturedOptions?.onOpenTypography?.();
+    const typePanel = document.querySelector<HTMLElement>('.lightink-reader-chrome-typography')!;
+    expect(typePanel.hidden).toBe(false);
+
+    jumpOverlay = document.createElement('div');
+    jumpOverlay.className = 'lightink-reader-comic-jump';
+    const jumpInput = document.createElement('input');
+    jumpInput.className = 'lightink-reader-comic-jump-input';
+    jumpInput.value = '2';
+    jumpOverlay.appendChild(jumpInput);
+    jumpOverlay.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.isComposing || event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.target === jumpInput && jumpInput.value.trim() !== '') {
+          jumpInput.value = '';
+          return;
+        }
+        jumpOverlay?.remove();
+        jumpOverlay = null;
+      },
+      true,
+    );
+    document.body.appendChild(jumpOverlay);
+
+    // (a1) IME 组合态 Escape：不清空、不关闭跳页弹窗、不关闭底层排版面板
+    jumpInput.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(jumpInput.value).toBe('2');
+    expect(document.querySelector('.lightink-reader-comic-jump')).not.toBeNull();
+    expect(typePanel.hidden).toBe(false);
+    expect(hideChrome).not.toHaveBeenCalled();
+
+    // (a2) 弹窗输入框首次 Escape：放行给弹窗先清空输入，不触发 hideChrome，不关底层面板
+    jumpInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(jumpInput.value).toBe('');
+    expect(document.querySelector('.lightink-reader-comic-jump')).not.toBeNull();
+    expect(typePanel.hidden).toBe(false);
+    expect(hideChrome).not.toHaveBeenCalled();
+
+    // (b) 弹窗输入框第二次 Escape：仅关闭最顶层跳页弹窗，不关闭底层排版面板
+    jumpInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(document.querySelector('.lightink-reader-comic-jump')).toBeNull();
+    expect(typePanel.hidden).toBe(false);
+
+    // (b2) 焦点在 root 上且跳页弹窗打开时，Escape 仍优先关闭最顶层跳页弹窗而不关闭底层侧栏
+    capturedOptions?.onOpenBookmarks?.();
+    expect(view.isSidebarVisible()).toBe(true);
+    jumpOverlay = document.createElement('div');
+    jumpOverlay.className = 'lightink-reader-comic-jump';
+    document.body.appendChild(jumpOverlay);
+
+    const root = host.querySelector<HTMLElement>('.lightink-reader')!;
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(hideChrome).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.lightink-reader-comic-jump')).toBeNull();
+    expect(view.isSidebarVisible()).toBe(true);
+
+    // 再按一次 Escape 才关闭底层侧栏
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(view.isSidebarVisible()).toBe(false);
+
+    await view.destroy();
+  });
 });

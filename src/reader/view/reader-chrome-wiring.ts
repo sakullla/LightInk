@@ -963,7 +963,33 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     return true;
   };
 
+  const isInsideComicPageJump = (target: EventTarget | null): boolean => {
+    const element =
+      target instanceof Element
+        ? target
+        : target instanceof Node
+          ? target.parentElement
+          : null;
+    return (
+      element !== null &&
+      typeof element.closest === 'function' &&
+      element.closest('.lightink-reader-comic-jump') !== null
+    );
+  };
+
+  const hasOpenComicPageJump = (): boolean => {
+    const doc = ctx.root.ownerDocument ?? (typeof document === 'undefined' ? null : document);
+    return doc !== null && typeof doc.querySelector === 'function'
+      ? doc.querySelector('.lightink-reader-comic-jump') !== null
+      : false;
+  };
+
   const dismissReaderOverlayStep = (): boolean => {
+    // 漫画页码跳转弹窗以 aria-modal 挂于 body 最顶层：开启时必须最先退让，
+    // 不得越过弹窗直接关闭底下的侧栏或排版浮层。
+    if (hasOpenComicPageJump() && ctx.cbzHandle?.hideChrome() === true) {
+      return true;
+    }
     if (ctx.annotation.isLookupPanelVisible()) {
       ctx.annotation.hideLookupPanel();
       return true;
@@ -994,13 +1020,24 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
   };
 
   const onDocumentEscapeCapture = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || event.defaultPrevented || ctx.destroyed) {
+    if (
+      event.key !== 'Escape' ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      ctx.destroyed
+    ) {
       return;
     }
     if (!ctx.sessionAnnotation.tabActive()) {
       return;
     }
     const target = event.target;
+    // 漫画跳页弹窗自带 IME 安全 Escape 分层（输入框非空先清空、再关闭）；
+    // 目标在弹窗内时放行给弹窗自身处理，不抢先调 hideChrome 或关闭底层面板。
+    if (isInsideComicPageJump(target)) {
+      return;
+    }
     // 根内按键仍走 root keydown；body 上的排版/目录 sheet 才在捕获期消费，
     // 避免 Android 侧滑返回落到 leftover 直接合书。
     if (target instanceof Node && ctx.root.contains(target)) {

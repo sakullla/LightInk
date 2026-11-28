@@ -3145,4 +3145,58 @@ describe('Reader progress session', () => {
     vi.useRealTimers();
     await view.destroy();
   });
+
+  it('comic real CBZ: Escape inside page-jump clears input first and never dismisses underlying typography panel', async () => {
+    const writer = new ZipWriter(new Uint8ArrayWriter());
+    const png1x1 = new Uint8Array([
+      137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0,
+      0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 15, 4, 0, 9, 251, 3,
+      253, 167, 179, 146, 198, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ]);
+    await writer.add('001.png', new Uint8ArrayReader(png1x1));
+    await writer.add('002.png', new Uint8ArrayReader(png1x1));
+    await writer.add('003.png', new Uint8ArrayReader(png1x1));
+    const archiveBytes = await writer.close();
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createReaderView(host, {
+      t: (key, vars) => translate('zh-CN', key, vars),
+      readBytes: async () => archiveBytes,
+    });
+    await view.load('real-comic-jump.cbz');
+
+    const pageHost = host.querySelector<HTMLElement>('.lightink-reader-pages')!;
+    const typeButton = pageHost.querySelector<HTMLButtonElement>('.lightink-reader-comic-typography')!;
+    const pageButton = pageHost.querySelector<HTMLButtonElement>('.lightink-reader-comic-page')!;
+    typeButton.click();
+    const typePanel = document.querySelector<HTMLElement>('.lightink-reader-chrome-typography')!;
+    expect(typePanel.hidden).toBe(false);
+
+    // 打开真实跳页弹窗（挂在 document.body），默认预填当前页码 '1'
+    pageButton.click();
+    const jumpDialog = document.querySelector<HTMLElement>('.lightink-reader-comic-jump')!;
+    const jumpInput = jumpDialog.querySelector<HTMLInputElement>('.lightink-reader-comic-jump-input')!;
+    expect(jumpDialog).not.toBeNull();
+    expect(jumpInput.value).toBe('1');
+
+    // 首次 Escape：仅清空输入框，弹窗保持打开，底层排版浮层不被关闭
+    jumpInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(jumpInput.value).toBe('');
+    expect(document.querySelector('.lightink-reader-comic-jump')).not.toBeNull();
+    expect(typePanel.hidden).toBe(false);
+
+    // 第二次 Escape：仅关闭最顶层跳页弹窗，底层排版浮层仍保持打开
+    jumpInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(document.querySelector('.lightink-reader-comic-jump')).toBeNull();
+    expect(typePanel.hidden).toBe(false);
+
+    // 第三次 Escape：此时才关闭底层排版浮层
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(typePanel.hidden).toBe(true);
+
+    await view.destroy();
+  });
 });

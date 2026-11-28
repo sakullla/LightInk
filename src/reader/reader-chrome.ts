@@ -1099,7 +1099,25 @@ export function createReaderChrome(
 
   const onHostKeyDown = (event: Event): void => {
     const keyEvent = event as KeyboardEvent;
-    if (keyEvent.key !== 'Escape') {
+    if (keyEvent.key !== 'Escape' || keyEvent.isComposing || keyEvent.keyCode === 229) {
+      return;
+    }
+    const target = keyEvent.target;
+    const targetElement =
+      target instanceof Element
+        ? target
+        : target instanceof Node
+          ? target.parentElement
+          : null;
+    if (
+      targetElement !== null &&
+      typeof targetElement.closest === 'function' &&
+      targetElement.closest('.lightink-reader-comic-jump') !== null
+    ) {
+      return;
+    }
+    const doc = element.ownerDocument ?? (typeof document === 'undefined' ? null : document);
+    if (doc !== null && typeof doc.querySelector === 'function' && doc.querySelector('.lightink-reader-comic-jump') !== null) {
       return;
     }
     if (handleEscape()) {

@@ -545,8 +545,15 @@
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-chrome-chapter-nav {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 48px;
+  min-height: 48px;
+}
+
+@media (pointer: coarse) {
+  .lightink-reader-chrome-chapter-nav {
+    min-width: 48px;
+    min-height: 48px;
+  }
 }
 
 .lightink-reader-chrome-footer-stats {

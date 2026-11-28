@@ -1796,4 +1796,42 @@ describe('annotation-panel 搜索 scan 文案与 30s 超时（T4）', () => {
     expect(panel.element.querySelector('.lightink-reader-sidebar-clear-filters')).toBeNull();
     panel.destroy();
   });
+
+  it('cleans up empty hints and clear-filter actions across consecutive 0-hit and subsequent matching document searches', () => {
+    const panel = createAnnotationPanel({
+      t: t as never,
+      onJump: () => undefined,
+      search: {
+        onQuery: () => undefined,
+        onJump: () => undefined,
+        onNext: () => undefined,
+        onPrev: () => undefined,
+        onClear: () => undefined,
+      },
+    });
+    document.body.appendChild(panel.element);
+    panel.render(annotations);
+    openScope(panel.element);
+    scopeOption(panel.element, 'document').click();
+
+    // Consecutive 0-hit searches must never duplicate empty/hint/clear-action rows
+    panel.setSearchQuery('missing-1');
+    panel.renderHits([]);
+    panel.setSearchQuery('missing-2');
+    panel.renderHits([]);
+    expect(panel.element.querySelectorAll('.lightink-reader-sidebar-empty')).toHaveLength(1);
+    expect(panel.element.querySelectorAll('.lightink-reader-sidebar-empty-hint')).toHaveLength(1);
+    expect(panel.element.querySelectorAll('.lightink-reader-sidebar-empty-action')).toHaveLength(1);
+
+    // Subsequent matching search must remove stale empty/hint/clear-action rows above hits
+    panel.setSearchQuery('alpha');
+    panel.renderHits([
+      { key: '1:0:5', snippet: 'alpha match', location: 'page 1', current: true },
+    ]);
+    expect(panel.element.querySelectorAll('.lightink-reader-sidebar-empty')).toHaveLength(0);
+    expect(panel.element.querySelectorAll('.lightink-reader-sidebar-empty-hint')).toHaveLength(0);
+    expect(panel.element.querySelectorAll('.lightink-reader-sidebar-empty-action')).toHaveLength(0);
+    expect(panel.element.querySelectorAll('.lightink-reader-sidebar-hit')).toHaveLength(1);
+    panel.destroy();
+  });
 });

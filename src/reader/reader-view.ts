@@ -332,7 +332,12 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
   // PDF 连续滚动：←/→ 滚到上/下一页，+/- 缩放，0 还原。T4（ADR-6）漫画获得
   // 同组无修饰缩放键（经 cbzHandle.adjustZoom）与 G 跳页（openPageJump）。
   ctx.root.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && ctx.chrome.dismissReaderOverlayStep()) {
+    if (
+      event.key === 'Escape' &&
+      !event.isComposing &&
+      event.keyCode !== 229 &&
+      ctx.chrome.dismissReaderOverlayStep()
+    ) {
       event.preventDefault();
       return;
     }
