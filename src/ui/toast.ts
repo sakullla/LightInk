@@ -79,6 +79,37 @@ function ensureRegion(doc: Document): HTMLElement {
   return node;
 }
 
+const TOAST_ICON_PATHS: Record<ToastKind, readonly string[]> = {
+  info: ['M12 16v-4', 'M12 8h.01', 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z'],
+  success: ['M20 6 9 17l-5-5'],
+  warning: [
+    'M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z',
+    'M12 9v4',
+    'M12 17h.01',
+  ],
+  error: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 8v4', 'M12 16h.01'],
+};
+
+function createToastIcon(doc: Document, kind: ToastKind): HTMLSpanElement {
+  const wrap = doc.createElement('span');
+  wrap.className = 'lightink-toast-icon';
+  wrap.setAttribute('aria-hidden', 'true');
+  const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  for (const d of TOAST_ICON_PATHS[kind]) {
+    const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.appendChild(path);
+  }
+  wrap.appendChild(svg);
+  return wrap;
+}
+
 /** Show a non-blocking toast. Raw detail text only appears inside an expandable section. */
 export function showToast(
   kind: ToastKind,
@@ -94,10 +125,11 @@ export function showToast(
   const toast = doc.createElement('div');
   toast.className = `lightink-toast lightink-toast--${kind}`;
   toast.dataset.kind = kind;
+  const iconNode = createToastIcon(doc, kind);
   const titleNode = doc.createElement('p');
   titleNode.className = 'lightink-toast-title';
   titleNode.textContent = title;
-  toast.append(titleNode);
+  toast.append(iconNode, titleNode);
   if (detail !== undefined && detail !== '') {
     const details = doc.createElement('details');
     details.className = 'lightink-toast-detail';

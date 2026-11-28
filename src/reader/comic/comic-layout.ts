@@ -168,13 +168,18 @@ export function applySlotFit(session: ComicSession, index: number): void {
     slot.style.removeProperty('aspect-ratio');
   }
   applyPageFit(page, preferences.fit);
+  const cropMaxWidth =
+    session.container.dataset.comicSpread === 'double' &&
+    session.container.dataset.comicVisible === '2'
+      ? '50%'
+      : '100%';
   applyComicCropDisplay(
     slot,
     page,
     session.naturalWidths.get(index) ?? 0,
     session.naturalHeights.get(index) ?? 0,
     peekInsets(session, index),
-    { fallbackAspect: cropFallbackAspect(session) },
+    { fallbackAspect: cropFallbackAspect(session), maxWidth: cropMaxWidth },
   );
   if (preferences.fit === 'width' || preferences.fit === 'original') {
     slot.style.maxHeight = 'none';
@@ -203,6 +208,10 @@ export function applySurfaceMetrics(session: ComicSession): void {
   pagesRoot.style.width = '100%';
   pagesRoot.style.overflow =
     session.viewScale > 1 || preferences.fit === 'screen' ? 'hidden' : 'auto';
+  if (preferences.fit === 'screen') {
+    pagesRoot.scrollTop = 0;
+    pagesRoot.scrollLeft = 0;
+  }
   pagesRoot.style.removeProperty('flex');
   pagesRoot.style.alignItems = preferences.fit === 'width' ? 'flex-start' : 'center';
 }

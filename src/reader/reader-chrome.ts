@@ -464,9 +464,28 @@ function isElementHost(value: HTMLElement | ReaderChromeDeps): value is HTMLElem
   return typeof (value as HTMLElement).appendChild === 'function';
 }
 
+function defaultSchedule(fn: () => void, ms: number): number {
+  return setTimeout(fn, ms) as unknown as number;
+}
+
 function defaultCancel(id: number): void {
   if (typeof clearTimeout !== 'undefined') {
     clearTimeout(id as unknown as ReturnType<typeof setTimeout>);
+  }
+}
+
+function isTitlebarHovered(): boolean {
+  if (typeof document === 'undefined') {
+    return false;
+  }
+  const titlebar = document.getElementById('lightink-window-titlebar');
+  if (titlebar === null || typeof titlebar.matches !== 'function') {
+    return false;
+  }
+  try {
+    return titlebar.matches(':hover');
+  } catch {
+    return false;
   }
 }
 
@@ -558,6 +577,7 @@ export function createReaderChrome(
   const hideDelayMs = deps.hideDelayMs ?? READER_CHROME_HIDE_DELAY_MS;
   const edgePx = deps.edgePx ?? READER_CHROME_EDGE_PX;
   const touchMode = deps.touchMode === true;
+  const schedule = deps.schedule ?? defaultSchedule;
   const cancel = deps.cancel ?? defaultCancel;
 
   const element = document.createElement('div');
@@ -962,10 +982,36 @@ export function createReaderChrome(
     return element.contains(target) || footer.contains(target) || whisper.contains(target);
   };
 
+  const shouldKeepChromeUp = (): boolean =>
+    destroyed ||
+    touchMode ||
+    !revealed ||
+    pointerInsideBar ||
+    scrubberDragging ||
+    overlayOpen() ||
+    stayRevealed() ||
+    deps.markdownEditing?.() === true ||
+    concealTop === 'held' ||
+    concealBottom === 'held' ||
+    concealPanel?.hidden === false;
+
   const scheduleHide = (): void => {
-    // 顶栏与底栏常驻。hideDelayMs 仍留给既有 deps，不再据此收起。
-    void hideDelayMs;
     clearHideTimer();
+    if (shouldKeepChromeUp()) {
+      return;
+    }
+    hideTimer = schedule(() => {
+      hideTimer = null;
+      if (shouldKeepChromeUp()) {
+        return;
+      }
+      if (isTitlebarHovered()) {
+        scheduleHide();
+        return;
+      }
+      revealed = false;
+      syncDom();
+    }, hideDelayMs);
   };
 
   // 角标挂在按钮内右上角，aria-hidden 避免和 aria-label 重复宣告。
@@ -1050,14 +1096,12 @@ export function createReaderChrome(
       return;
     }
     clearHideTimer();
-    // 小说/PDF/重排常显，不把 revealed 打回 false。漫画会话立刻按
-    // suppressProgressDock 把小说栏写隐藏，内部 revealed 仍留给回到小说后恢复。
     if (suppressProgressDock()) {
       syncDom();
       return;
     }
-    if (!revealed) {
-      revealed = true;
+    if (revealed) {
+      revealed = false;
       syncDom();
     }
   };
@@ -1076,6 +1120,14 @@ export function createReaderChrome(
     }
     if (overlayOpen()) {
       deps.dismissOverlay?.();
+      scheduleHide();
+      return true;
+    }
+    if (deps.markdownEditing?.() === true) {
+      return false;
+    }
+    if (revealed && !suppressProgressDock()) {
+      dismiss();
       return true;
     }
     return false;
@@ -1107,9 +1159,12 @@ export function createReaderChrome(
     }
     if (overlayOpen()) {
       deps.dismissOverlay?.();
+      scheduleHide();
       return;
     }
-    if (!revealed) {
+    if (revealed) {
+      dismiss();
+    } else {
       reveal();
     }
   };
@@ -1215,6 +1270,9 @@ export function createReaderChrome(
     host.addEventListener('pointerleave', onHostPointerLeave);
     host.addEventListener('keydown', onHostKeyDown, true);
     syncDom();
+    if (revealed && !touchMode) {
+      scheduleHide();
+    }
   };
 
   backButton.addEventListener('click', (event) => {
@@ -1391,6 +1449,8 @@ export function createReaderChrome(
     detachDragEnd = null;
     if (!scrubberHovered) {
       hideScrubberPreview();
+      pointerInsideBar = false;
+      scheduleHide();
     }
   };
 
@@ -2086,7 +2146,9 @@ export function createReaderChrome(
     },
     dismiss,
     toggle() {
-      if (!revealed) {
+      if (revealed) {
+        dismiss();
+      } else {
         reveal();
       }
     },

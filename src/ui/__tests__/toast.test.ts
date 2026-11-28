@@ -314,5 +314,20 @@ describe('toast action button, dynamic surface theme & layout contract', () => {
     // Duplicate toast override block removed from theme.css.
     expect(themeCss).not.toMatch(/\.lightink-toast\s*\{/);
     expect(themeCss).not.toMatch(/\.lightink-toast-region\s*\{/);
+    // Solid elevated background and compact shared detail/copy footer row.
+    expect(toastCss).toMatch(/\.lightink-toast\s*\{[^}]*background-color:\s*var\(--lightink-bg-elevated/);
+    expect(toastCss).toMatch(/\.lightink-toast-icon\s*\{/);
+  });
+
+  it('renders a decorative semantic status icon for each toast kind', () => {
+    for (const kind of ['info', 'success', 'warning', 'error'] as const) {
+      document.body.replaceChildren();
+      showToast(kind, `Message ${kind}`);
+      const toast = toasts()[0]!;
+      const icon = toast.querySelector('.lightink-toast-icon');
+      expect(icon).not.toBeNull();
+      expect(icon!.getAttribute('aria-hidden')).toBe('true');
+      expect(icon!.querySelector('svg')).not.toBeNull();
+    }
   });
 });

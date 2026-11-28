@@ -258,10 +258,16 @@ function mergeComicPreferences(
 ): ComicPreferences {
   const mode = resolveComicMode(patch.mode, current.mode);
   const enteringStrip = mode === 'strip' && current.mode !== 'strip';
+  const leavingStrip = mode === 'paged' && current.mode === 'strip';
   const fit =
     enteringStrip && patch.fit === undefined && patch.fitWidth === undefined
       ? 'width'
-      : resolveComicFit(patch, current.fit);
+      : leavingStrip &&
+          patch.fit === undefined &&
+          patch.fitWidth === undefined &&
+          current.fit === 'width'
+        ? 'screen'
+        : resolveComicFit(patch, current.fit);
   return {
     mode,
     direction:

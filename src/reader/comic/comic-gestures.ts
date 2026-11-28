@@ -384,15 +384,16 @@ export function createComicGestureHandlers(session: ComicSession): ComicGestureH
     if (session.preferences.mode !== 'paged') {
       return;
     }
-    const delta =
-      Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    const horizontalWheel = Math.abs(event.deltaX) > Math.abs(event.deltaY);
+    const delta = horizontalWheel ? event.deltaX : event.deltaY;
     if (delta === 0) {
       return;
     }
-    if (
-      session.preferences.fit !== 'screen' &&
-      scrollerHasRoomInDelta(pagesRoot, event.deltaX, event.deltaY)
-    ) {
+    const fitCanScrollAxis =
+      session.preferences.fit === 'original' ||
+      (session.preferences.fit === 'width' && !horizontalWheel) ||
+      (session.preferences.fit === 'height' && horizontalWheel);
+    if (fitCanScrollAxis && scrollerHasRoomInDelta(pagesRoot, event.deltaX, event.deltaY)) {
       return;
     }
     event.preventDefault();

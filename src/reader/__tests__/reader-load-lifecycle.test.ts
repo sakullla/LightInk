@@ -147,6 +147,9 @@ function chromeControlByLabel(host: HTMLElement, label: string): HTMLElement | u
 }
 
 function revealReaderChrome(host: HTMLElement): void {
+  if (isReaderChromeRevealed(host)) {
+    return;
+  }
   const page =
     host.querySelector<HTMLElement>('.lightink-reader-scroll') ??
     host.querySelector<HTMLElement>('.lightink-reader');
@@ -2544,10 +2547,10 @@ describe('Reader immersive chrome lifecycle', () => {
 
     expect(isReaderChromeRevealed(host)).toBe(true);
     root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    expect(isReaderChromeRevealed(host)).toBe(true);
+    expect(isReaderChromeRevealed(host)).toBe(false);
     expect(onReturnToShelf).not.toHaveBeenCalled();
 
-    // 无浮层 Esc 不合书：阅读器只退一步；窗口级 leftover Esc 才 returnToShelf。
+    // 无浮层且顶底栏已收起时 Esc 放行给窗口级 leftover Esc 合书。
     const leftover = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     root.dispatchEvent(leftover);
     expect(onReturnToShelf).not.toHaveBeenCalled();
@@ -2559,7 +2562,7 @@ describe('Reader immersive chrome lifecycle', () => {
     await view.destroy();
   });
 
-  it('opens a PDF with chrome already revealed and a page click leaves it up', async () => {
+  it('opens a PDF with chrome revealed and toggles chrome on page click', async () => {
     pdfMock.renderPdfInto.mockImplementation(async (_source, stagedHost: HTMLElement) => {
       const slot = document.createElement('div');
       slot.className = 'lightink-reader-page-slot';
@@ -2578,12 +2581,14 @@ describe('Reader immersive chrome lifecycle', () => {
     expect(isReaderChromeRevealed(host)).toBe(true);
     const page = host.querySelector<HTMLElement>('.lightink-reader-page-slot')!;
     page.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(isReaderChromeRevealed(host)).toBe(false);
+    page.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     expect(isReaderChromeRevealed(host)).toBe(true);
     expect(chromeControlByLabel(host, '返回书架')?.textContent).toContain('返回书架');
     await view.destroy();
   });
 
-  it('forwards leftover flow-frame Escape to the parent document for window-level 合书', async () => {
+  it('forwards leftover flow-frame Escape to the parent document after chrome is dismissed', async () => {
     const onReturnToShelf = vi.fn();
     const parentEscapes: KeyboardEvent[] = [];
     const onParentKey = (event: Event): void => {
@@ -2607,6 +2612,14 @@ describe('Reader immersive chrome lifecycle', () => {
     const frameDocument = frame!.contentDocument;
     expect(frameDocument).not.toBeNull();
 
+    // First Escape hides the revealed reader chrome for immersive reading.
+    frameDocument!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(isReaderChromeRevealed(host)).toBe(false);
+    expect(parentEscapes).toHaveLength(0);
+
+    // Second Escape has no overlay or bar left and forwards to parent for window-level 合书.
     const leftover = new KeyboardEvent('keydown', {
       key: 'Escape',
       bubbles: true,

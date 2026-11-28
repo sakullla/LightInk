@@ -3712,14 +3712,14 @@ describe('触屏 chrome 面板 pin 释放（touchSheetPins/键盘观察者对称
     expect(tocPanel!.classList.contains('is-touch-sheet')).toBe(true);
     expect(tocPanel!.style.position).toBe('fixed');
 
-    // 再点同一动作 = closeChromePanel：pin 对称释放（类与内联几何清理）。
+    // 再点同一动作 = closeChromePanel：pin 对称释放（类与内联几何清理）并回到沉浸态。
     chromeAction('toc').click();
     expect(tocPanel!.hidden).toBe(true);
     expect(tocPanel!.classList.contains('is-touch-sheet')).toBe(false);
     expect(tocPanel!.style.position).toBe('');
     expect(tocPanel!.style.bottom).toBe('');
     const footer = document.querySelector<HTMLElement>('.lightink-reader-chrome-footer');
-    expect(footer?.hidden).toBe(false);
+    expect(footer?.hidden).toBe(true);
 
     // 最后一个 pin 已释放 → 键盘 MutationObserver disconnect，不再触碰已关闭面板。
     await flushKeyboardMutation();
@@ -3730,7 +3730,7 @@ describe('触屏 chrome 面板 pin 释放（touchSheetPins/键盘观察者对称
     await view.destroy();
   });
 
-  it('closes typography and search overlays and keeps the touch footer', async () => {
+  it('closes typography and search overlays and releases the touch footer into immersion', async () => {
     vi.useFakeTimers();
     document.documentElement.setAttribute('data-touch-primary', '');
     const { view } = await loadTouchBook();
@@ -3745,6 +3745,11 @@ describe('触屏 chrome 面板 pin 释放（touchSheetPins/键盘观察者对称
     expect(document.querySelector<HTMLElement>('.lightink-reader-chrome-typography')?.hidden).toBe(
       true,
     );
+    expect(footer()?.hidden).toBe(true);
+
+    document
+      .querySelector<HTMLElement>('.lightink-reader-chrome-whisper')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(footer()?.hidden).toBe(false);
 
     chromeAction('search').click();
@@ -3752,7 +3757,7 @@ describe('触屏 chrome 面板 pin 释放（touchSheetPins/键盘观察者对称
     expect(sidebar?.hidden).toBe(false);
     sidebar?.querySelector<HTMLButtonElement>('.lightink-reader-sidebar-close')?.click();
     expect(sidebar?.hidden).toBe(true);
-    expect(footer()?.hidden).toBe(false);
+    expect(footer()?.hidden).toBe(true);
 
     await view.destroy();
   });

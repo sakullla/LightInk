@@ -23,6 +23,7 @@ import {
   CONTINUE_DISMISS_KEY,
   CONTINUE_LAST_OPENED_KEY,
   createLibraryView,
+  extractCoverInitial,
   jacketHue,
   jacketMotif,
   placeJacketFaces,
@@ -10362,5 +10363,83 @@ describe('LibraryView R3: local/managed book metadata editing in detail panel', 
     expect(stripped).toMatch(
       /\.lightink-library\[data-library-multi-select='true'\]\s+\.lightink-library-cover-kind\s*\{[^}]*display:\s*none/,
     );
+  });
+
+  it('extracts meaningful cover initials by skipping leading book brackets and punctuation', () => {
+    expect(extractCoverInitial('《偷香高手》（校对版全本）')).toBe('偷');
+    expect(extractCoverInitial('「異世界」')).toBe('異');
+    expect(extractCoverInitial('[轻小说] 沙丘')).toBe('轻');
+    expect(extractCoverInitial('  "dune" ')).toBe('D');
+    expect(extractCoverInitial('   ')).toBe('?');
+    expect(extractCoverInitial('《》')).toBe('《');
+  });
+
+  it('uses meaningful cover monogram and renders progress percentage on continue-reading card', async () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+    };
+    const book = localItem({
+      id: 'local:/books/touxiang.txt',
+      title: '《偷香高手》（校对版全本）',
+      localPath: '/books/touxiang.txt',
+    });
+    saveLibraryProgressAlias(storage, book.id, book.localPath!);
+    storage.setItem(
+      `lightink.reader.progress.${book.localPath}`,
+      JSON.stringify({
+        version: 2,
+        kind: 'flow',
+        index: 27,
+        ratio: 0.4,
+        total: 100,
+        updatedAt: Date.now(),
+      }),
+    );
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(
+      host,
+      dependencies({
+        library: {
+          ...dependencies().library,
+          listItems: vi.fn(async () => [book]),
+        },
+        getProgress: bindLibraryProgress(storage),
+        progressStorage: storage,
+      }),
+    );
+    await view.show();
+
+    const cover = host.querySelector<HTMLElement>('.lightink-library-continue .lightink-library-cover');
+    expect(cover?.dataset.coverInitial).toBe('偷');
+    const percent = host.querySelector<HTMLElement>('.lightink-library-continue-percent');
+    expect(percent?.textContent).toBe('27%');
+    view.destroy();
+  });
+
+  it('qualifies shelf & manage control selectors above base reset, unifies shelf header row, and avoids duplicate smart-group chevrons', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/library/library.css'), 'utf-8');
+    const stripped = css.replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
+
+    expect(stripped).toMatch(/\.lightink-library\s+select\.lightink-library-sort-select\s*\{[^}]*border:\s*1px solid/);
+    expect(stripped).toMatch(/\.lightink-library\s+button\.lightink-library-sort-dir\s*\{[^}]*border:\s*1px solid/);
+    expect(stripped).toMatch(/\.lightink-library\s+button\.lightink-library-view-mode-btn\s*\{[^}]*min-height:\s*24px/);
+    expect(stripped).toMatch(/\.lightink-library\s+button\.lightink-library-select-toggle\s*\{[^}]*border:\s*1px solid/);
+    expect(stripped).toMatch(/\.lightink-library\s+input\.lightink-library-manage-search\s*\{[^}]*border:\s*1px solid/);
+    expect(stripped).toMatch(/\.lightink-library\s+button\.lightink-library-manage-anchor\s*\{[^}]*border:\s*1px solid/);
+    expect(stripped).toMatch(
+      /\.lightink-library\[data-library-nav='shelf'\]\s+\.lightink-library-home-books\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/,
+    );
+    expect(stripped).toMatch(
+      /\.lightink-library\[data-library-nav='shelf'\]\s+\.lightink-library-continue\s*\{[^}]*max-width:\s*none/,
+    );
+    expect(stripped).not.toMatch(/\.lightink-library-smart-type-heading::after/);
   });
 });

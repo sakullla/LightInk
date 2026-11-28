@@ -275,8 +275,13 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
     playPageTurn: (direction) => playReaderPageTurn(ctx.root, direction),
     hideSelectionToolbar: () => ctx.annotation.hideSelectionToolbar(),
   });
-  ctx.advanceReading = (direction: 1 | -1, navKey?: string): boolean =>
-    ctx.sessionNavigation.advance(direction, navKey);
+  ctx.advanceReading = (direction: 1 | -1, navKey?: string): boolean => {
+    const moved = ctx.sessionNavigation.advance(direction, navKey);
+    if (moved && ctx.flowIsPaginated() && !ctx.chrome.isExternalOverlayOpen()) {
+      ctx.readerChrome?.dismiss();
+    }
+    return moved;
+  };
   ctx.jumpToOutlineItem = (item): void => ctx.sessionNavigation.jumpToOutlineItem(item);
 
   // —— ④ 监听注册（顺序与原壳一致） ——

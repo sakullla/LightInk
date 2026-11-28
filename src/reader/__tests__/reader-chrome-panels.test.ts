@@ -1737,6 +1737,7 @@ describe('reader chrome panels', () => {
     expect(host.querySelector('#lightink-chrome-host')).toBeNull();
     const before = page.getBoundingClientRect();
 
+    chrome.dismiss();
     page.dispatchEvent(
       new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 180, clientY: 280 }),
     );
@@ -1770,7 +1771,7 @@ describe('reader chrome panels', () => {
     page.dispatchEvent(
       new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 180, clientY: 280 }),
     );
-    expect(chrome.isRevealed()).toBe(true);
+    expect(chrome.isRevealed()).toBe(false);
     const hidden = page.getBoundingClientRect();
     expect(hidden.top).toBe(before.top);
     expect(hidden.height).toBe(before.height);

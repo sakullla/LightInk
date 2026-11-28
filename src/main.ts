@@ -296,7 +296,7 @@ import { currentSyncRecords, ApplicationStateSync } from './sync/app-state-sync.
 import { webDavClient } from './sync/webdav-client.js';
 import { showSyncPanel, SYNC_ERROR_TITLES } from './sync/sync-panel.js';
 import { friendlyError } from './ui/friendly-error.js';
-import { showToast, type ToastKind } from './ui/toast.js';
+import { showToast, type ToastAction, type ToastKind } from './ui/toast.js';
 import { installTooltips } from './ui/tooltip.js';
 import {
   OPEN_HELP_GUIDE_EVENT,
@@ -457,8 +457,8 @@ function showAppAlert(message: string, title = i18n.t('app.name')): Promise<void
 }
 
 /** R4：非阻塞 toast 入口（跟随界面语言；原始错误只进可展开技术详情）。 */
-function appToast(kind: ToastKind, title: string, detail?: string): void {
-  showToast(kind, title, detail, { locale: i18n.locale });
+function appToast(kind: ToastKind, title: string, detail?: string, action?: ToastAction): void {
+  showToast(kind, title, detail, { locale: i18n.locale, action });
 }
 
 type RecentMutationCommand = 'add_recent' | 'remove_recent' | 'clear_recents';
@@ -4852,7 +4852,10 @@ applicationStateSync = new ApplicationStateSync({
       fallbackTitle: 'sync.error.fallback',
       t: (key, vars) => i18n.t(key, vars),
     });
-    appToast('error', friendly.title, friendly.detail);
+    appToast('error', friendly.title, friendly.detail, {
+      label: i18n.t('sync.openSettings'),
+      onClick: () => openWebDavSyncPanel(),
+    });
   },
 });
 applicationStateSync.start();

@@ -3540,59 +3540,119 @@ html[data-keyboard] .lightink-note-textarea {
 }
 
 /* =====================================================================
- * Paperlight v4 — 阅读器（2026-10 UI/UX 重做）
- * 纸页浮在更深的桌面上，顶/底 chrome 变成两片轻玻璃；
- * 版心与分栏逻辑不动，只改视觉与呼吸。
+ * Paperlight v5 — 沉浸阅读器（2026-11 UI/UX 重做）
+ * 整窗统一为一张干净连续的纸面，去掉外框桌面与卡片边框/重阴影；
+ * 顶栏与底栏默认自动隐退，唤出时轻盈悬浮不触发正文字行重排；
+ * 静默态仅留极克制的底部微弱进度提示（翻页细语行 / 滚动 2px 发丝线）。
  * ===================================================================== */
 
-/* ---- 1. 阅读桌面与纸页 ---- */
-.lightink-reader {
-  /* 纸主题会内联 backgroundColor（页面色），桌面色需 !important 覆盖；
-     纸页本身由章节/iframe 继续使用 --lightink-bg。 */
-  background: color-mix(in srgb, var(--lightink-bg-sunken) 78%, var(--lightink-bg)) !important;
+@keyframes lightink-reader-chrome-in-top {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lightink-reader-chrome-in-bottom {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lightink-reader-whisper-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.5;
+  }
+}
+
+/* ---- 1. 整页无缝纸面（无桌面边框、无盒中盒阴影） ---- */
+.lightink-reader:not(:has(.lightink-reader-pages[data-comic-reader='true'][data-reader-active='true'])) {
+  background: var(--lightink-bg);
 }
 
 .lightink-reader[data-reading-layout='scroll'] .lightink-reader-scroll {
-  padding: 18px 22px calc(18px + 2.2rem);
+  box-sizing: border-box;
+  padding: 40px clamp(20px, 4vw, 56px) 72px;
 }
 
 .lightink-reader[data-reading-layout='scroll'] .lightink-reader-chapter {
   box-sizing: border-box;
-  padding: 30px 36px 38px;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 62%, transparent);
-  border-radius: 16px;
-  background: var(--lightink-bg);
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--lightink-fg) 6%, transparent),
-    0 26px 64px -34px color-mix(in srgb, var(--lightink-fg) 55%, transparent);
+  padding: 20px 12px 32px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.lightink-reader[data-reading-layout='scroll']
+  .lightink-reader-chapter
+  + .lightink-reader-chapter {
+  border-top: 1px solid color-mix(in srgb, var(--lightink-border) 42%, transparent);
+  padding-top: 32px;
 }
 
 .lightink-reader-chapter-title {
-  margin-bottom: 1.4rem;
-  color: var(--lightink-accent-ink, var(--lightink-accent));
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
+  margin-bottom: 1.35rem;
+  color: var(--lightink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
 }
 
+/* 翻页模式保留恒定、克制的书页上下呼吸边距（不随浮栏显隐改变高度，杜绝跳页重排），
+   同时把过去被常驻顶底栏占去的 ~170px 死空间还给正文。 */
 .lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-scroll {
-  padding: 10px 18px 16px;
+  box-sizing: border-box;
+  padding: 26px clamp(20px, 3vw, 52px) 34px;
 }
 
 .lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-chapter.is-active {
+  position: relative;
+  max-width: min(76rem, 100%);
+  margin-inline: auto;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 62%, transparent);
-  border-radius: var(--lightink-radius-panel);
-  background: var(--lightink-bg);
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--lightink-fg) 6%, transparent),
-    0 24px 60px -34px color-mix(in srgb, var(--lightink-fg) 52%, transparent);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-chapter-frame {
   border-radius: 0;
   background: var(--lightink-bg);
+}
+
+/* 对开双栏中央中缝：克制的 1px 渐隐竖线，代替厚重灰带。 */
+.lightink-reader:not([data-reading-layout='scroll'])
+  .lightink-reader-chapter.is-active[data-reader-columns='2']::after {
+  content: '';
+  position: absolute;
+  top: 6%;
+  bottom: 6%;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    color-mix(in srgb, var(--lightink-fg) 9%, transparent) 18%,
+    color-mix(in srgb, var(--lightink-fg) 9%, transparent) 82%,
+    transparent 100%
+  );
+  pointer-events: none;
 }
 
 /* 加载/错误/空态卡片：与纸页语言一致。 */
@@ -3603,34 +3663,35 @@ html[data-keyboard] .lightink-note-textarea {
   box-shadow: 0 16px 40px -28px color-mix(in srgb, var(--lightink-fg) 50%, transparent);
 }
 
-/* ---- 2. 顶部 chrome：悬浮玻璃条 ---- */
+/* ---- 2. 顶部 chrome：按需唤出的轻盈浮条 ---- */
 .lightink-reader-chrome-bar {
-  min-height: 44px;
-  margin: 8px 10px 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 62%, transparent);
+  min-height: 40px;
+  margin: 10px 14px 0;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 58%, transparent);
   border-radius: var(--lightink-radius-panel);
-  background: color-mix(in srgb, var(--lightink-bg-elevated) 84%, transparent);
+  background: color-mix(in srgb, var(--lightink-bg-elevated) 88%, transparent);
   box-shadow:
     0 1px 2px color-mix(in srgb, var(--lightink-fg) 5%, transparent),
-    0 12px 34px -22px color-mix(in srgb, var(--lightink-fg) 55%, transparent);
-  backdrop-filter: blur(24px) saturate(1.18);
+    0 10px 28px -18px color-mix(in srgb, var(--lightink-fg) 42%, transparent);
+  backdrop-filter: blur(22px) saturate(1.16);
   font-size: 12.5px;
+  animation: lightink-reader-chrome-in-top 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .lightink-reader-chrome-title {
   color: var(--lightink-fg);
   padding: 0 0.7rem;
   font-size: var(--lightink-text-md);
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .lightink-reader-chrome-action {
-  gap: 0.4rem;
-  min-height: 32px;
-  padding: 0.2rem 0.7rem;
+  gap: 0.38rem;
+  min-height: 30px;
+  padding: 0.2rem 0.65rem;
   border-radius: var(--lightink-radius-pill);
   color: color-mix(in srgb, var(--lightink-fg) 84%, var(--lightink-muted));
   font-size: var(--lightink-text-sm);
@@ -3662,37 +3723,73 @@ html[data-keyboard] .lightink-note-textarea {
   height: 15px;
 }
 
-/* ---- 3. 底部 chrome：悬浮进度卡 ---- */
+/* ---- 3. 底部 chrome：居中悬浮进度胶囊 + 极简静默细语 ---- */
 .lightink-reader-chrome-footer {
-  right: 12px;
-  bottom: 10px;
-  left: 12px;
-  padding: 7px 15px;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 62%, transparent);
+  right: 16px;
+  bottom: 12px;
+  left: 16px;
+  max-width: 720px;
+  margin-inline: auto;
+  padding: 7px 16px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 58%, transparent);
   border-radius: var(--lightink-radius-panel);
-  background: color-mix(in srgb, var(--lightink-bg-elevated) 84%, transparent);
+  background: color-mix(in srgb, var(--lightink-bg-elevated) 88%, transparent);
   box-shadow:
     0 1px 2px color-mix(in srgb, var(--lightink-fg) 5%, transparent),
-    0 12px 34px -22px color-mix(in srgb, var(--lightink-fg) 55%, transparent);
-  backdrop-filter: blur(24px) saturate(1.18);
+    0 10px 28px -18px color-mix(in srgb, var(--lightink-fg) 42%, transparent);
+  backdrop-filter: blur(22px) saturate(1.16);
   font-size: 12px;
+  animation: lightink-reader-chrome-in-bottom 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lightink-reader-chrome-whisper {
+  max-width: min(76rem, 100%);
+  margin-inline: auto;
+  padding: 4px clamp(20px, 3vw, 52px) 10px;
+  background: transparent;
+  color: var(--lightink-muted);
+  font-size: 11px;
+  letter-spacing: 0.01em;
+  opacity: 0.5;
+  cursor: pointer;
+  transition: opacity 180ms ease;
+  animation: lightink-reader-whisper-in 220ms ease both;
+}
+
+.lightink-reader-chrome-whisper:hover {
+  opacity: 0.88;
+}
+
+.lightink-reader-chrome-track--whisper {
+  height: 1.5px;
+  background: color-mix(in srgb, var(--lightink-fg) 9%, transparent);
+}
+
+.lightink-reader[data-reading-layout='scroll'] > .lightink-reader-chrome-whisper {
+  max-width: none;
+  margin-inline: 0;
+  padding: 0;
+  opacity: 0.6;
+  cursor: default;
+  animation: none;
 }
 
 .lightink-reader-chrome-chapter {
   color: var(--lightink-fg);
   font-weight: 600;
-  max-width: 30%;
+  max-width: 32%;
 }
 
 .lightink-reader-chrome-footer-stats {
-  gap: 0.8rem;
+  gap: 0.75rem;
   color: color-mix(in srgb, var(--lightink-muted) 92%, transparent);
   font-variant-numeric: tabular-nums;
 }
 
+/* 百分比是数据，不是告警：中性前景 + 等宽数字。 */
 .lightink-reader-chrome-percent {
-  color: var(--lightink-accent-ink, var(--lightink-accent));
-  font-weight: 700;
+  color: var(--lightink-fg);
+  font-weight: 650;
 }
 
 .lightink-reader-chrome-track {
@@ -3702,11 +3799,13 @@ html[data-keyboard] .lightink-note-textarea {
 
 .lightink-reader-chrome-fill {
   background: linear-gradient(90deg, var(--lightink-accent), color-mix(in srgb, var(--lightink-accent) 68%, var(--lightink-fg)));
-  box-shadow: 0 0 10px color-mix(in srgb, var(--lightink-accent) 55%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--lightink-accent) 42%, transparent);
 }
 
+/* 章节刻度收敛为克制的分隔线，避免戳出轨道形成毛刺。 */
 .lightink-reader-chrome-tick {
-  height: 9px;
+  height: 6px;
+  opacity: 0.24;
   background: color-mix(in srgb, var(--lightink-fg) 26%, transparent);
 }
 
@@ -3809,7 +3908,13 @@ html[data-keyboard] .lightink-note-textarea {
 }
 
 .lightink-reader-theme-swatch.is-active {
-  box-shadow: 0 0 0 2px var(--lightink-accent);
+  box-shadow: none;
+}
+
+.lightink-reader-theme-swatch.is-active .lightink-reader-theme-page {
+  box-shadow:
+    0 0 0 2px var(--lightink-bg-elevated),
+    0 0 0 3.5px var(--lightink-accent);
 }
 
 /* ---- 5. 划选工具条与查词卡 ---- */
@@ -3874,17 +3979,14 @@ html[data-keyboard] .lightink-note-textarea {
   background-clip: content-box;
 }
 
-/* 触屏滚动：保留状态栏让位，并在顶栏下多留一行、窗口底边留出页边。 */
+/* 触屏滚动：保留状态栏让位与舒适页边距。 */
 :is(html[data-android], html[data-touch-primary]) .lightink-reader[data-reading-layout='scroll'] .lightink-reader-scroll {
   box-sizing: border-box;
-  padding: calc(var(--lightink-safe-top, 0px) + 56px + var(--lightink-reader-line-height, 1.8) * 1em)
-    10px
-    calc(8px + 2.2rem + 1.75rem);
+  padding: calc(var(--lightink-safe-top, 0px) + 28px) 14px calc(18px + 2.2rem + 1.25rem);
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader[data-reading-layout='scroll'] .lightink-reader-chapter {
-  padding: 22px 20px 32px;
-  border-radius: var(--lightink-radius-panel);
+  padding: 16px 8px 28px;
 }
 
 /* 翻页模式下纸页不描边，避免把满版绘本切成卡片。 */
@@ -3894,100 +3996,36 @@ html[data-keyboard] .lightink-note-textarea {
 
 @media (max-width: 800px) {
   .lightink-reader-chrome-bar {
-    margin: 6px 6px 0;
+    margin: 6px 8px 0;
   }
 
   .lightink-reader-chrome-footer {
     right: 8px;
     bottom: 8px;
     left: 8px;
+    max-width: none;
     padding-inline: 12px;
   }
 
+  .lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-scroll {
+    padding: 20px 14px 28px;
+  }
+
   .lightink-reader[data-reading-layout='scroll'] .lightink-reader-scroll {
-    padding-inline: 10px;
+    padding: 28px 14px 56px;
   }
 
   .lightink-reader[data-reading-layout='scroll'] .lightink-reader-chapter {
-    padding: 24px 20px 32px;
-    border-radius: var(--lightink-radius-panel);
+    padding: 16px 6px 26px;
   }
 }
 
-/* =====================================================================
- * 阅读器可用性修正（2026-10 UX 重做）
- *
- * 1. 顶栏遮挡正文：.lightink-reader-chrome 是 height:0 的 sticky 浮层
- *    （reader.css:50-61），bar 以 margin 8px + min-height 44px 溢出到纸页之上。
- *    翻页壳只留了 10px 上边距（:3226），于是首行被压在玻璃条下。这里给
- *    纸页留出与浮栏等高的呼吸带，滚动壳同步让位。
- * 2. 章节刻度戳出轨道：8px 的刻度在 4px 轨道上下各露出一截，密集时读起来
- *    像毛刺。降到 6px 并压低对比，保留「章节边界」的信息而去掉毛刺感。
- * 3. 进度百分比读成告警：:3327 引用 --lightink-accent-ink，而该令牌只在
- *    library.css 定义，阅读器表面回退到 accent（一个当填充用的朱砂），
- *    于是「0%」被画成告警红。改为中性前景色，accent 交给进度条本身表达。
- * ===================================================================== */
-
-/* 1. 顶栏让位：浮栏是 44px + 8px 上边距，纸页从这条带子之下开始。
- *    这条留白是「常量」而不是跟着浮栏显隐：翻页高度一变，每栏行数就会重排，
- *    浮栏自动隐藏的瞬间正文会跟着跳页。宁可常驻一条页边距，也不要读着读着重排。 */
-.lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-scroll {
-  box-sizing: border-box;
-  padding-top: calc(52px + var(--lightink-reader-line-height, 1.8) * 1em);
-  padding-bottom: calc(4.75rem + 0.85rem);
-}
-
-.lightink-reader[data-reading-layout='scroll'] .lightink-reader-scroll {
-  box-sizing: border-box;
-  padding-top: calc(60px + var(--lightink-reader-line-height, 1.8) * 1em);
-  padding-bottom: calc(18px + 2.2rem + 1.6rem);
-}
-
-/* 2. 章节刻度收敛为「克制的分隔线」。
- * 原状 tick 8px 高、32% 不透明，而轨道只有 4px，于是刻度上下各戳出 2px，
- * 密集时读起来像毛刺而不是分隔。降到 6px 并压低对比：仍能看出章节边界，
- * 又不再与轨道抢视线。书签是用户自己放的锚点，继续保留醒目的一抹朱色。 */
-.lightink-reader-chrome-tick {
-  height: 6px;
-  opacity: 0.24;
-}
-
-/* 3. 百分比是数据，不是告警：中性前景 + 等宽数字。 */
-.lightink-reader-chrome-percent {
-  color: var(--lightink-fg);
-  font-weight: 650;
-}
-
-/* 翻页纸页居中成一张真正的「页」：限宽 + 居中 + 环境影，
-   避免整幅纸面铺满窗宽、短章节时视觉重心偏左。 */
-.lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-chapter.is-active {
-  position: relative;
-  max-width: min(76rem, 100%);
-  margin-inline: auto;
-}
-
-/*
- * 书沟只画在真正的对开（data-reader-columns=2）上。只够一栏的章节改成单栏
- * 铺满纸面，不再用中央渐变把空白右页伪装成对开。
- * pointer-events:none 保证不拦截划选与翻页热区。
- */
-.lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-chapter.is-active[data-reader-columns='2']::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 76px;
-  transform: translateX(-50%);
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--lightink-fg) 5%, transparent) 46%,
-    color-mix(in srgb, var(--lightink-fg) 8%, transparent) 50%,
-    color-mix(in srgb, var(--lightink-fg) 5%, transparent) 54%,
-    transparent 100%
-  );
-  pointer-events: none;
+@media (prefers-reduced-motion: reduce) {
+  .lightink-reader-chrome-bar,
+  .lightink-reader-chrome-footer,
+  .lightink-reader-chrome-whisper {
+    animation: none;
+  }
 }
 
 

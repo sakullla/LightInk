@@ -934,7 +934,11 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     hasActiveModalOverlay(activeDoc());
 
   const releaseImmersiveChrome = (): void => {
-    ctx.readerChrome?.dismiss();
+    if (readerChromeTouchMode()) {
+      ctx.readerChrome?.dismiss();
+    } else {
+      ctx.readerChrome?.syncStayRevealed();
+    }
     ctx.cbzHandle?.scheduleChromeHide?.();
     ctx.zoom.refreshViewport();
   };

@@ -366,6 +366,8 @@ export function detectComicCropInsets(
 export interface ComicCropDisplayOptions {
   /** When crop is off, keep a natural box for strip / fit-width. Screen-fit uses none. */
   readonly fallbackAspect?: 'natural' | 'none';
+  /** Maximum slot width when cropped (e.g. '50%' for double-page spread). Defaults to '100%'. */
+  readonly maxWidth?: string;
 }
 
 /** Clip the bitmap in CSS so the cropped region fills the slot. No pixel resample. */
@@ -400,7 +402,7 @@ export function applyComicCropDisplay(
   slot.style.overflow = 'hidden';
   slot.style.width = 'auto';
   slot.style.height = 'auto';
-  slot.style.maxWidth = '100%';
+  slot.style.maxWidth = options.maxWidth ?? '100%';
   slot.style.maxHeight = '100%';
   slot.style.aspectRatio = `${cropped.width} / ${cropped.height}`;
   slot.style.setProperty('--lightink-comic-crop-w', String(keepWidth));

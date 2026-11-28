@@ -1373,6 +1373,22 @@ export function jacketMotif(title: string): JacketMotif {
   return JACKET_MOTIFS[index] ?? 'rings';
 }
 
+const COVER_INITIAL_LEADING_PUNCT =
+  /^[\s《》「」『』【】[\]()（）<>〈〉""''“”‘’·•—–\-_~#*+=.,:;!?！？、。]+/;
+
+/**
+ * Pick the first meaningful character for a small cover monogram, skipping
+ * leading brackets or punctuation (e.g. `《偷香高手》` -> `偷`).
+ */
+export function extractCoverInitial(title: string): string {
+  const trimmed = title.trim();
+  if (trimmed === '') return '?';
+  const cleaned = trimmed.replace(COVER_INITIAL_LEADING_PUNCT, '');
+  const source = cleaned !== '' ? cleaned : trimmed;
+  const [first] = Array.from(source);
+  return first === undefined || first === '' ? '?' : first.toUpperCase();
+}
+
 /**
  * Place coverless jackets in display order.
  * The title hash is the start. If that hue matches the previous jacket, add
@@ -3629,6 +3645,7 @@ export function createLibraryView(
     name.textContent = caption;
     const tally = doc.createElement('span');
     tally.className = 'lightink-library-group-count';
+    tally.dataset.count = String(count);
     tally.textContent = String(count);
     row.append(name, tally);
     row.title = `${caption} · ${count}`;
@@ -5638,11 +5655,11 @@ export function createLibraryView(
     const base = { hue: jacketHue(title), motif: jacketMotif(title) };
     // Continue strip is one thumb, not a neighbour in the cover row.
     const placed = plain ? base : (wallJacketFaces.get(item.id) ?? base);
-    const initial = title.slice(0, 1);
+    const initial = extractCoverInitial(title);
     cover.classList.add('lightink-library-cover--jacket');
     cover.style.setProperty('--lightink-library-jacket-hue', String(placed.hue));
     cover.dataset.jacketMotif = placed.motif;
-    cover.dataset.coverInitial = initial === '' ? '?' : initial.toUpperCase();
+    cover.dataset.coverInitial = initial;
     // Shelf home keeps the title under the cover only.
     if (plain) return;
     // 纸光（v4）：抽象几何纹样 + 出版印记，让无封面书也像一本真正的书。
@@ -5660,7 +5677,7 @@ export function createLibraryView(
     jacketTitle.className = 'lightink-library-cover-jacket-title';
     jacketTitle.setAttribute('aria-hidden', 'true');
     jacketTitle.textContent = title === '' ? '?' : title;
-    jacketTitle.dataset.coverInitial = initial === '' ? '?' : initial.toUpperCase();
+    jacketTitle.dataset.coverInitial = initial;
     cover.appendChild(jacketTitle);
     const author = itemAuthors(item)[0];
     if (author !== undefined && author !== '') {
@@ -6237,13 +6254,19 @@ export function createLibraryView(
       }
       const fill = coverProgressFillPercent(progress);
       if (fill !== null) {
+        const meterRow = doc.createElement('span');
+        meterRow.className = 'lightink-library-continue-meter-row';
+        meterRow.setAttribute('aria-hidden', 'true');
         const meter = doc.createElement('span');
         meter.className = 'lightink-library-continue-meter';
-        meter.setAttribute('aria-hidden', 'true');
         const bar = doc.createElement('i');
         bar.style.width = `${fill}%`;
         meter.append(bar);
-        text.append(meter);
+        const pct = doc.createElement('span');
+        pct.className = 'lightink-library-continue-percent';
+        pct.textContent = `${Math.round(fill)}%`;
+        meterRow.append(meter, pct);
+        text.append(meterRow);
       }
     }
     open.append(cover, text);

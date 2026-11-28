@@ -223,10 +223,12 @@ describe('createReaderChrome first paint', () => {
 });
 
 describe('createReaderChrome reveal', () => {
-  it('opens six text-labeled controls with 返回书架 first and a page click leaves them up', () => {
+  it('opens six text-labeled controls with 返回书架 first and toggles on center page click', () => {
     const { host, page, chrome } = mount();
 
     expect(chrome.isRevealed()).toBe(true);
+    clickPage(page, 120);
+    expect(chrome.isRevealed()).toBe(false);
     clickPage(page, 120);
     expect(chrome.isRevealed()).toBe(true);
 
@@ -246,10 +248,10 @@ describe('createReaderChrome reveal', () => {
       expect(button.hasAttribute('data-tauri-drag-region')).toBe(false);
     }
     chrome.dismiss();
-    expect(chrome.isRevealed()).toBe(true);
-    expect(bar?.getAttribute('data-tauri-drag-region')).toBe('');
-    expect(host.querySelector('.lightink-reader-chrome-drag')?.getAttribute('data-tauri-drag-region')).toBe(
-      '',
+    expect(chrome.isRevealed()).toBe(false);
+    expect(bar?.hasAttribute('data-tauri-drag-region')).toBe(false);
+    expect(host.querySelector('.lightink-reader-chrome-drag')?.hasAttribute('data-tauri-drag-region')).toBe(
+      false,
     );
     chrome.reveal();
     for (const button of buttons) {
@@ -267,17 +269,24 @@ describe('createReaderChrome reveal', () => {
     expect(onRevealChange).toHaveBeenLastCalledWith(true);
     const mountCalls = onRevealChange.mock.calls.length;
 
-    clickPage(page, 120);
-    expect(chrome.isRevealed()).toBe(true);
     chrome.reveal();
-    chrome.dismiss();
-    expect(onRevealChange).toHaveBeenLastCalledWith(true);
     expect(onRevealChange.mock.calls.length).toBe(mountCalls);
+
+    clickPage(page, 120);
+    expect(chrome.isRevealed()).toBe(false);
+    expect(onRevealChange).toHaveBeenLastCalledWith(false);
+    expect(onRevealChange.mock.calls.length).toBe(mountCalls + 1);
+
+    chrome.dismiss();
+    expect(onRevealChange.mock.calls.length).toBe(mountCalls + 1);
+
+    chrome.reveal();
+    expect(onRevealChange).toHaveBeenLastCalledWith(true);
+    expect(onRevealChange.mock.calls.length).toBe(mountCalls + 2);
   });
 
   it('uses English chrome labels when locale is en', () => {
-    const { host, page } = mount({ locale: 'en' });
-    clickPage(page, 120);
+    const { host } = mount({ locale: 'en' });
     const actions = ['backToShelf', 'toc', 'typography', 'bookmark', 'search', 'assistant'] as const;
     expect(
       actions.map((action) =>
@@ -308,12 +317,12 @@ describe('createReaderChrome reveal', () => {
     expect(chrome.whisper.hidden).toBe(true);
   });
 
-  it('keeps the chapter footer in scroll mode instead of dropping to the whisper', () => {
+  it('drops to the minimal whisper hairline when dismissed in scroll mode', () => {
     const { host, chrome } = mount();
     host.dataset.readingLayout = 'scroll';
     chrome.dismiss();
-    expect(chrome.footer.hidden).toBe(false);
-    expect(chrome.whisper.hidden).toBe(true);
+    expect(chrome.footer.hidden).toBe(true);
+    expect(chrome.whisper.hidden).toBe(false);
     expect(chrome.footer.querySelector('.lightink-reader-chrome-chapter')).not.toBeNull();
     expect(chrome.footer.querySelector('.lightink-reader-chrome-progress')).not.toBeNull();
   });
@@ -349,6 +358,7 @@ describe('createReaderChrome reveal', () => {
 
   it('does not steal comic page clicks or hover for the flow chrome', () => {
     const { host, chrome } = mount();
+    chrome.dismiss();
     const page = document.createElement('div');
     page.dataset.comicReader = 'true';
     page.className = 'lightink-reader-pages';
@@ -356,16 +366,17 @@ describe('createReaderChrome reveal', () => {
     stubRect(page, { width: 720, height: 400 });
 
     clickPage(page, 120);
-    expect(chrome.isRevealed()).toBe(true);
+    expect(chrome.isRevealed()).toBe(false);
 
     page.dispatchEvent(
       new PointerEvent('pointermove', { bubbles: true, clientX: 80, clientY: 6 }),
     );
-    expect(chrome.isRevealed()).toBe(true);
+    expect(chrome.isRevealed()).toBe(false);
   });
 
-  it('keeps the bars up when the pointer rests near the top or bottom edge', () => {
+  it('reveals the bars when the pointer approaches the top or bottom edge', () => {
     const { host, chrome } = mount();
+    chrome.dismiss();
 
     host.dispatchEvent(
       new PointerEvent('pointermove', { bubbles: true, clientX: 80, clientY: 6 }),
@@ -380,13 +391,14 @@ describe('createReaderChrome reveal', () => {
   });
 
   it('covers the full 24px hover band including the capture dance end at y=22', () => {
-    // 24px 顶部悬停带必须完整覆盖 y≤24（含 22）。看见顶栏不再依赖这次唤出。
     const { host, chrome } = mount();
     expect(READER_CHROME_EDGE_PX).toBe(24);
     const bounds = { top: 0, height: 400 };
     expect(isReaderChromeEdge(22, bounds)).toBe(true);
     expect(isReaderChromeEdge(24, bounds)).toBe(true);
     expect(isReaderChromeEdge(25, bounds)).toBe(false);
+
+    chrome.dismiss();
     host.dispatchEvent(
       new PointerEvent('pointermove', { bubbles: true, clientX: 640, clientY: 22 }),
     );
@@ -396,11 +408,12 @@ describe('createReaderChrome reveal', () => {
     host.dispatchEvent(
       new PointerEvent('pointermove', { bubbles: true, clientX: 640, clientY: 25 }),
     );
-    expect(chrome.isRevealed()).toBe(true);
+    expect(chrome.isRevealed()).toBe(false);
   });
 
   it('reveals at the visible window top after the host has scrolled away', () => {
     const { host, chrome } = mount();
+    chrome.dismiss();
     stubRect(host, { width: 720, height: 4000, top: -2000 });
     host.dispatchEvent(
       new PointerEvent('pointermove', { bubbles: true, clientX: 80, clientY: 8 }),
@@ -696,12 +709,15 @@ describe('createReaderChrome escape is one step', () => {
     expect(chrome.isRevealed()).toBe(true);
   });
 
-  it('leaves the chrome bar up on Escape and still does not return to the shelf', () => {
+  it('hides the revealed chrome bars on Escape before passing through to close the book', () => {
     const { chrome, deps } = mount();
     chrome.reveal();
 
+    expect(chrome.handleEscape()).toBe(true);
+    expect(chrome.isRevealed()).toBe(false);
+    expect(deps.returnToShelf).not.toHaveBeenCalled();
+
     expect(chrome.handleEscape()).toBe(false);
-    expect(chrome.isRevealed()).toBe(true);
     expect(deps.returnToShelf).not.toHaveBeenCalled();
   });
 
@@ -736,8 +752,8 @@ describe('createReaderChrome escape is one step', () => {
   });
 });
 
-describe('createReaderChrome stays expanded', () => {
-  it('stays up after 3.5s idle, including while an overlay is open', () => {
+describe('createReaderChrome immersive auto-hide', () => {
+  it('auto-hides after 3.5s idle on desktop unless an overlay is open', () => {
     vi.useFakeTimers();
     const overlay = { open: false };
     const { chrome } = mount({
@@ -748,7 +764,8 @@ describe('createReaderChrome stays expanded', () => {
     vi.advanceTimersByTime(AUTO_HIDE_MS - 1);
     expect(chrome.isRevealed()).toBe(true);
     vi.advanceTimersByTime(1);
-    expect(chrome.isRevealed()).toBe(true);
+    expect(chrome.isRevealed()).toBe(false);
+    expect(chrome.whisper.hidden).toBe(false);
 
     overlay.open = true;
     chrome.reveal();
@@ -756,7 +773,7 @@ describe('createReaderChrome stays expanded', () => {
     expect(chrome.isRevealed()).toBe(true);
   });
 
-  it('stays up while the pointer rests on the bar or footer and after it leaves', () => {
+  it('stays up while the pointer rests on the bar or footer and auto-hides after it leaves', () => {
     vi.useFakeTimers();
     const { chrome } = mount();
 
@@ -771,7 +788,7 @@ describe('createReaderChrome stays expanded', () => {
 
     chrome.footer.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }));
     vi.advanceTimersByTime(AUTO_HIDE_MS);
-    expect(chrome.isRevealed()).toBe(true);
+    expect(chrome.isRevealed()).toBe(false);
   });
 
   it('stays revealed while the window titlebar is hovered', () => {
@@ -788,7 +805,7 @@ describe('createReaderChrome stays expanded', () => {
     expect(chrome.isRevealed()).toBe(true);
   });
 
-  it('stays revealed after stayRevealed turns false', () => {
+  it('stays revealed while stayRevealed is true and auto-hides after it turns false', () => {
     vi.useFakeTimers();
     let atTop = true;
     const { chrome } = mount({
@@ -800,7 +817,7 @@ describe('createReaderChrome stays expanded', () => {
     atTop = false;
     chrome.syncStayRevealed();
     vi.advanceTimersByTime(AUTO_HIDE_MS);
-    expect(chrome.isRevealed()).toBe(true);
+    expect(chrome.isRevealed()).toBe(false);
   });
 
   it('is already revealed when syncStayRevealed runs at the top of scroll mode', () => {
@@ -866,10 +883,17 @@ describe('createReaderChrome touch mode', () => {
     expect(chrome.isRevealed()).toBe(true);
   });
 
-  it('keeps touch actions on the top bar across center taps', () => {
+  it('toggles touch actions on the top bar across center taps without shifting page geometry', () => {
     vi.useFakeTimers();
     const { host, page, chrome } = mount({ touchMode: true });
     const before = page.getBoundingClientRect();
+
+    clickPage(page, 200);
+    expect(chrome.isRevealed()).toBe(false);
+    expect(chrome.whisper.hidden).toBe(false);
+    const hidden = page.getBoundingClientRect();
+    expect(hidden.top).toBe(before.top);
+    expect(hidden.height).toBe(before.height);
 
     clickPage(page, 200);
     expect(chrome.isRevealed()).toBe(true);
@@ -885,27 +909,20 @@ describe('createReaderChrome touch mode', () => {
     expect(shown.height).toBe(before.height);
     vi.advanceTimersByTime(AUTO_HIDE_MS * 2);
     expect(chrome.isRevealed()).toBe(true);
-
-    clickPage(page, 200);
-    expect(chrome.isRevealed()).toBe(true);
-    for (const action of PRIMARY_TOUCH_ACTIONS) {
-      expect(chrome.bar.contains(actionButton(host, action))).toBe(true);
-      expect(actionButton(host, action).hidden).toBe(false);
-    }
-    const hidden = page.getBoundingClientRect();
-    expect(hidden.top).toBe(before.top);
-    expect(hidden.height).toBe(before.height);
   });
 
-  it('leaves the touch bars up on Escape and does not return to the shelf', () => {
+  it('hides touch bars on Escape before passing through and does not return to the shelf', () => {
     const { chrome, deps } = mount({ touchMode: true });
     chrome.reveal();
     expect(chrome.footer.hidden).toBe(false);
     expect(chrome.whisper.hidden).toBe(true);
 
+    expect(chrome.handleEscape()).toBe(true);
+    expect(chrome.isRevealed()).toBe(false);
+    expect(chrome.whisper.hidden).toBe(false);
+    expect(deps.returnToShelf).not.toHaveBeenCalled();
+
     expect(chrome.handleEscape()).toBe(false);
-    expect(chrome.isRevealed()).toBe(true);
-    expect(chrome.whisper.hidden).toBe(true);
     expect(deps.returnToShelf).not.toHaveBeenCalled();
   });
 
@@ -1113,16 +1130,17 @@ describe('createReaderChrome destroy', () => {
 });
 
 describe('createReaderChrome footer and whisper', () => {
-  it('shows the chapter footer while the bars stay expanded', () => {
+  it('switches between chapter footer and whisper as chrome reveals and dismisses', () => {
     const { chrome } = mount();
     expect(chrome.footer.hidden).toBe(false);
     expect(chrome.whisper.hidden).toBe(true);
 
-    chrome.reveal();
-    expect(chrome.footer.hidden).toBe(false);
-    expect(chrome.whisper.hidden).toBe(true);
-
     chrome.dismiss();
+    expect(chrome.isRevealed()).toBe(false);
+    expect(chrome.footer.hidden).toBe(true);
+    expect(chrome.whisper.hidden).toBe(false);
+
+    chrome.reveal();
     expect(chrome.isRevealed()).toBe(true);
     expect(chrome.footer.hidden).toBe(false);
     expect(chrome.whisper.hidden).toBe(true);
@@ -1409,7 +1427,7 @@ describe('createReaderChrome Markdown 编辑/完成', () => {
     expect(deps.returnToShelf).not.toHaveBeenCalled();
   });
 
-  it('does not hide the bars on a contenteditable body click', () => {
+  it('does not hide the bars on a contenteditable body click while readable prose toggles chrome', () => {
     const { host, chrome } = mount({ touchMode: true });
     const readable = document.createElement('div');
     readable.className = 'ProseMirror lightink-prose';
@@ -1425,13 +1443,13 @@ describe('createReaderChrome Markdown 编辑/完成', () => {
     expect(chrome.isRevealed()).toBe(true);
 
     clickPage(readable, 120);
-    expect(chrome.isRevealed()).toBe(true);
+    expect(chrome.isRevealed()).toBe(false);
   });
 });
 
 
 describe('createReaderChrome setConcealZones (R7 摸鱼接管)', () => {
-  it("'auto' keeps the bars expanded through the old idle window", () => {
+  it("'auto' allows idle auto-hide after the idle window", () => {
     vi.useFakeTimers();
     try {
       const { chrome } = mount();
@@ -1439,8 +1457,9 @@ describe('createReaderChrome setConcealZones (R7 摸鱼接管)', () => {
       chrome.reveal();
       expect(chrome.bar.hidden).toBe(false);
       vi.advanceTimersByTime(AUTO_HIDE_MS);
-      expect(chrome.bar.hidden).toBe(false);
-      expect(chrome.footer.hidden).toBe(false);
+      expect(chrome.bar.hidden).toBe(true);
+      expect(chrome.footer.hidden).toBe(true);
+      expect(chrome.whisper.hidden).toBe(false);
     } finally {
       vi.useRealTimers();
     }
@@ -1495,7 +1514,7 @@ describe('createReaderChrome setConcealZones (R7 摸鱼接管)', () => {
     expect(chrome.footer.getAttribute('aria-hidden')).toBe('false');
   });
 
-  it("returning to 'auto' keeps the bars expanded", () => {
+  it("returning to 'auto' resumes idle auto-hide", () => {
     vi.useFakeTimers();
     try {
       const { chrome } = mount();
@@ -1504,8 +1523,8 @@ describe('createReaderChrome setConcealZones (R7 摸鱼接管)', () => {
       chrome.setConcealZones('auto', 'auto');
       expect(chrome.bar.hidden).toBe(false);
       vi.advanceTimersByTime(AUTO_HIDE_MS);
-      expect(chrome.bar.hidden).toBe(false);
-      expect(chrome.footer.hidden).toBe(false);
+      expect(chrome.bar.hidden).toBe(true);
+      expect(chrome.footer.hidden).toBe(true);
     } finally {
       vi.useRealTimers();
     }

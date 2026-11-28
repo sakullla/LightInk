@@ -1004,23 +1004,6 @@ html[data-android] .lightink-library-edit.lightink-workspace-travel {
   white-space: nowrap;
 }
 
-.lightink-library-smart-type-heading::after {
-  flex: 0 0 auto;
-  width: 10px;
-  height: 10px;
-  background: currentColor;
-  opacity: 0.4;
-  content: '';
-  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='black' d='M9 6l6 6-6 6'/></svg>") center / contain no-repeat;
-  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='black' d='M9 6l6 6-6 6'/></svg>") center / contain no-repeat;
-  transform: rotate(0deg);
-  transition: transform 200ms ease;
-}
-
-.lightink-library-smart-type-heading:not(.is-collapsed)::after {
-  transform: rotate(90deg);
-}
-
 .lightink-library-smart-type-list {
   display: flex;
   flex-direction: column;
@@ -7783,6 +7766,51 @@ html:not([data-android]):not([data-touch-primary])
   font: inherit;
 }
 
+/* 顶栏工作区切换（「编辑」）与导入按钮统一克制桌面质感，去除过重弥散投影，并用细竖线与书库动作分区。 */
+html:not([data-android]):not([data-touch-primary]) .lightink-library-toolbar:not(:empty) {
+  position: relative;
+  margin-left: 4px;
+  padding-left: 10px;
+}
+
+html:not([data-android]):not([data-touch-primary]) .lightink-library-toolbar:not(:empty)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 16px;
+  transform: translateY(-50%);
+  background: color-mix(in srgb, var(--lightink-border) 92%, transparent);
+}
+
+html:not([data-android]):not([data-touch-primary]) .lightink-library-edit.lightink-workspace-travel {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 90%, transparent);
+  border-radius: var(--lightink-radius-control, 8px);
+  background: var(--lightink-bg-elevated);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 5%, transparent);
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+  font-size: 12.5px;
+  font-weight: 550;
+  transition:
+    background-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    border-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    color var(--lightink-duration-fast) var(--lightink-easing-standard);
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library-edit.lightink-workspace-travel:hover:not(:disabled),
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library-edit.lightink-workspace-travel:focus-visible:not(:disabled) {
+  border-color: color-mix(in srgb, var(--lightink-accent) 48%, var(--lightink-border));
+  background: var(--lightink-accent-soft);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 4%, transparent);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
 /* ---- 2. 左栏：清雅安静的索引轨，管理常驻底部 ---- */
 .lightink-library-nav {
   padding: 12px 10px 12px;
@@ -7808,11 +7836,42 @@ html:not([data-android]):not([data-touch-primary])
 
 .lightink-library-pane-heading h2,
 .lightink-library-pane-heading h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: inherit;
   font-size: 10.5px;
   font-weight: 650;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+/* 桌面侧栏分区折叠状态指示：轻柔小箭头，悬停加深、展开旋转 90°。 */
+html:not([data-android]):not([data-touch-primary]) .lightink-library-pane-heading h2::after,
+html:not([data-android]):not([data-touch-primary]) .lightink-library-pane-heading h3::after {
+  content: '';
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  background: currentColor;
+  opacity: 0.42;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='black' d='M9 6l6 6-6 6'/></svg>") center / contain no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='black' d='M9 6l6 6-6 6'/></svg>") center / contain no-repeat;
+  transform: rotate(0deg);
+  transition:
+    transform var(--lightink-duration-fast, 140ms) var(--lightink-easing-standard),
+    opacity var(--lightink-duration-fast, 140ms) var(--lightink-easing-standard);
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library-pane-heading:has(> .lightink-library-collapse-toggle[aria-expanded='true'])
+  :is(h2, h3)::after {
+  transform: rotate(90deg);
+  opacity: 0.65;
+}
+
+html:not([data-android]):not([data-touch-primary]) .lightink-library-pane-heading:hover :is(h2, h3)::after {
+  opacity: 0.85;
 }
 
 .lightink-library-section-icon {
@@ -7821,10 +7880,28 @@ html:not([data-android]):not([data-touch-primary])
   opacity: 0.65;
 }
 
+/* 侧栏阅读状态（全部/在读/读完/未读）与载体类型（文字书/漫画）轻细分界。 */
+.lightink-library-filter-list > [data-shelf-group='text'] {
+  position: relative;
+  margin-top: 10px;
+}
+
+.lightink-library-filter-list > [data-shelf-group='text']::after {
+  content: '';
+  position: absolute;
+  top: -6px;
+  right: 8px;
+  left: 8px;
+  height: 1px;
+  background: color-mix(in srgb, var(--lightink-border) 74%, transparent);
+  pointer-events: none;
+}
+
 .lightink-library-nav-item,
 .lightink-library-source,
 .lightink-library-group,
 .lightink-library-smart-group {
+  position: relative;
   padding: 0 8px;
   border-radius: 7px;
   color: color-mix(in srgb, var(--lightink-fg) 84%, var(--lightink-muted));
@@ -7848,9 +7925,26 @@ html:not([data-android]):not([data-touch-primary]) .lightink-library-smart-group
 .lightink-library-source.is-active {
   border-radius: 7px;
   background: var(--lightink-accent-soft);
-  box-shadow: inset 2.5px 0 0 var(--lightink-accent);
+  box-shadow: none;
   color: var(--lightink-accent-ink, var(--lightink-accent));
   font-weight: 600;
+}
+
+/* 居中圆角强调竖条，避免 inset box-shadow 沿圆角拐出毛刺。 */
+.lightink-library-nav-item.is-active::before,
+.lightink-library-group.is-active::before,
+.lightink-library-smart-group.is-active::before,
+.lightink-library-source.is-active::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 3px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--lightink-accent);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
 .lightink-library-nav-item.is-active .lightink-library-nav-icon,
@@ -7875,6 +7969,10 @@ html:not([data-android]):not([data-touch-primary]) .lightink-library-smart-group
   font-variant-numeric: tabular-nums;
   line-height: 17px;
   text-align: center;
+}
+
+.lightink-library-group-count[data-count='0'] {
+  opacity: 0.5;
 }
 
 .lightink-library-nav-item.is-active .lightink-library-group-count,
@@ -7925,16 +8023,16 @@ html:not([data-android]):not([data-touch-primary])
   display: flex;
   align-items: center;
   width: 100%;
-  max-width: 700px;
+  max-width: none;
   margin: 0;
-  padding: 16px 20px;
+  padding: 14px 20px;
   border: 1px solid color-mix(in srgb, var(--lightink-border) 86%, transparent);
   border-radius: 14px;
   background: var(--lightink-bg-elevated);
   box-shadow:
     0 1px 2px color-mix(in srgb, var(--lightink-fg) 4%, transparent),
     0 12px 28px -20px color-mix(in srgb, var(--lightink-fg) 22%, transparent);
-  gap: 18px;
+  gap: 20px;
   transition:
     border-color var(--lightink-duration-fast) var(--lightink-easing-standard),
     box-shadow var(--lightink-duration-fast) var(--lightink-easing-standard);
@@ -7952,8 +8050,8 @@ html:not([data-android]):not([data-touch-primary])
 html:not([data-android]):not([data-touch-primary])
   .lightink-library[data-library-nav='shelf']
   .lightink-library-continue-open {
-  grid-template-columns: 72px minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: 16px;
   flex: 1 1 auto;
   width: auto;
   max-width: none;
@@ -7963,7 +8061,7 @@ html:not([data-android]):not([data-touch-primary])
   .lightink-library[data-library-nav='shelf']
   .lightink-library-continue
   .lightink-library-cover {
-  width: 72px;
+  width: 68px;
   border-radius: 4px 8px 8px 4px;
   box-shadow:
     inset 1px 0 0 color-mix(in srgb, #fff 20%, transparent),
@@ -7974,17 +8072,42 @@ html:not([data-android]):not([data-touch-primary])
 html:not([data-android]):not([data-touch-primary])
   .lightink-library[data-library-nav='shelf']
   .lightink-library-continue
+  .lightink-library-cover--jacket::before {
+  content: '';
+  position: absolute;
+  inset: 7px 6px 7px 9px;
+  z-index: 2;
+  border: 1px solid hsl(var(--lightink-library-jacket-h) 16% 94% / 0.16);
+  border-radius: 2px 4px 4px 2px;
+  pointer-events: none;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue
   .lightink-library-item-text {
-  gap: 5px;
+  gap: 4px;
   max-width: none;
 }
 
 .lightink-library-resume-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--lightink-accent-ink, var(--lightink-accent));
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.lightink-library-resume-label::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lightink-accent);
+  flex: 0 0 auto;
 }
 
 html:not([data-android]):not([data-touch-primary])
@@ -7994,10 +8117,10 @@ html:not([data-android]):not([data-touch-primary])
   strong {
   -webkit-line-clamp: 1;
   color: var(--lightink-fg-strong, var(--lightink-fg));
-  font-size: clamp(18px, 1.65vw, 22px);
+  font-size: clamp(17px, 1.55vw, 20px);
   font-weight: 660;
   letter-spacing: -0.015em;
-  line-height: 1.24;
+  line-height: 1.28;
 }
 
 html:not([data-android]):not([data-touch-primary])
@@ -8008,10 +8131,20 @@ html:not([data-android]):not([data-touch-primary])
   font-size: 12.5px;
 }
 
+.lightink-library-continue-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 440px;
+  margin-top: 4px;
+}
+
 .lightink-library-continue-meter {
+  flex: 1 1 auto;
   width: min(280px, 100%);
   height: 5px;
-  margin-top: 6px;
+  margin-top: 0;
   border-radius: var(--lightink-radius-pill);
   background: color-mix(in srgb, var(--lightink-border) 74%, var(--lightink-bg-sunken));
 }
@@ -8027,8 +8160,19 @@ html:not([data-android]):not([data-touch-primary])
 .lightink-library-continue-meter > i {
   display: block;
   height: 100%;
+  min-width: 6px;
   border-radius: inherit;
   background: var(--lightink-accent);
+}
+
+.lightink-library-continue-percent {
+  flex: 0 0 auto;
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+  font-family: var(--lightink-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
 html:not([data-android]):not([data-touch-primary])
@@ -8036,7 +8180,7 @@ html:not([data-android]):not([data-touch-primary])
   .lightink-library-continue-cue {
   margin-left: auto;
   min-height: 36px;
-  padding: 6px 20px;
+  padding: 6px 22px;
   border-radius: var(--lightink-radius-control, 8px);
   background: var(--lightink-accent);
   color: var(--lightink-accent-contrast);
@@ -8045,6 +8189,9 @@ html:not([data-android]):not([data-touch-primary])
   box-shadow:
     0 1px 2px color-mix(in srgb, var(--lightink-accent) 28%, transparent),
     0 8px 18px -10px color-mix(in srgb, var(--lightink-accent) 55%, transparent);
+  transition:
+    background-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    transform var(--lightink-duration-fast) var(--lightink-easing-standard);
 }
 
 html:not([data-android]):not([data-touch-primary])
@@ -8060,7 +8207,7 @@ html:not([data-android]):not([data-touch-primary])
   .lightink-library-continue-dismiss {
   top: 10px;
   left: auto;
-  right: 46px;
+  right: 44px;
   width: 26px;
   min-width: 26px;
   height: 26px;
@@ -8074,16 +8221,69 @@ html:not([data-android]):not([data-touch-primary])
   border-radius: var(--lightink-radius-pill);
 }
 
+/* 桌面主卡的更多菜单收进右上角与关闭钮并排，消除「继续」按钮右侧的透明占位空隙。 */
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue
+  > .lightink-library-item-menu {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 2;
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  min-height: 26px;
+  background: color-mix(in srgb, var(--lightink-bg-sunken) 78%, var(--lightink-bg-elevated));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lightink-border) 72%, transparent);
+  pointer-events: none;
+  transition: opacity var(--lightink-duration-fast) var(--lightink-easing-standard);
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue:hover
+  > .lightink-library-item-menu,
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue:focus-within
+  > .lightink-library-item-menu {
+  pointer-events: auto;
+}
+
 
 /* ---- 4. 书架：工作面与书墙 ---- */
 .lightink-library[data-library-nav='shelf'] .lightink-library-home {
-  gap: 24px;
-  padding: 24px var(--lightink-library-pad-x) 72px;
+  gap: 20px;
+  padding: 20px var(--lightink-library-pad-x) 72px;
   background: transparent;
 }
 
+/* 桌面端将「我的书 17」与排序/视图/多选控制条合入同一行，消除冗余纵向空白。 */
 .lightink-library[data-library-nav='shelf'] .lightink-library-home-books {
-  gap: 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 16px;
+  row-gap: 16px;
+}
+
+.lightink-library[data-library-nav='shelf'] .lightink-library-home-books > .lightink-library-shelf-head,
+.lightink-library[data-library-nav='shelf'] .lightink-library-home-books > .lightink-library-wall-heading {
+  grid-column: 1;
+  min-width: 0;
+}
+
+.lightink-library[data-library-nav='shelf'] .lightink-library-home-books > .lightink-library-shelf-controls {
+  grid-column: 2;
+  justify-self: end;
+  padding: 0;
+}
+
+.lightink-library[data-library-nav='shelf'] .lightink-library-home-books > .lightink-library-active-filters,
+.lightink-library[data-library-nav='shelf'] .lightink-library-home-books > .lightink-library-batch-bar,
+.lightink-library[data-library-nav='shelf'] .lightink-library-home-books > .lightink-library-items {
+  grid-column: 1 / -1;
 }
 
 .lightink-library[data-library-nav='shelf'] .lightink-library-home-books .lightink-library-cover-wall,
@@ -8216,11 +8416,11 @@ html:not([data-android]):not([data-touch-primary])
 .lightink-library-item[data-progress-fill] .lightink-library-cover::before,
 .lightink-library-item[data-progress-fill] .lightink-library-cover::after {
   z-index: 3;
-  height: 3px;
+  height: 3.5px;
 }
 
 .lightink-library-item[data-progress-fill] .lightink-library-cover::before {
-  background: rgba(10, 14, 20, 0.38);
+  background: rgba(10, 14, 20, 0.48);
 }
 
 .lightink-library-item[data-progress-fill] .lightink-library-cover::after {
@@ -8342,20 +8542,33 @@ html:not([data-android]):not([data-touch-primary])
   line-height: 1.4;
 }
 
-/* 小封面（继续阅读 / 目录行）保持字母徽记，去掉环纹与印记。 */
+/* 小封面（继续阅读 / 目录行）保持字母徽记，去掉环纹与印记；详情缩略封去掉印记，避免与左上格式角标重叠。 */
 .lightink-library-continue .lightink-library-cover-motif,
 .lightink-library-item--row .lightink-library-cover-motif,
 .lightink-library-continue .lightink-library-cover-imprint,
-.lightink-library-item--row .lightink-library-cover-imprint {
+.lightink-library-item--row .lightink-library-cover-imprint,
+.lightink-library-detail-hero .lightink-library-cover-imprint {
   display: none;
+}
+
+/* 桌面悬停封面卡露出右上「⋯」菜单钮时淡出印记，避免重叠。 */
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library-item-shell:hover
+  .lightink-library-cover-imprint,
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library-item-shell:focus-within
+  .lightink-library-cover-imprint {
+  opacity: 0;
+  transition: opacity var(--lightink-duration-fast) var(--lightink-easing-standard);
 }
 
 .lightink-library-item-shell > .lightink-library-item-menu {
   top: 10px;
   right: 10px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border-strong, var(--lightink-border)) 72%, transparent);
   border-radius: var(--lightink-radius-pill);
-  background: color-mix(in srgb, var(--lightink-bg-elevated) 90%, transparent);
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--lightink-fg) 14%, transparent);
+  background: color-mix(in srgb, var(--lightink-bg-elevated) 92%, transparent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--lightink-fg) 16%, transparent);
   backdrop-filter: blur(8px);
   transition:
     opacity var(--lightink-duration-fast) var(--lightink-easing-standard),
@@ -8537,6 +8750,26 @@ html:not([data-android]):not([data-touch-primary]) .lightink-library-detail-clos
   font-size: 12.5px;
 }
 
+/* 详情内联「编辑标签」改为轻柔胶囊钮，避免裸文本浮在标签芯片下方。 */
+.lightink-library button.lightink-library-detail-tags-edit {
+  align-self: flex-start;
+  min-height: 26px;
+  padding: 2px 10px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 90%, transparent);
+  border-radius: var(--lightink-radius-pill);
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lightink-library button.lightink-library-detail-tags-edit:hover,
+.lightink-library button.lightink-library-detail-tags-edit:focus-visible {
+  border-color: color-mix(in srgb, var(--lightink-accent) 44%, var(--lightink-border));
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
 .lightink-library-summary {
   margin-top: 16px;
   padding: 14px 15px;
@@ -8657,12 +8890,12 @@ html:not([data-android]):not([data-touch-primary]) .lightink-library-detail-clos
 }
 
 /* 宽窗两列设置卡；窄窗自然回落单列。
-   折叠态等宽、展开态跨满两列的重做规则见文件末尾的「书架层」。 */
+   折叠态等高对齐、展开态跨满两列的重做规则见文件末尾的「书架层」。 */
 @media (min-width: 1080px) {
   .lightink-library-manage-home {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
+    align-items: stretch;
   }
 }
 
@@ -9075,7 +9308,7 @@ html:not([data-android]):not([data-touch-primary])
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 2px 2px 4px;
+  padding: 0;
 }
 
 .lightink-library-shelf-controls[hidden] {
@@ -9088,51 +9321,75 @@ html:not([data-android]):not([data-touch-primary])
   gap: 4px;
 }
 
-.lightink-library-sort-select {
+/* 显式限定 .lightink-library select/button (0,2,1) 压过基线 .lightink-library button/select (0,1,1)。 */
+.lightink-library select.lightink-library-sort-select {
+  appearance: none;
+  -webkit-appearance: none;
   height: 30px;
-  padding: 0 26px 0 10px;
+  min-height: 30px;
+  padding: 0 28px 0 11px;
   border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-control, 8px);
-  background: var(--lightink-bg-elevated);
+  background-color: var(--lightink-bg-elevated);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%236b7280' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'><path d='M4.5 6.5L8 10l3.5-3.5'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 13px 13px;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 4%, transparent);
   color: var(--lightink-fg);
   font-size: 12.5px;
   font-weight: 500;
+  line-height: 28px;
   cursor: pointer;
+  transition:
+    border-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    background-color var(--lightink-duration-fast) var(--lightink-easing-standard);
 }
 
-.lightink-library-sort-select:hover {
+.lightink-library select.lightink-library-sort-select:hover {
   border-color: var(--lightink-border-strong, var(--lightink-border));
+  background-color: color-mix(in srgb, var(--lightink-bg-elevated) 92%, var(--lightink-bg-sunken));
 }
 
-.lightink-library-sort-select:focus-visible {
-  outline: 2px solid var(--lightink-accent);
+.lightink-library select.lightink-library-sort-select:focus-visible {
+  border-color: var(--lightink-accent);
+  outline: 2px solid color-mix(in srgb, var(--lightink-accent) 32%, transparent);
   outline-offset: 1px;
 }
 
-.lightink-library-sort-dir {
+.lightink-library button.lightink-library-sort-dir {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 30px;
+  min-width: 30px;
   height: 30px;
+  min-height: 30px;
   padding: 0;
   border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-control, 8px);
   background: var(--lightink-bg-elevated);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 4%, transparent);
   color: var(--lightink-fg);
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
+  transition:
+    border-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    background-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    color var(--lightink-duration-fast) var(--lightink-easing-standard);
 }
 
-.lightink-library-sort-dir:hover {
+.lightink-library button.lightink-library-sort-dir:hover {
   border-color: var(--lightink-border-strong, var(--lightink-border));
-  background: var(--lightink-bg-sunken);
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
 }
 
 .lightink-library-view-mode {
   display: inline-flex;
   align-items: center;
+  height: 30px;
   padding: 2px;
   border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-control, 8px);
@@ -9140,8 +9397,12 @@ html:not([data-android]):not([data-touch-primary])
   gap: 2px;
 }
 
-.lightink-library-view-mode-btn {
-  height: 26px;
+.lightink-library button.lightink-library-view-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  min-height: 24px;
   padding: 0 10px;
   border: 0;
   border-radius: calc(var(--lightink-radius-control, 8px) - 2px);
@@ -9151,36 +9412,56 @@ html:not([data-android]):not([data-touch-primary])
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    color var(--lightink-duration-fast) var(--lightink-easing-standard);
 }
 
-.lightink-library-view-mode-btn.is-active {
+.lightink-library button.lightink-library-view-mode-btn:hover:not(.is-active) {
+  background: color-mix(in srgb, var(--lightink-bg-elevated) 55%, transparent);
+  color: var(--lightink-fg);
+}
+
+.lightink-library button.lightink-library-view-mode-btn.is-active {
   background: var(--lightink-bg-elevated);
   color: var(--lightink-fg-strong, var(--lightink-fg));
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 8%, transparent);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 10%, transparent);
 }
 
-.lightink-library-select-toggle {
+.lightink-library button.lightink-library-select-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 30px;
+  min-height: 30px;
   padding: 0 12px;
   border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-control, 8px);
   background: var(--lightink-bg-elevated);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 4%, transparent);
   color: var(--lightink-fg);
   font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    border-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    background-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    color var(--lightink-duration-fast) var(--lightink-easing-standard);
 }
 
-.lightink-library-select-toggle:hover {
+.lightink-library button.lightink-library-select-toggle:hover {
   border-color: var(--lightink-border-strong, var(--lightink-border));
-  background: var(--lightink-bg-sunken);
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
 }
 
-.lightink-library-select-toggle.is-active {
+.lightink-library button.lightink-library-select-toggle.is-active {
   border-color: var(--lightink-accent);
   background: var(--lightink-accent-soft);
   color: var(--lightink-accent-ink, var(--lightink-accent));
+  font-weight: 600;
 }
 
 /* 聚合筛选芯片条 */
@@ -9255,8 +9536,10 @@ html:not([data-android]):not([data-touch-primary])
   white-space: nowrap;
 }
 
-.lightink-library-active-filters-clear {
-  padding: 4px 10px;
+.lightink-library button.lightink-library-active-filters-clear {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
   border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-control, 8px);
   background: transparent;
@@ -9267,7 +9550,7 @@ html:not([data-android]):not([data-touch-primary])
   cursor: pointer;
 }
 
-.lightink-library-active-filters-clear:hover {
+.lightink-library button.lightink-library-active-filters-clear:hover {
   border-color: var(--lightink-border-strong, var(--lightink-border));
   background: var(--lightink-bg-sunken);
 }
@@ -9305,8 +9588,9 @@ html:not([data-android]):not([data-touch-primary])
   gap: 6px;
 }
 
-.lightink-library-batch-btn {
+.lightink-library button.lightink-library-batch-btn {
   height: 30px;
+  min-height: 30px;
   padding: 0 11px;
   border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-control, 8px);
@@ -9318,22 +9602,22 @@ html:not([data-android]):not([data-touch-primary])
   cursor: pointer;
 }
 
-.lightink-library-batch-btn:hover:not(:disabled) {
+.lightink-library button.lightink-library-batch-btn:hover:not(:disabled) {
   border-color: var(--lightink-border-strong, var(--lightink-border));
   background: var(--lightink-bg-sunken);
 }
 
-.lightink-library-batch-btn:disabled {
+.lightink-library button.lightink-library-batch-btn:disabled {
   opacity: 0.48;
   cursor: not-allowed;
 }
 
-.lightink-library-batch-btn.lightink-library-danger {
+.lightink-library button.lightink-library-batch-btn.lightink-library-danger {
   border-color: color-mix(in srgb, var(--lightink-danger) 40%, var(--lightink-border));
   color: var(--lightink-danger);
 }
 
-.lightink-library-batch-btn.lightink-library-danger:hover:not(:disabled) {
+.lightink-library button.lightink-library-batch-btn.lightink-library-danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--lightink-danger) 10%, var(--lightink-bg-elevated));
 }
 
@@ -9622,27 +9906,35 @@ html:not([data-android]):not([data-touch-primary])
   width: 100%;
 }
 
-.lightink-library-manage-search {
+.lightink-library input.lightink-library-manage-search {
   width: 100%;
   height: 36px;
+  min-height: 36px;
   padding: 0 34px 0 12px;
   border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-control, 8px);
   background: var(--lightink-bg-elevated);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 4%, transparent);
   color: var(--lightink-fg);
   font-size: 13px;
+  transition:
+    border-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    box-shadow var(--lightink-duration-fast) var(--lightink-easing-standard);
 }
 
-.lightink-library-manage-search:focus-visible {
-  outline: 2px solid var(--lightink-accent);
-  outline-offset: 1px;
+.lightink-library input.lightink-library-manage-search:focus-visible {
+  border-color: color-mix(in srgb, var(--lightink-accent) 72%, var(--lightink-border));
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lightink-accent) 14%, transparent);
 }
 
-.lightink-library-manage-search-clear {
+.lightink-library button.lightink-library-manage-search-clear {
   position: absolute;
   right: 6px;
   width: 24px;
+  min-width: 24px;
   height: 24px;
+  min-height: 24px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -9653,40 +9945,50 @@ html:not([data-android]):not([data-touch-primary])
 
 .lightink-library-manage-anchors {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  overflow-x: auto;
   padding-bottom: 2px;
-  scrollbar-width: none;
 }
 
 .lightink-library-manage-anchors::-webkit-scrollbar {
   display: none;
 }
 
-.lightink-library-manage-anchor {
+.lightink-library button.lightink-library-manage-anchor {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
   height: 30px;
-  padding: 0 12px;
+  min-height: 30px;
+  padding: 0 13px;
   border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-pill, 999px);
   background: var(--lightink-bg-elevated);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 3%, transparent);
   color: var(--lightink-muted);
   font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    border-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    background-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    color var(--lightink-duration-fast) var(--lightink-easing-standard);
 }
 
-.lightink-library-manage-anchor:hover {
+.lightink-library button.lightink-library-manage-anchor:hover {
   border-color: var(--lightink-border-strong, var(--lightink-border));
-  color: var(--lightink-fg);
-}
-
-.lightink-library-manage-anchor.is-active {
-  border-color: var(--lightink-accent);
   background: var(--lightink-accent-soft);
   color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+.lightink-library button.lightink-library-manage-anchor.is-active {
+  border-color: color-mix(in srgb, var(--lightink-accent) 55%, var(--lightink-border));
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+  font-weight: 600;
 }
 
 .lightink-library-manage-anchor[hidden],
@@ -9717,8 +10019,9 @@ html:not([data-android]):not([data-touch-primary])
   font-size: 13.5px;
 }
 
-.lightink-library-manage-empty-clear {
+.lightink-library button.lightink-library-manage-empty-clear {
   height: 32px;
+  min-height: 32px;
   padding: 0 14px;
   border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-control, 8px);
@@ -9731,6 +10034,13 @@ html:not([data-android]):not([data-touch-primary])
 
 /* 窄窗（≤640px）紧凑列表与控制条适配 */
 @media (max-width: 640px) {
+  .lightink-library[data-library-nav='shelf'] .lightink-library-home-books > .lightink-library-shelf-head,
+  .lightink-library[data-library-nav='shelf'] .lightink-library-home-books > .lightink-library-wall-heading,
+  .lightink-library[data-library-nav='shelf'] .lightink-library-home-books > .lightink-library-shelf-controls {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+  }
+
   .lightink-library-shelf-controls {
     justify-content: flex-start;
   }
@@ -9751,20 +10061,26 @@ html:not([data-android]):not([data-touch-primary])
 }
 
 /* 触屏端（Android / touch-primary）触控尺寸与锚点胶囊适配 */
-:is(html[data-android], html[data-touch-primary]) .lightink-library-sort-select,
-:is(html[data-android], html[data-touch-primary]) .lightink-library-sort-dir,
-:is(html[data-android], html[data-touch-primary]) .lightink-library-select-toggle,
-:is(html[data-android], html[data-touch-primary]) .lightink-library-batch-btn,
-:is(html[data-android], html[data-touch-primary]) .lightink-library-manage-anchor,
-:is(html[data-android], html[data-touch-primary]) .lightink-library-manage-search {
+:is(html[data-android], html[data-touch-primary]) .lightink-library select.lightink-library-sort-select,
+:is(html[data-android], html[data-touch-primary]) .lightink-library button.lightink-library-sort-dir,
+:is(html[data-android], html[data-touch-primary]) .lightink-library button.lightink-library-select-toggle,
+:is(html[data-android], html[data-touch-primary]) .lightink-library button.lightink-library-batch-btn,
+:is(html[data-android], html[data-touch-primary]) .lightink-library button.lightink-library-manage-anchor,
+:is(html[data-android], html[data-touch-primary]) .lightink-library input.lightink-library-manage-search {
+  height: auto;
   min-height: 44px;
 }
 
-:is(html[data-android], html[data-touch-primary]) .lightink-library-sort-dir {
+:is(html[data-android], html[data-touch-primary]) .lightink-library button.lightink-library-sort-dir {
   min-width: 44px;
 }
 
-:is(html[data-android], html[data-touch-primary]) .lightink-library-view-mode-btn {
+:is(html[data-android], html[data-touch-primary]) .lightink-library .lightink-library-view-mode {
+  height: auto;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-library button.lightink-library-view-mode-btn {
+  height: auto;
   min-height: 40px;
 }
 

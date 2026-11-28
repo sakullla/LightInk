@@ -3402,3 +3402,66 @@ describe('syncSystemBarsVisible', () => {
     ).not.toThrow();
   });
 });
+
+describe('Comic layout and wheel regressions (2026-11)', () => {
+  it('restores fit=screen when leaving strip mode back to paged mode and resets stale scroll offsets', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    sizeCanvas(container, 1400, 900);
+    const handle = await renderCbzInto(await buildCbz(4), container, undefined, {
+      preferenceStorage: pagedStorage({ spread: 'double', fit: 'screen' }),
+    });
+    expect(handle.preferences.fit).toBe('screen');
+
+    handle.setPreferences({ mode: 'strip' });
+    expect(handle.preferences.mode).toBe('strip');
+    expect(handle.preferences.fit).toBe('width');
+
+    const surface = comicSurface(container);
+    surface.scrollTop = 48;
+    handle.setPreferences({ mode: 'paged' });
+    expect(handle.preferences.mode).toBe('paged');
+    expect(handle.preferences.fit).toBe('screen');
+    expect(surface.style.overflow).toBe('hidden');
+    expect(surface.scrollTop).toBe(0);
+    await handle.destroy();
+  });
+
+  it('keeps double-page cropped slots within 50% width and flips immediately on vertical wheel in fit=height', async () => {
+    cropScanResult.insets = { top: 0.05, right: 0.05, bottom: 0.05, left: 0.05 };
+    try {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      sizeCanvas(container, 1400, 900);
+      const handle = await renderCbzInto(await buildCbz(5), container, undefined, {
+        preferenceStorage: pagedStorage({ spread: 'double', fit: 'height', cropMargins: true }),
+      });
+      handle.scrollToPage(2);
+      const visibleSlots = Array.from(
+        container.querySelectorAll<HTMLElement>('.lightink-reader-cbz-slot'),
+      ).filter((slot) => !slot.hidden);
+      expect(visibleSlots).toHaveLength(2);
+      for (const slot of visibleSlots) {
+        if (slot.dataset.comicCropped === 'true') {
+          expect(slot.style.maxWidth).toBe('50%');
+        }
+      }
+
+      // Even if a browser reports a few pixels of vertical rounding overflow in fit=height,
+      // vertical wheel turns the page immediately instead of scrolling a few pixels first.
+      const surface = comicSurface(container);
+      Object.defineProperty(surface, 'clientHeight', { configurable: true, value: 900 });
+      Object.defineProperty(surface, 'scrollHeight', { configurable: true, value: 912 });
+      Object.defineProperty(surface, 'clientWidth', { configurable: true, value: 1400 });
+      Object.defineProperty(surface, 'scrollWidth', { configurable: true, value: 1400 });
+      const beforePage = handle.currentPage;
+      surface.dispatchEvent(
+        new WheelEvent('wheel', { deltaY: 120, deltaX: 0, bubbles: true, cancelable: true }),
+      );
+      expect(handle.currentPage).toBeGreaterThan(beforePage);
+      await handle.destroy();
+    } finally {
+      cropScanResult.insets = null;
+    }
+  });
+});

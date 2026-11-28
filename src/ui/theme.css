@@ -1197,6 +1197,14 @@ html[data-reading-layout='scroll']
 html[data-reading-layout='scroll']
   #lightink-editor-area[data-surface='reader']:has(
     > .lightink-reader [data-comic-reader='true']
+  ),
+#lightink-editor-area[data-surface='reader']:has(
+    .lightink-tab-host:not([style*='display: none'])
+      .lightink-reader[data-reading-layout='scroll']
+      [data-comic-reader='true']
+  ),
+#lightink-editor-area[data-surface='reader']:has(
+    > .lightink-reader[data-reading-layout='scroll'] [data-comic-reader='true']
   ) {
   overflow: hidden;
 }
@@ -1209,7 +1217,17 @@ html[data-reading-layout='scroll']
 html[data-reading-layout='scroll']:has(
     .lightink-tab-host:not([style*='display: none']) [data-comic-reader='true']
   )
-  .lightink-tab-host.lightink-tab-host--reader {
+  .lightink-tab-host.lightink-tab-host--reader,
+#lightink-editor-area[data-surface='reader']:has(
+    .lightink-tab-host:not([style*='display: none'])
+      .lightink-reader[data-reading-layout='scroll']
+      [data-comic-reader='true']
+  )
+  .lightink-tab-host,
+#lightink-editor-area[data-surface='reader']:has(
+    > .lightink-reader[data-reading-layout='scroll'] [data-comic-reader='true']
+  )
+  .lightink-tab-host {
   height: 100%;
   min-height: 0;
 }
