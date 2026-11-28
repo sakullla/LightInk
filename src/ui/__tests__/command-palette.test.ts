@@ -123,6 +123,7 @@ function sampleItems(spies: Record<string, () => void> = {}): CommandPaletteItem
 
 afterEach(() => {
   document.body.replaceChildren();
+  document.body.removeAttribute('style');
   document.documentElement.removeAttribute('data-theme');
   document.documentElement.removeAttribute('style');
 });
@@ -615,12 +616,14 @@ function createShelfThemeStorage(themeId: string): LibraryThemeStorage {
 }
 
 describe('resolveSyncPanelThemeHost & WebDAV Sync Panel surface theming', () => {
-  it('adopts Dark Markdown Editor root tokens even when a hidden Sepia reader tab host exists', () => {
+  it('adopts Dark Markdown Editor body tokens and foreground color even when a hidden Sepia reader tab host exists', () => {
     document.documentElement.dataset.theme = 'dark';
     document.documentElement.style.setProperty('--lightink-bg', '#171614');
     document.documentElement.style.setProperty('--lightink-bg-elevated', '#211f1c');
     document.documentElement.style.setProperty('--lightink-fg', '#e6e1d8');
     document.documentElement.style.colorScheme = 'dark';
+    document.documentElement.style.color = 'rgb(255, 255, 255)';
+    document.body.style.color = 'rgb(230, 225, 216)';
 
     const app = document.createElement('div');
     app.id = 'app';
@@ -637,7 +640,7 @@ describe('resolveSyncPanelThemeHost & WebDAV Sync Panel surface theming', () => 
     document.body.appendChild(app);
 
     const themeHost = resolveSyncPanelThemeHost(document, 'editor');
-    expect(themeHost).toBe(document.documentElement);
+    expect(themeHost).toBe(document.body);
 
     showSyncPanel(
       createSyncPanelTestDeps({
@@ -653,15 +656,18 @@ describe('resolveSyncPanelThemeHost & WebDAV Sync Panel surface theming', () => 
     expect(overlay!.style.getPropertyValue('--lightink-bg')).toBe('#171614');
     expect(overlay!.style.getPropertyValue('--lightink-bg-elevated')).toBe('#211f1c');
     expect(overlay!.style.getPropertyValue('--lightink-fg')).toBe('#e6e1d8');
+    expect(overlay!.style.color).toBe('rgb(230, 225, 216)');
     expect(overlay!.style.colorScheme).toBe('dark');
   });
 
-  it('adopts Dark Markdown Editor root tokens with no book open instead of falling back to light shelf theme', () => {
-    document.documentElement.dataset.theme = 'dark';
-    document.documentElement.style.setProperty('--lightink-bg', '#171614');
-    document.documentElement.style.setProperty('--lightink-bg-elevated', '#211f1c');
-    document.documentElement.style.setProperty('--lightink-fg', '#e6e1d8');
-    document.documentElement.style.colorScheme = 'dark';
+  it('adopts Dark Markdown Editor body foreground color with no book open and on custom dark themes without color-scheme: dark', () => {
+    // Custom dark theme on <html> without `color-scheme: dark`: <html> still has default black CanvasText,
+    // while <body> resolves `color: var(--lightink-fg)` from theme.css.
+    document.documentElement.style.setProperty('--lightink-bg', '#121417');
+    document.documentElement.style.setProperty('--lightink-bg-elevated', '#1c2026');
+    document.documentElement.style.setProperty('--lightink-fg', '#dde3ea');
+    document.documentElement.style.color = 'rgb(0, 0, 0)';
+    document.body.style.color = 'rgb(221, 227, 234)';
 
     const app = document.createElement('div');
     app.id = 'app';
@@ -669,8 +675,8 @@ describe('resolveSyncPanelThemeHost & WebDAV Sync Panel surface theming', () => 
     document.body.appendChild(app);
 
     const themeHost = resolveSyncPanelThemeHost(document, 'editor');
-    expect(themeHost).toBe(document.documentElement);
-    expect(resolveSyncPanelThemeHost(document)).toBe(document.documentElement);
+    expect(themeHost).toBe(document.body);
+    expect(resolveSyncPanelThemeHost(document)).toBe(document.body);
 
     showSyncPanel(
       createSyncPanelTestDeps({
@@ -683,9 +689,9 @@ describe('resolveSyncPanelThemeHost & WebDAV Sync Panel surface theming', () => 
     expect(overlay).not.toBeNull();
     expect(overlay!.dataset.libraryTheme).toBeUndefined();
     expect(overlay!.dataset.readerTheme).toBeUndefined();
-    expect(overlay!.style.getPropertyValue('--lightink-bg-elevated')).toBe('#211f1c');
-    expect(overlay!.style.getPropertyValue('--lightink-fg')).toBe('#e6e1d8');
-    expect(overlay!.style.colorScheme).toBe('dark');
+    expect(overlay!.style.getPropertyValue('--lightink-bg-elevated')).toBe('#1c2026');
+    expect(overlay!.style.getPropertyValue('--lightink-fg')).toBe('#dde3ea');
+    expect(overlay!.style.color).toBe('rgb(221, 227, 234)');
   });
 
   it('resolves visible shelf or visible reader surface while ignoring hidden background reader tabs', () => {

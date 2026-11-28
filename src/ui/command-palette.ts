@@ -536,9 +536,10 @@ export function canTogglePaletteTheme(ctx: PaletteCommandAvailabilityContext): b
 
 /**
  * Resolve `themeHost` for `showSyncPanel` so the modal matches the active workspace surface:
- * - Editor surface (or `#app.is-workspace-editor`): pass `doc.documentElement` so
- *   `applySyncPanelSurfaceTheme` adopts active root editor tokens (dark/light) instead of
- *   falling back to the shelf library theme or picking up hidden background reader tabs.
+ * - Editor surface (or `#app.is-workspace-editor`): pass `doc.body` (falling back to
+ *   `doc.documentElement`) so `applySyncPanelSurfaceTheme` inherits all root editor tokens,
+ *   `color-scheme`, AND `body`'s resolved `color: var(--lightink-fg)` instead of UA `CanvasText`
+ *   on `<html>`, shelf library fallback, or hidden background reader tabs.
  * - Shelf / Reader surfaces: delegate to `inferDialogThemeHost(doc)` which skips hidden
  *   tab hosts (`[hidden]` / `display: none`) and resolves the visible shelf or reader surface.
  */
@@ -548,7 +549,7 @@ export function resolveSyncPanelThemeHost(
 ): HTMLElement | undefined {
   const app = typeof doc.getElementById === 'function' ? doc.getElementById('app') : null;
   if (surface === 'editor' || (app !== null && app.classList.contains('is-workspace-editor'))) {
-    return doc.documentElement ?? undefined;
+    return doc.body ?? doc.documentElement ?? undefined;
   }
   return inferDialogThemeHost(doc) ?? undefined;
 }
