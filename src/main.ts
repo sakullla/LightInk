@@ -123,6 +123,8 @@ import {
   applyMarkdownDocumentLayout,
   applyReaderDocumentLayout,
   loadReaderLayout,
+  saveReaderLayout,
+  toggleReaderFlowLayout,
 } from './reader/reader-layout.js';
 import {
   adoptLibraryOverlayTheme,
@@ -139,9 +141,16 @@ import {
   type AutosaveController,
 } from './tabs/autosave.js';
 import type { CloseChoice, MarkdownTabState, ReaderTabState, TabState } from './tabs/types.js';
-import { createStyleTagSlot, ThemeService } from './theme/theme-service.js';
+import { BUILTIN_THEMES, createStyleTagSlot, ThemeService } from './theme/theme-service.js';
 import type { CheatBinding } from './ui/help-cheatsheet.js';
-import { createAppShell } from './ui/app-shell.js';
+import { abbreviatePath, createAppShell, pathDirName } from './ui/app-shell.js';
+import {
+  createCommandPalette,
+  type CommandPaletteHandle,
+  type CommandPaletteItem,
+  type CommandPaletteLabels,
+  type CommandPaletteMode,
+} from './ui/command-palette.js';
 import {
   applyMarkdownOpenSurface,
   applyWorkspaceVisibility,
@@ -212,6 +221,9 @@ import {
 import { loadChromePinPrefs } from './ui/chrome-prefs.js';
 import {
   ShortcutRegistry,
+  hasActiveModalOverlay,
+  isImeComposing,
+  isModalTarget,
   pagingShouldIgnoreTarget,
   wheelHitsPinnedReaderOverlay,
   wheelPagingShouldIgnoreEvent,
@@ -295,6 +307,7 @@ import './ui/theme.css';
 import './ui/toast.css';
 import './ui/tooltip.css';
 import './ui/help-guide.css';
+import './ui/command-palette.css';
 import './ui/window-titlebar.css';
 import './ui/tabbar.css';
 import './library/library.css';
@@ -2855,6 +2868,7 @@ shell = createAppShell(
       onOpenAssistant: () => openEditorAssistant(),
       fetchAssistantConfigured: async () => (await invokeAiTranslateConfig()).configured,
     }),
+    onOpenCommandPalette: () => openCommandPalette('commands'),
     onEnterReaderHome: () => {
       workspace.enterReaderHome();
       if (isAndroidApp || isTouchPrimary) {
@@ -4011,6 +4025,9 @@ function ensureLibraryView(): LibraryView {
         }),
     // R3：桌面、Android 与触屏手机共用 LibraryView 的书库助手打开任务流。
     onOpenAssistant: () => ensureShelfAssistant().open(),
+    // R6：书架顶栏命令面板入口（与 Ctrl+Shift+P 共用）。
+    onOpenCommandPalette: () => openCommandPalette('commands'),
+    formatShortcut: (combo) => formatShortcutLabel(combo, isMac),
     webdavSource: webDavSourceClient,
     // R7：通用书源管理（添加/编辑/导入/导出/启停/自检/搜索），入口在 sources 分区。
     bookSources: bookSourceClient,
@@ -4303,6 +4320,395 @@ document.addEventListener(OPEN_ABOUT_EVENT, () => {
     labels: () => buildAboutDialogLabels((key, vars) => i18n.t(key, vars)),
   });
 });
+
+// ── R6：全局快速切换（Ctrl+P）与命令面板（Ctrl+Shift+P / >）────────────────
+function buildCommandPaletteLabels(): CommandPaletteLabels {
+  return {
+    title: i18n.t('palette.title'),
+    quickTitle: i18n.t('palette.quickTitle'),
+    placeholderQuick: i18n.t('palette.placeholder.quick'),
+    placeholderCommands: i18n.t('palette.placeholder.commands'),
+    empty: i18n.t('palette.empty'),
+    loading: i18n.t('palette.loading'),
+    hint: i18n.t('palette.hint'),
+    closeLabel: i18n.t('dialog.close'),
+    categories: {
+      tabs: i18n.t('palette.category.tabs'),
+      books: i18n.t('palette.category.books'),
+      recents: i18n.t('palette.category.recents'),
+      commands: i18n.t('palette.category.commands'),
+    },
+  };
+}
+
+function buildCommandPaletteCommands(): CommandPaletteItem[] {
+  const surface = workspace.snapshot().surface;
+  const sc = (combo: string): string => formatShortcutLabel(combo, isMac);
+  const commands: CommandPaletteItem[] = [
+    {
+      id: 'cmd:go-shelf',
+      category: 'commands',
+      title: i18n.t('palette.cmd.goShelf'),
+      keywords: ['shelf', 'library', 'home', '书架', '书库'],
+      available: () => surface !== 'shelf',
+      priority: 95,
+      run: () => {
+        workspace.enterReaderHome();
+        if (isAndroidApp || isTouchPrimary) {
+          void ensureLibraryView().show();
+        }
+      },
+    },
+    {
+      id: 'cmd:go-editor',
+      category: 'commands',
+      title: i18n.t('palette.cmd.goEditor'),
+      keywords: ['editor', 'markdown', 'write', '编辑', '写作'],
+      available: () => !isAndroidApp && surface !== 'editor',
+      priority: 92,
+      run: () => {
+        workspace.enterEditor();
+      },
+    },
+    {
+      id: 'cmd:open-manage',
+      category: 'commands',
+      title: i18n.t('palette.cmd.openManage'),
+      keywords: ['manage', 'settings', 'preferences', '管理', '设置'],
+      priority: 86,
+      run: () => {
+        workspace.returnToShelf();
+        const view = ensureLibraryView();
+        void view.show().then(() => {
+          view.element
+            .querySelector<HTMLButtonElement>('.lightink-library-manage-entry')
+            ?.click();
+        });
+      },
+    },
+    {
+      id: 'cmd:import-books',
+      category: 'commands',
+      title: i18n.t('palette.cmd.importBooks'),
+      keywords: ['import', 'book', 'epub', 'pdf', 'cbz', '导入', '书籍'],
+      priority: 84,
+      run: async () => {
+        const imported = await importLocalLibraryItem();
+        if (imported !== null) {
+          await libraryView?.refresh();
+        }
+      },
+    },
+    {
+      id: 'cmd:new-doc',
+      category: 'commands',
+      title: i18n.t('palette.cmd.newDoc'),
+      keywords: ['new', 'markdown', 'document', 'note', '新建', '文档'],
+      shortcut: sc('Ctrl+N'),
+      available: () => !isAndroidApp,
+      priority: 82,
+      run: () => {
+        workspace.enterEditor();
+        void manager.newTab();
+      },
+    },
+    {
+      id: 'cmd:open-file',
+      category: 'commands',
+      title: i18n.t('palette.cmd.openFile'),
+      keywords: ['open', 'file', '打开', '文件'],
+      shortcut: sc('Ctrl+O'),
+      available: () => !isAndroidApp,
+      priority: 80,
+      run: () => void openViaDialog(),
+    },
+    {
+      id: 'cmd:open-sync',
+      category: 'commands',
+      title: i18n.t('palette.cmd.openSync'),
+      keywords: ['webdav', 'sync', '同步'],
+      priority: 76,
+      run: () => openWebDavSyncPanel(),
+    },
+    {
+      id: 'cmd:open-assistant',
+      category: 'commands',
+      title: i18n.t('palette.cmd.openAssistant'),
+      keywords: ['ai', 'assistant', 'chat', '助手'],
+      priority: 74,
+      run: () => {
+        const currentSurface = workspace.snapshot().surface;
+        if (currentSurface === 'editor' && !isAndroidApp) {
+          openEditorAssistant();
+          return;
+        }
+        if (currentSurface === 'reader') {
+          const readerBtn = activeReaderTab()?.hostElement.querySelector<HTMLButtonElement>(
+            '.lightink-reader-chrome-action--assistant',
+          );
+          if (readerBtn !== null && readerBtn !== undefined) {
+            readerBtn.click();
+            return;
+          }
+        }
+        ensureShelfAssistant().open();
+      },
+    },
+    {
+      id: 'cmd:toggle-theme',
+      category: 'commands',
+      title: i18n.t('palette.cmd.toggleTheme'),
+      keywords: ['theme', 'dark', 'light', '主题', '浅色', '深色'],
+      shortcut: sc('Ctrl+J'),
+      priority: 70,
+      run: () => {
+        themeService.toggle();
+      },
+    },
+    ...BUILTIN_THEMES.map((theme) => ({
+      id: `cmd:theme-${theme.id}`,
+      category: 'commands' as const,
+      title: i18n.t('palette.cmd.themePreset', { theme: i18n.t(`theme.${theme.id}`) }),
+      keywords: ['theme', theme.id, i18n.t(`theme.${theme.id}`), '主题'],
+      available: () => !isAndroidApp && themeService.currentThemeId !== theme.id,
+      priority: 62,
+      run: () => {
+        themeService.apply(theme.id);
+      },
+    })),
+    {
+      id: 'cmd:toggle-layout',
+      category: 'commands',
+      title: i18n.t('palette.cmd.toggleLayout'),
+      keywords: ['layout', 'scroll', 'paginated', '翻页', '滚动', '布局'],
+      shortcut: sc('Ctrl+M'),
+      available: () => !isAndroidApp || surface === 'reader',
+      priority: 60,
+      run: () => {
+        if (workspace.mode === 'reader') {
+          const next = toggleReaderFlowLayout(loadReaderLayout(syncableStorage));
+          saveReaderLayout(syncableStorage, next);
+          shell.refreshReaderPreferences();
+          return;
+        }
+        toggleReadingLayoutMode();
+      },
+    },
+    {
+      id: 'cmd:toggle-outline',
+      category: 'commands',
+      title: i18n.t('palette.cmd.toggleOutline'),
+      keywords: ['outline', 'toc', '大纲', '目录'],
+      shortcut: sc('Ctrl+Shift+L'),
+      available: () => !isAndroidApp && surface === 'editor',
+      priority: 58,
+      run: () => outline.toggleCollapse(),
+    },
+    {
+      id: 'cmd:toggle-source-mode',
+      category: 'commands',
+      title: i18n.t('palette.cmd.toggleSourceMode'),
+      keywords: ['source', 'markdown', '源码'],
+      shortcut: sc('Ctrl+/'),
+      available: () => !isAndroidApp && activeMarkdownTab() !== null,
+      priority: 56,
+      run: () => toggleActiveSourceMode(),
+    },
+    {
+      id: 'cmd:toggle-status-bar',
+      category: 'commands',
+      title: i18n.t('palette.cmd.toggleStatusBar'),
+      keywords: ['status', 'word count', '状态栏', '字数'],
+      available: () => !isAndroidApp,
+      priority: 54,
+      run: () => {
+        statusBar?.toggle();
+      },
+    },
+    {
+      id: 'cmd:toggle-fullscreen',
+      category: 'commands',
+      title: i18n.t('palette.cmd.toggleFullscreen'),
+      keywords: ['fullscreen', '全屏'],
+      shortcut: sc('F11'),
+      available: () => !isAndroidApp,
+      priority: 52,
+      run: () => void enterOrExitFullscreen(),
+    },
+    {
+      id: 'cmd:open-cheatsheet',
+      category: 'commands',
+      title: i18n.t('palette.cmd.openCheatsheet'),
+      keywords: ['shortcuts', 'keys', 'cheatsheet', '快捷键', '速查'],
+      available: () => !isAndroidApp,
+      priority: 48,
+      run: () => shell.openCheatsheet(),
+    },
+    {
+      id: 'cmd:open-help-guide',
+      category: 'commands',
+      title: i18n.t('palette.cmd.openHelpGuide'),
+      keywords: ['help', 'guide', '使用指南', '帮助'],
+      priority: 46,
+      run: () => {
+        document.dispatchEvent(new CustomEvent(OPEN_HELP_GUIDE_EVENT));
+      },
+    },
+    {
+      id: 'cmd:open-onboarding',
+      category: 'commands',
+      title: i18n.t('palette.cmd.openOnboarding'),
+      keywords: ['onboarding', 'welcome', '上手引导', '引导'],
+      priority: 44,
+      run: () => {
+        document.dispatchEvent(new CustomEvent(OPEN_ONBOARDING_EVENT));
+      },
+    },
+    {
+      id: 'cmd:open-about',
+      category: 'commands',
+      title: i18n.t('palette.cmd.openAbout'),
+      keywords: ['about', 'version', '关于', '版本'],
+      priority: 42,
+      run: () => {
+        document.dispatchEvent(new CustomEvent(OPEN_ABOUT_EVENT));
+      },
+    },
+    {
+      id: 'cmd:switch-locale',
+      category: 'commands',
+      title: i18n.t('palette.cmd.switchLocale'),
+      keywords: ['language', 'locale', 'english', '中文', '语言'],
+      priority: 40,
+      run: () => {
+        i18n.setLocale(i18n.locale === 'en' ? 'zh-CN' : 'en');
+        refreshLocalizedSurfaces(true);
+      },
+    },
+  ];
+  return commands;
+}
+
+async function collectCommandPaletteItems(
+  mode: CommandPaletteMode,
+): Promise<CommandPaletteItem[]> {
+  const commands = buildCommandPaletteCommands();
+  if (mode === 'commands') {
+    return commands;
+  }
+
+  const items: CommandPaletteItem[] = [];
+  const openPaths = new Set<string>();
+
+  // 1. Open tabs (skip desktop Markdown tabs on Android).
+  for (const tab of manager?.tabList ?? []) {
+    if (isAndroidApp && tab.kind === 'markdown') continue;
+    if (tab.filePath !== null && tab.filePath !== '') {
+      openPaths.add(tab.filePath);
+    }
+    const isActive = tab.id === manager?.activeTabId;
+    const subtitleDir = tab.filePath ? pathDirName(tab.filePath) : '';
+    const badge = isActive
+      ? i18n.t('palette.badge.active')
+      : tab.kind === 'markdown' && tab.dirty
+        ? i18n.t('palette.badge.dirty')
+        : tab.kind === 'reader'
+          ? i18n.t('palette.badge.reader')
+          : i18n.t('palette.badge.editor');
+    items.push({
+      id: `tab:${tab.id}`,
+      category: 'tabs',
+      title: tab.title,
+      subtitle: subtitleDir === '' ? undefined : abbreviatePath(subtitleDir),
+      keywords: tab.filePath ? [tab.filePath] : undefined,
+      badge,
+      priority: isActive ? 100 : 50,
+      run: () => {
+        manager.switchTab(tab.id);
+        if (tab.kind === 'markdown') {
+          applyMarkdownOpenSurface(workspace, isImmersiveMarkdownPlatform());
+        } else {
+          workspace.openBook();
+          workspace.enterReader();
+        }
+      },
+    });
+  }
+
+  // 2. Library books + 3. Recent documents (loaded in parallel).
+  const [books, recents] = await Promise.all([
+    libraryClient.listItems().catch(() => []),
+    !isAndroidApp && isTauriRuntime()
+      ? invoke<string[]>('list_recents').catch(() => [] as string[])
+      : Promise.resolve([] as string[]),
+  ]);
+
+  const sortedBooks = [...books].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  for (const book of sortedBooks) {
+    const authors = Array.isArray(book.authors) ? book.authors.filter(Boolean).join(', ') : '';
+    const subtitleParts: string[] = [];
+    if (authors !== '') subtitleParts.push(authors);
+    if (book.series !== undefined && book.series.trim() !== '') {
+      subtitleParts.push(book.series.trim());
+    }
+    const ext = book.extension?.trim().toUpperCase();
+    items.push({
+      id: `book:${book.id}`,
+      category: 'books',
+      title: book.title,
+      subtitle: subtitleParts.join(' · ') || undefined,
+      keywords: [
+        ...(Array.isArray(book.authors) ? book.authors : []),
+        ...(book.series ? [book.series] : []),
+        ...(Array.isArray(book.subjects) ? book.subjects : []),
+        ...(book.extension ? [book.extension] : []),
+      ],
+      badge: ext || undefined,
+      priority: book.updatedAt ?? 0,
+      run: () => void openLibraryItem({ item: book }),
+    });
+  }
+
+  for (const path of recents) {
+    if (openPaths.has(path)) continue;
+    const dir = pathDirName(path);
+    items.push({
+      id: `recent:${path}`,
+      category: 'recents',
+      title: displayNameOfPath(path),
+      subtitle: dir === '' ? undefined : abbreviatePath(dir),
+      keywords: [path],
+      run: () => void openPathByKind(path),
+    });
+  }
+
+  items.push(...commands);
+  return items;
+}
+
+let commandPalette: CommandPaletteHandle | null = null;
+
+function ensureCommandPalette(): CommandPaletteHandle {
+  if (commandPalette === null) {
+    commandPalette = createCommandPalette({
+      doc: document,
+      getLabels: buildCommandPaletteLabels,
+      getItems: collectCommandPaletteItems,
+      onError: (error) => {
+        appToast(
+          'error',
+          i18n.t('palette.title'),
+          error instanceof Error ? error.message : String(error),
+        );
+      },
+    });
+  }
+  return commandPalette;
+}
+
+function openCommandPalette(mode: CommandPaletteMode = 'quick'): void {
+  ensureCommandPalette().open(mode);
+}
 
 // 外壳/菜单/标题栏按默认 shelf 表面就位；书架本体由 bootstrap 落定启动表面后再建。
 applyWorkspaceState();
@@ -5030,10 +5436,18 @@ function openReplacePanel(): void {
 document.addEventListener(
   'keydown',
   (event) => {
+    if (isImeComposing(event)) return;
+    if (isModalTarget(event.target) || hasActiveModalOverlay()) return;
     const mod = event.ctrlKey || event.metaKey;
     if (!mod || event.shiftKey) return;
     const key = event.key.toLowerCase();
     if (!event.altKey && key === 'f') {
+      if (workspace.snapshot().surface === 'shelf') {
+        if (libraryView?.focusSearch() === true) {
+          event.preventDefault();
+        }
+        return;
+      }
       event.preventDefault();
       // reader 标签活动时打开阅读器搜索面板，编辑标签走原查找面板。
       const readerTab = activeReaderTab();
@@ -5059,6 +5473,8 @@ document.addEventListener(
 // R6：Android 阅读侧裁剪——编辑器专属快捷键（新建/打开/保存/插入/大纲/
 // 源码模式/标签切换/编辑器阅读布局）不注册；桌面注册表逐项保持现状。
 const shortcuts = new ShortcutRegistry({
+  'quick-switcher': () => openCommandPalette('quick'),
+  'command-palette': () => openCommandPalette('commands'),
   // T6/R9：编辑器关闭活动标签，复用 closeTab 的未保存确认（与点标签关闭按钮
   // 同路径：先提交源码态编辑，再 closeTab）。阅读器态：无打开书时空操作；
   // 有打开书时与合书一样只回书架。注：WebView2 可能由外壳吞掉 Ctrl+W。
@@ -5156,7 +5572,7 @@ function consumeLayeredEscapeLeftover(): boolean {
 }
 
 document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || event.defaultPrevented) {
+  if (isImeComposing(event) || event.key !== 'Escape' || event.defaultPrevented) {
     return;
   }
   if (consumeLayeredEscapeLeftover()) {
@@ -5491,6 +5907,7 @@ function shutdown(): void {
   applicationStateSync?.dispose();
   displayScale.dispose();
   wheelZoom.dispose();
+  commandPalette?.destroy();
 }
 
 installApplicationCloseProtection();

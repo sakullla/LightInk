@@ -51,8 +51,13 @@ import { DEFAULT_FONT_SCALE, formatFontScaleLabel } from './font-scale.js';
 import { renderCheatsheet, type CheatBinding } from './help-cheatsheet.js';
 import { OPEN_HELP_GUIDE_EVENT } from './help-guide.js';
 import { createMenuBar, type Menu, type MenuItem } from './menus.js';
+import {
+  adoptDialogSurfaceTheme,
+  clearDialogSurfaceTheme,
+  inferDialogThemeHost,
+} from './confirm-dialog.js';
 import { labelModal, mountModalFocus } from './modal-focus.js';
-import { matchEvent } from './shortcuts.js';
+import { hasActiveModalOverlay, matchEvent } from './shortcuts.js';
 import { createWindowTitlebar, type WindowTitlebar } from './window-titlebar.js';
 import { isTouchPrimary } from './mobile-platform.js';
 import {
@@ -223,11 +228,12 @@ export interface AppShellActions {
   isEditorEntrySuppressed?(): boolean;
   /** Editor labeled「阅读/书架」: always land on the shelf cover wall. */
   onEnterReaderHome?(): void;
-  /**
-   * R3：编辑器 chrome 助手入口。缺省（Android/未接线）不渲染按钮；提供时
+  /** R3：编辑器 chrome 助手入口。缺省（Android/未接线）不渲染按钮；提供时
    * 点击唤起编辑器助手（无活动文档由宿主空操作，按钮同时随活动文档显隐）。
    */
   onOpenAssistant?(): void;
+  /** R6：打开全局命令面板（缺省时不渲染菜单/顶栏入口，保持既有测试契约）。 */
+  onOpenCommandPalette?(): void;
   /** Saved provider readiness; the editor entry stays hidden until this resolves true. */
   fetchAssistantConfigured?(): Promise<boolean>;
   /** True when reader workspace is showing an open book, not the shelf. */
@@ -415,6 +421,8 @@ export interface AppShell {
   toggleChromePinned(): boolean;
   /** Rebuild menu bar labels/items after language switch. */
   rebuildMenus(): void;
+  /** Open the keyboard shortcuts cheatsheet modal (used by Help menu and command palette). */
+  openCheatsheet(): void;
   /** Re-read synchronized reader layout/typography/theme fields and apply them. */
   refreshReaderPreferences(): void;
   /**
@@ -1007,6 +1015,17 @@ export function buildMenus(actions: AppShellActions): Menu[] {
       id: 'view',
       label: () => t('menu.view'),
       items: [
+        ...(actions.onOpenCommandPalette === undefined
+          ? []
+          : [
+              menuItem(
+                'view-command-palette',
+                () => t('palette.title'),
+                () => actions.onOpenCommandPalette?.(),
+                sc(actions, 'Ctrl+Shift+P'),
+              ),
+              separator('view-palette-sep'),
+            ]),
         // R6：Android 阅读侧裁剪——编辑器入口项不渲染（桌面保留原顺序）。
         ...(actions.isEditorEntrySuppressed?.() === true
           ? []
@@ -1325,6 +1344,17 @@ export function createAppShell(
   newTabBtn.textContent = '+';
   newTabBtn.addEventListener('click', () => actions.onNew());
 
+  const commandPaletteEnabled = actions.onOpenCommandPalette !== undefined;
+  const commandPaletteBtn = document.createElement('button');
+  commandPaletteBtn.type = 'button';
+  commandPaletteBtn.id = 'lightink-command-palette-trigger';
+  commandPaletteBtn.className = 'lightink-command-palette-trigger';
+  commandPaletteBtn.textContent = '⌘';
+  commandPaletteBtn.hidden = true;
+  if (commandPaletteEnabled) {
+    commandPaletteBtn.addEventListener('click', () => actions.onOpenCommandPalette?.());
+  }
+
   const enterReaderHomeBtn = document.createElement('button');
   enterReaderHomeBtn.type = 'button';
   enterReaderHomeBtn.id = 'lightink-enter-reader-home';
@@ -1411,6 +1441,16 @@ export function createAppShell(
         : newTabRaw;
     newTabBtn.title = newTabLabel;
     newTabBtn.setAttribute('aria-label', newTabLabel);
+    if (commandPaletteEnabled) {
+      const shortcut = sc(actions, 'Ctrl+Shift+P');
+      const raw = actions.t('palette.triggerWithShortcut', { shortcut });
+      const paletteLabel =
+        raw === 'palette.triggerWithShortcut'
+          ? `${locale === 'en' ? 'Command Palette' : '命令面板'} (${shortcut})`
+          : raw;
+      commandPaletteBtn.title = paletteLabel;
+      commandPaletteBtn.setAttribute('aria-label', paletteLabel);
+    }
     if (editorAssistantEnabled) {
       const assistantLabel = locale === 'en' ? 'Assistant' : '助手';
       editorAssistantBtn.textContent = assistantLabel;
@@ -1467,7 +1507,11 @@ export function createAppShell(
   tabsDrag.className = 'lightink-chrome-drag lightink-chrome-drag--tabs';
   tabsDrag.setAttribute('data-tauri-drag-region', '');
   tabsDrag.setAttribute('aria-hidden', 'true');
-  toolbar.append(menuBar.element, chromeDrag, enterReaderHomeBtn);
+  toolbar.append(menuBar.element, chromeDrag);
+  if (commandPaletteEnabled) {
+    toolbar.append(commandPaletteBtn);
+  }
+  toolbar.append(enterReaderHomeBtn);
   if (editorAssistantEnabled) {
     toolbar.append(editorAssistantBtn);
   }
@@ -1607,6 +1651,9 @@ export function createAppShell(
     setChromeSetVisible(chromeHost, editorChrome);
     setChromeSetVisible(tabsHost, editorChrome);
     enterReaderHomeBtn.hidden = !editorChrome;
+    if (commandPaletteEnabled) {
+      commandPaletteBtn.hidden = !editorChrome;
+    }
     // 恢复锚点只在编辑器表面常显（书架/阅读器无菜单 chrome 可恢复）。
     setChromeSetVisible(anchor, editorChrome);
     setChromeSetVisible(readerShell, shelfChrome);
@@ -1798,8 +1845,17 @@ export function createAppShell(
   syncTabsChrome();
 
   function showCheatsheet(bindings: readonly CheatBinding[]): void {
+    if (hasActiveModalOverlay(document)) return;
     const overlay = document.createElement('div');
     overlay.className = 'lightink-modal-overlay';
+    if (typeof document.getElementById === 'function') {
+      const themeHost = inferDialogThemeHost(document);
+      if (themeHost !== null) {
+        adoptDialogSurfaceTheme(overlay, themeHost);
+      } else {
+        clearDialogSurfaceTheme(overlay);
+      }
+    }
     const dialog = document.createElement('div');
     dialog.className = 'lightink-modal-dialog';
     dialog.setAttribute('role', 'dialog');
@@ -1966,6 +2022,7 @@ export function createAppShell(
     setChromePinned,
     toggleChromePinned,
     rebuildMenus,
+    openCheatsheet: () => showCheatsheet(options.shortcutBindings()),
     refreshReaderPreferences,
     setReaderTypography: (patch) => {
       menuActions.onSetReaderTypography?.(patch);

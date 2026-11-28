@@ -10261,4 +10261,51 @@ describe('LibraryView R3: local/managed book metadata editing in detail panel', 
     );
     view.destroy();
   });
+
+  it('renders a shelf header command palette trigger with shortcut tooltip when onOpenCommandPalette is wired', async () => {
+    const onOpenCommandPalette = vi.fn();
+    let locale: 'en' | 'zh-CN' = 'zh-CN';
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+
+    const view = createLibraryView(
+      host,
+      dependencies({
+        getLocale: () => locale,
+        onOpenCommandPalette,
+        formatShortcut: (combo) => combo.replace('Ctrl+', '⌘'),
+      }),
+    );
+    await view.show();
+
+    const trigger = host.querySelector<HTMLButtonElement>('.lightink-library-header-palette');
+    expect(trigger).not.toBeNull();
+    expect(trigger?.hidden).toBe(false);
+    expect(trigger?.title).toContain('命令面板');
+    expect(trigger?.title).toContain('⌘Shift+P');
+    expect(trigger?.getAttribute('aria-label')).toBe(trigger?.title);
+
+    trigger!.click();
+    expect(onOpenCommandPalette).toHaveBeenCalledTimes(1);
+
+    locale = 'en';
+    view.retranslate();
+    expect(trigger?.title).toContain('Command palette');
+    expect(trigger?.title).toContain('⌘Shift+P');
+
+    // Hidden outside shelf tab (e.g. Manage).
+    host.querySelector<HTMLButtonElement>('.lightink-library-manage-entry')!.click();
+    expect(trigger?.hidden).toBe(true);
+    view.destroy();
+
+    // Omitted/hidden when onOpenCommandPalette is not wired.
+    const hostWithout = document.createElement('div');
+    document.body.appendChild(hostWithout);
+    const viewWithout = createLibraryView(hostWithout, dependencies());
+    await viewWithout.show();
+    expect(
+      hostWithout.querySelector<HTMLButtonElement>('.lightink-library-header-palette')?.hidden,
+    ).toBe(true);
+    viewWithout.destroy();
+  });
 });

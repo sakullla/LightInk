@@ -43,7 +43,9 @@ export type ShortcutAction =
   | 'zoom-in'
   | 'zoom-out'
   | 'zoom-reset'
-  | 'toggle-reading-layout';
+  | 'toggle-reading-layout'
+  | 'quick-switcher'
+  | 'command-palette';
 
 export const DEFAULT_SHORTCUTS: Readonly<Record<ShortcutAction, string>> = {
   new: 'Ctrl+N',
@@ -71,6 +73,8 @@ export const DEFAULT_SHORTCUTS: Readonly<Record<ShortcutAction, string>> = {
   'zoom-out': 'Ctrl+-',
   'zoom-reset': 'Ctrl+0',
   'toggle-reading-layout': 'Ctrl+M',
+  'quick-switcher': 'Ctrl+P',
+  'command-palette': 'Ctrl+Shift+P',
 };
 
 /** 结构化键盘事件（兼容 DOM KeyboardEvent 的结构子集）。 */
@@ -80,8 +84,45 @@ export interface KeyboardEventLike {
   metaKey: boolean;
   shiftKey: boolean;
   altKey: boolean;
+  isComposing?: boolean;
+  keyCode?: number;
   target?: unknown;
   preventDefault(): void;
+}
+
+/** Whether a keyboard event is part of an active IME composition session. */
+export function isImeComposing(event: { isComposing?: boolean; keyCode?: number }): boolean {
+  return event.isComposing === true || event.keyCode === 229;
+}
+
+type ModalQueryRoot = {
+  querySelectorAll?: (selector: string) => ArrayLike<unknown>;
+  querySelector?: (selector: string) => unknown;
+};
+
+/**
+ * Whether any application modal overlay (`.lightink-modal-overlay`) is currently
+ * mounted and visible in the document.
+ */
+export function hasActiveModalOverlay(
+  root: ModalQueryRoot | null = typeof document !== 'undefined' ? document : null,
+): boolean {
+  if (root === null) return false;
+  if (typeof root.querySelectorAll === 'function') {
+    const overlays = root.querySelectorAll('.lightink-modal-overlay');
+    for (let i = 0; i < overlays.length; i += 1) {
+      const overlay = overlays[i] as { hidden?: boolean } | null;
+      if (overlay !== null && overlay !== undefined && overlay.hidden !== true) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (typeof root.querySelector === 'function') {
+    const overlay = root.querySelector('.lightink-modal-overlay') as { hidden?: boolean } | null;
+    return overlay !== null && overlay !== undefined && overlay.hidden !== true;
+  }
+  return false;
 }
 
 interface ParsedCombo {
@@ -180,6 +221,7 @@ export function isModalTarget(target: unknown): boolean {
     visited.add(current);
     if (current.getAttribute?.('aria-modal') === 'true') return true;
     if (
+      current.classList?.contains?.('lightink-modal-overlay') === true ||
       current.classList?.contains?.('lightink-reader-chrome-panel') === true ||
       current.classList?.contains?.('lightink-reader-chrome-popover') === true ||
       current.classList?.contains?.('lightink-reader-sidebar') === true ||
@@ -337,7 +379,8 @@ export class ShortcutRegistry {
    * 功能键（F1–F12 等）即使焦点在编辑器内仍生效（如 F11 全屏）。
    */
   handleKeyDown(event: KeyboardEventLike): boolean {
-    if (isModalTarget(event.target)) return false;
+    if (isImeComposing(event)) return false;
+    if (isModalTarget(event.target) || hasActiveModalOverlay()) return false;
     for (const action of Object.keys(this.handlers) as ShortcutAction[]) {
       const handler = this.handlers[action];
       if (handler === undefined) {

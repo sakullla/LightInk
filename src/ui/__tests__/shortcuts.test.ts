@@ -11,7 +11,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   DEFAULT_SHORTCUTS,
+  hasActiveModalOverlay,
   isEditableTarget,
+  isImeComposing,
   isModalTarget,
   matchEvent,
   pagingShouldIgnoreTarget,
@@ -66,6 +68,8 @@ describe('默认键位映射', () => {
       'zoom-out': 'Ctrl+-',
       'zoom-reset': 'Ctrl+0',
       'toggle-reading-layout': 'Ctrl+M',
+      'quick-switcher': 'Ctrl+P',
+      'command-palette': 'Ctrl+Shift+P',
     });
   });
 });
@@ -341,5 +345,79 @@ describe('ShortcutRegistry 派发', () => {
       'close-tab',
       'toggle-theme',
     ]);
+  });
+
+  it('dispatches quick-switcher (Ctrl+P) and command-palette (Ctrl+Shift+P) distinctly', () => {
+    const quick = vi.fn();
+    const palette = vi.fn();
+    const registry = new ShortcutRegistry({
+      'quick-switcher': quick,
+      'command-palette': palette,
+    });
+    expect(registry.handleKeyDown(keyEvent({ key: 'p' }))).toBe(true);
+    expect(quick).toHaveBeenCalledTimes(1);
+    expect(palette).not.toHaveBeenCalled();
+
+    expect(registry.handleKeyDown(keyEvent({ key: 'p', shiftKey: true }))).toBe(true);
+    expect(palette).toHaveBeenCalledTimes(1);
+    expect(quick).toHaveBeenCalledTimes(1);
+
+    expect(
+      registry.handleKeyDown(keyEvent({ key: 'P', ctrlKey: false, metaKey: true, shiftKey: true })),
+    ).toBe(true);
+    expect(palette).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores shortcuts during IME composition (isComposing or keyCode 229)', () => {
+    const save = vi.fn();
+    const registry = new ShortcutRegistry({ save });
+    expect(isImeComposing({ isComposing: true })).toBe(true);
+    expect(isImeComposing({ keyCode: 229 })).toBe(true);
+    expect(isImeComposing({ isComposing: false, keyCode: 83 })).toBe(false);
+
+    const e1 = keyEvent({ key: 's', isComposing: true });
+    expect(registry.handleKeyDown(e1)).toBe(false);
+    expect(e1.prevented).toBe(false);
+
+    const e2 = keyEvent({ key: 's', keyCode: 229 });
+    expect(registry.handleKeyDown(e2)).toBe(false);
+    expect(e2.prevented).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('ignores shortcuts when a .lightink-modal-overlay is open anywhere in document', () => {
+    const save = vi.fn();
+    const registry = new ShortcutRegistry({ save });
+    const overlayNode = {
+      hidden: false,
+      classList: { contains: (name: string) => name === 'lightink-modal-overlay' },
+    };
+    expect(isModalTarget({ parentElement: overlayNode })).toBe(true);
+
+    const fakeDoc = {
+      querySelectorAll: (selector: string) =>
+        selector === '.lightink-modal-overlay' ? [overlayNode] : [],
+    };
+    expect(hasActiveModalOverlay(fakeDoc)).toBe(true);
+
+    const originalDoc = (globalThis as { document?: unknown }).document;
+    (globalThis as { document?: unknown }).document = fakeDoc;
+    try {
+      const e = keyEvent({ key: 's', target: { tagName: 'BODY' } });
+      expect(registry.handleKeyDown(e)).toBe(false);
+      expect(e.prevented).toBe(false);
+      expect(save).not.toHaveBeenCalled();
+
+      overlayNode.hidden = true;
+      expect(hasActiveModalOverlay(fakeDoc)).toBe(false);
+      expect(registry.handleKeyDown(keyEvent({ key: 's', target: { tagName: 'BODY' } }))).toBe(true);
+      expect(save).toHaveBeenCalledTimes(1);
+    } finally {
+      if (originalDoc === undefined) {
+        delete (globalThis as { document?: unknown }).document;
+      } else {
+        (globalThis as { document?: unknown }).document = originalDoc;
+      }
+    }
   });
 });

@@ -1,0 +1,388 @@
+/* ===== command-palette：跨工作区全局快速切换与命令面板（R6）============
+   复用 modal-focus + adoptDialogSurfaceTheme，确保书架 / 阅读器 / 编辑器三表面
+   主题对比度与表面令牌一致；触屏 / Android 保持 44px 命中区并避让虚拟键盘。 */
+
+.lightink-palette-overlay {
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(44px, 11vh, 104px) 12px
+    calc(16px + var(--lightink-keyboard-inset, 0px) + var(--lightink-safe-bottom, 0px));
+}
+
+.lightink-palette-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, calc(100vw - 24px));
+  max-width: 640px;
+  max-height: min(520px, calc(100dvh - 88px - var(--lightink-keyboard-inset, 0px)));
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--lightink-border-strong, var(--lightink-border)) 88%, transparent);
+  border-radius: var(--lightink-radius-dialog, 14px);
+  background: var(--lightink-bg-elevated, var(--lightink-bg));
+  color: var(--lightink-fg);
+  box-shadow: var(--lightink-shadow-strong, var(--lightink-shadow-pop, 0 20px 56px rgba(0, 0, 0, 0.28)));
+}
+
+.lightink-palette-sr-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.lightink-palette-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 10px 6px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 82%, transparent);
+  background: color-mix(in srgb, var(--lightink-bg-sunken, var(--lightink-bg)) 34%, var(--lightink-bg-elevated, var(--lightink-bg)));
+}
+
+.lightink-palette-prefix {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+  font-family: var(--lightink-font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.lightink-palette-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 2px;
+  border: none;
+  background: transparent;
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+  font-family: var(--lightink-font-ui, inherit);
+  font-size: 14px;
+  line-height: 1.4;
+  outline: none;
+}
+
+.lightink-palette-input::placeholder {
+  color: var(--lightink-muted);
+}
+
+.lightink-palette-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--lightink-radius-control, 8px);
+  background: transparent;
+  color: var(--lightink-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.lightink-palette-close:hover,
+.lightink-palette-close:focus-visible {
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+.lightink-palette-close:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 2px;
+}
+
+.lightink-palette-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+  overscroll-behavior: contain;
+}
+
+.lightink-palette-group + .lightink-palette-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--lightink-border) 55%, transparent);
+}
+
+.lightink-palette-group-label {
+  padding: 4px 10px 3px;
+  color: var(--lightink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1.3;
+  user-select: none;
+}
+
+.lightink-palette-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--lightink-radius-control, 8px);
+  background: transparent;
+  color: var(--lightink-fg);
+  font-family: var(--lightink-font-ui, inherit);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard, ease),
+    border-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard, ease);
+}
+
+.lightink-palette-item:hover {
+  background: color-mix(in srgb, var(--lightink-accent-soft) 55%, transparent);
+}
+
+.lightink-palette-item.is-active,
+.lightink-palette-item[aria-selected='true'] {
+  border-color: color-mix(in srgb, var(--lightink-accent) 42%, transparent);
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+}
+
+.lightink-palette-item-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 1px;
+}
+
+.lightink-palette-item-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 520;
+}
+
+.lightink-palette-item-subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--lightink-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.lightink-palette-item.is-active .lightink-palette-item-subtitle {
+  color: color-mix(in srgb, var(--lightink-fg) 76%, var(--lightink-muted));
+}
+
+.lightink-palette-item-meta {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+.lightink-palette-item-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--lightink-border) 55%, transparent);
+  color: var(--lightink-muted);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+
+.lightink-palette-item.is-active .lightink-palette-item-badge {
+  background: color-mix(in srgb, var(--lightink-accent) 18%, transparent);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+.lightink-palette-item-shortcut {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 88%, transparent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--lightink-bg-sunken, var(--lightink-bg)) 60%, var(--lightink-bg-elevated, var(--lightink-bg)));
+  color: var(--lightink-muted);
+  font-family: var(--lightink-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.lightink-palette-mark {
+  background: transparent;
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+  font-weight: 680;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.lightink-palette-empty {
+  padding: 28px 16px;
+  color: var(--lightink-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.lightink-palette-footer {
+  padding: 7px 14px;
+  border-top: 1px solid color-mix(in srgb, var(--lightink-border) 68%, transparent);
+  background: color-mix(in srgb, var(--lightink-bg-sunken, var(--lightink-bg)) 30%, var(--lightink-bg-elevated, var(--lightink-bg)));
+  color: var(--lightink-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+  user-select: none;
+}
+
+/* ── Discoverable triggers (AppShell toolbar & LibraryView shelf header) ── */
+
+.lightink-command-palette-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--lightink-radius-control, 8px);
+  background: transparent;
+  color: var(--lightink-muted);
+  font-family: var(--lightink-font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.lightink-command-palette-trigger:hover,
+.lightink-command-palette-trigger:focus-visible {
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+.lightink-command-palette-trigger:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 2px;
+}
+
+.lightink-library button.lightink-library-header-palette:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--lightink-radius-control, 8px);
+  background: transparent;
+  color: var(--lightink-muted);
+  cursor: pointer;
+}
+
+.lightink-library button.lightink-library-header-palette:hover:not(:disabled),
+.lightink-library button.lightink-library-header-palette:focus-visible:not(:disabled) {
+  background: color-mix(in srgb, var(--lightink-accent) 10%, transparent);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+.lightink-library button.lightink-library-header-palette svg {
+  width: 15px;
+  height: 15px;
+  opacity: 0.84;
+}
+
+/* ── Touch targets (44px) & coarse pointer / mobile polish ── */
+
+:is(html[data-android], html[data-touch-primary]) .lightink-palette-header,
+:is(html[data-android], html[data-touch-primary]) .lightink-palette-input,
+:is(html[data-android], html[data-touch-primary]) .lightink-palette-item,
+:is(html[data-android], html[data-touch-primary]) .lightink-palette-close,
+:is(html[data-android], html[data-touch-primary]) .lightink-command-palette-trigger,
+:is(html[data-android], html[data-touch-primary]) .lightink-library button.lightink-library-header-palette:not([hidden]) {
+  min-height: 44px;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-palette-close,
+:is(html[data-android], html[data-touch-primary]) .lightink-command-palette-trigger,
+:is(html[data-android], html[data-touch-primary]) .lightink-library button.lightink-library-header-palette:not([hidden]) {
+  min-width: 44px;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-palette-item-shortcut,
+:is(html[data-android], html[data-touch-primary]) .lightink-palette-footer {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .lightink-palette-header,
+  .lightink-palette-input,
+  .lightink-palette-item,
+  .lightink-palette-close,
+  .lightink-command-palette-trigger,
+  .lightink-library button.lightink-library-header-palette:not([hidden]) {
+    min-height: 44px;
+  }
+
+  .lightink-palette-close,
+  .lightink-command-palette-trigger,
+  .lightink-library button.lightink-library-header-palette:not([hidden]) {
+    min-width: 44px;
+  }
+}
+
+/* Narrow mobile shelf header locks a 3-column grid (search / AI / import);
+   keep the palette trigger out of that 3-column grid to prevent overlap. */
+@media (max-width: 760px) {
+  :is(html[data-android], html[data-touch-primary])
+    .lightink-library
+    button.lightink-library-header-palette {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .lightink-palette-dialog {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .lightink-palette-item.is-active,
+  .lightink-palette-item[aria-selected='true'] {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .lightink-palette-item.is-active .lightink-palette-item-subtitle,
+  .lightink-palette-item.is-active .lightink-palette-mark {
+    color: HighlightText;
+  }
+}

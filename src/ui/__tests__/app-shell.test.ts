@@ -1902,3 +1902,72 @@ describe('first-paint shell CSS, display-scale fidelity, and tabbar polish (R8)'
     );
   });
 });
+
+describe('command palette trigger & openCheatsheet exposure (R6)', () => {
+  afterEach(() => {
+    restoreDocument();
+  });
+
+  it('exposes View → Command Palette and toolbar trigger when onOpenCommandPalette is wired', () => {
+    installFakeDocument();
+    const onOpenCommandPalette = vi.fn();
+    const menus = buildMenus({
+      ...stubActions(),
+      onOpenCommandPalette,
+    });
+    const view = menus.find((m) => m.id === 'view');
+    const item = view?.items.find((i) => i.id === 'view-command-palette');
+    expect(item).toBeDefined();
+    expect(item?.shortcut).toBe('Ctrl+Shift+P');
+    item!.action();
+    expect(onOpenCommandPalette).toHaveBeenCalledTimes(1);
+
+    // Omitted when callback is absent (preserves existing menu contract).
+    const defaultView = buildMenus(stubActions()).find((m) => m.id === 'view');
+    expect(defaultView?.items.some((i) => i.id === 'view-command-palette')).toBe(false);
+
+    const root = document.createElement('div') as unknown as HTMLElement;
+    const shell = createAppShell(
+      root,
+      {
+        ...stubActions(),
+        onOpenCommandPalette,
+        getWorkspaceSnapshot: () => ({ mode: 'editor', surface: 'editor' }),
+      },
+      { shortcutBindings: () => [], storage: null },
+    );
+    const trigger = (root as unknown as FakeEl).querySelector('#lightink-command-palette-trigger');
+    expect(trigger).not.toBeNull();
+    expect(trigger?.hidden).toBe(false);
+    trigger?.click();
+    expect(onOpenCommandPalette).toHaveBeenCalledTimes(2);
+
+    shell.applyWorkspace({ mode: 'reader', surface: 'shelf' });
+    expect(trigger?.hidden).toBe(true);
+    shell.destroy();
+  });
+
+  it('exposes openCheatsheet() on AppShell and refuses to stack over an existing modal', () => {
+    const doc = installFakeDocument();
+    const root = document.createElement('div') as unknown as HTMLElement;
+    const shell = createAppShell(
+      root,
+      stubActions(),
+      {
+        shortcutBindings: () => [{ label: 'Quick Switcher', shortcut: 'Ctrl+P' }],
+        storage: null,
+      },
+    );
+
+    shell.openCheatsheet();
+    const overlays = doc.querySelectorAll('.lightink-modal-overlay');
+    expect(overlays).toHaveLength(1);
+    expect(overlays[0]!.textContent).toContain('Quick Switcher');
+    expect(overlays[0]!.textContent).toContain('Ctrl+P');
+
+    // Calling again while already open must not stack a second modal overlay.
+    shell.openCheatsheet();
+    expect(doc.querySelectorAll('.lightink-modal-overlay')).toHaveLength(1);
+    shell.destroy();
+  });
+});

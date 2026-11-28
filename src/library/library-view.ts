@@ -154,6 +154,7 @@ interface Labels {
   httpNotAllowed: string;
   importLocal: string;
   assistantEntry: string;
+  commandPalette: string;
   /** R7：通用书源（下载来源）管理入口。 */
   bookSources: string;
   search: string;
@@ -412,6 +413,7 @@ const LABELS: Record<Locale, Labels> = {
     httpNotAllowed: 'HTTP addresses require Allow HTTP/LAN.',
     importLocal: 'Import local book',
     assistantEntry: 'AI assistant',
+    commandPalette: 'Command palette',
     bookSources: 'Book sources',
     search: 'Search',
     searchPlaceholder: 'Search this library',
@@ -665,6 +667,7 @@ const LABELS: Record<Locale, Labels> = {
     httpNotAllowed: 'HTTP 地址需要勾选允许 HTTP/LAN',
     importLocal: '导入本地书籍',
     assistantEntry: 'AI 助手',
+    commandPalette: '命令面板',
     bookSources: '书源',
     search: '搜索',
     searchPlaceholder: '搜索当前书库',
@@ -972,6 +975,10 @@ export interface LibraryViewDependencies {
    * 提供时在书架分区显示，点击交给宿主唤起书库助手。
    */
   readonly onOpenAssistant?: () => void;
+  /** R6：首页 header 命令面板入口（缺省时不渲染按钮，保持既有布局与测试契约）。 */
+  readonly onOpenCommandPalette?: () => void;
+  /** Optional shortcut formatter for header tooltips (e.g. macOS ⌘ vs Ctrl). */
+  readonly formatShortcut?: (combo: string) => string;
   /**
    * R7：通用书源管理面板客户端。缺省（测试/降级未接线）不渲染入口；
    * 书源是书架共享能力，桌面与移动 sources 分区均可达（命令同为 Tauri IPC），
@@ -1653,6 +1660,7 @@ const NAV_ICON_PATHS = {
   menu: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
   plus: ['M12 5v14', 'M5 12h14'],
   close: ['M18 6 6 18', 'M6 6l12 12'],
+  command: ['M4 17l6-5-6-5', 'M12 19h8'],
 } as const;
 
 const SHELF_NAV_ICONS: Record<ShelfGroup, readonly string[]> = {
@@ -1810,10 +1818,25 @@ export function createLibraryView(
       deps.onOpenAssistant?.();
     });
   }
-  // 动作组（§3.2 头部四区）：导入/AI/管理 收进同一右缘组，与搜索/品牌分区。
+  // R6：首页 header 命令面板入口（缺省不显示；带快捷键提示 tooltip）。
+  const headerPalette = button(
+    doc,
+    '',
+    'lightink-library-header-palette lightink-library-icon-button',
+  );
+  headerPalette.type = 'button';
+  headerPalette.hidden = true;
+  headerPalette.appendChild(createNavIcon(doc, NAV_ICON_PATHS.command));
+  if (deps.onOpenCommandPalette !== undefined) {
+    headerPalette.addEventListener('click', (event) => {
+      event.preventDefault();
+      deps.onOpenCommandPalette?.();
+    });
+  }
+  // 动作组（§3.2 头部四区）：导入/AI/命令/管理 收进同一右缘组，与搜索/品牌分区。
   const headerActions = doc.createElement('div');
   headerActions.className = 'lightink-library-header-actions';
-  headerActions.append(headerImport, headerAssistant, toolbar);
+  headerActions.append(headerImport, headerAssistant, headerPalette, toolbar);
   headerMain.append(heading, searchForm, headerActions);
   header.append(brand, headerMain);
 
@@ -4128,6 +4151,7 @@ export function createLibraryView(
     headerImport.hidden = currentTab !== 'shelf';
     // R3/R12：同一个助手入口覆盖桌面与手机书架；无回调或离开书架时不渲染死控件。
     headerAssistant.hidden = deps.onOpenAssistant === undefined || currentTab !== 'shelf';
+    headerPalette.hidden = deps.onOpenCommandPalette === undefined || currentTab !== 'shelf';
     parkWorkspaceTravel(currentTab === 'shelf');
     manageNavButton.classList.toggle('is-active', activeSection === 'manage');
     groupPane.hidden = inCatalog;
@@ -8048,6 +8072,10 @@ export function createLibraryView(
     headerAssistant.title = l.assistantEntry;
     headerAssistant.setAttribute('aria-label', l.assistantEntry);
     headerAssistantLabel.textContent = l.assistantEntry;
+    const paletteShortcut = deps.formatShortcut?.('Ctrl+Shift+P') ?? 'Ctrl+Shift+P';
+    const paletteHint = `${l.commandPalette} (${paletteShortcut})`;
+    headerPalette.title = paletteHint;
+    headerPalette.setAttribute('aria-label', paletteHint);
     searchClear.title = l.clear;
     searchClear.setAttribute('aria-label', l.clear);
     searchButton.textContent = l.search;

@@ -486,6 +486,15 @@ export function installFixtures({
           return ['C:/Books/dune.txt', 'C:/Notes/lightink-design.md'];
         case 'library_list_items':
           return items;
+        case 'library_upsert_item': {
+          const next = args.item;
+          if (next && typeof next.id === 'string') {
+            const idx = items.findIndex((entry) => entry.id === next.id);
+            if (idx >= 0) items[idx] = { ...items[idx], ...next };
+            else items.push(next);
+          }
+          return null;
+        }
         case 'library_list_groups':
           return groups;
         case 'library_list_group_memberships':
@@ -929,6 +938,15 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     await page.waitForTimeout(250);
     await shot('shelf-search');
     await page.locator('.lightink-library-search input[role="searchbox"]').fill('');
+  });
+  await step('shelf:command-palette', async () => {
+    await page.keyboard.press('Control+p');
+    const dialog = page.locator('.lightink-palette-dialog:visible').first();
+    await dialog.waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(180);
+    await shot('command-palette');
+    await page.keyboard.press('Escape');
+    await page.locator('.lightink-palette-overlay').first().waitFor({ state: 'hidden', timeout: 3_000 });
   });
 
   // 左侧分组：分区展开（桌面先悬停标题露出筛选按钮，打开筛选即展开分区）/ 分组筛选 /

@@ -1,0 +1,397 @@
+// @vitest-environment jsdom
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  createCommandPalette,
+  filterAndGroupPaletteItems,
+  matchPaletteItem,
+  mergeMatchRanges,
+  parsePaletteQuery,
+  scorePaletteText,
+  splitHighlightSegments,
+  type CommandPaletteItem,
+  type CommandPaletteLabels,
+} from '../command-palette.js';
+
+const LABELS: CommandPaletteLabels = {
+  title: '命令面板',
+  quickTitle: '快速切换',
+  placeholderQuick: '搜索书籍、标签或输入 > 执行命令…',
+  placeholderCommands: '输入命令名称…',
+  empty: '未找到匹配项',
+  loading: '正在加载…',
+  hint: '↑↓ 选择 · Enter 确认 · > 仅命令 · Esc 关闭',
+  closeLabel: '关闭',
+  categories: {
+    tabs: '已打开标签',
+    books: '书架藏书',
+    recents: '最近文档',
+    commands: '命令',
+  },
+};
+
+function sampleItems(spies: Record<string, () => void> = {}): CommandPaletteItem[] {
+  return [
+    {
+      id: 'tab:1',
+      category: 'tabs',
+      title: 'design-notes.md',
+      subtitle: 'C:/Notes',
+      badge: '当前',
+      priority: 100,
+      run: spies['tab:1'] ?? vi.fn(),
+    },
+    {
+      id: 'book:dune',
+      category: 'books',
+      title: '沙丘',
+      subtitle: '弗兰克·赫伯特 · 科幻',
+      keywords: ['Dune', 'Frank Herbert', 'txt'],
+      badge: 'TXT',
+      priority: 50,
+      run: spies['book:dune'] ?? vi.fn(),
+    },
+    {
+      id: 'book:prince',
+      category: 'books',
+      title: 'The Little Prince',
+      subtitle: 'Antoine de Saint-Exupéry',
+      badge: 'EPUB',
+      priority: 40,
+      run: spies['book:prince'] ?? vi.fn(),
+    },
+    {
+      id: 'recent:readme',
+      category: 'recents',
+      title: 'README.md',
+      subtitle: '/srv/docs',
+      run: spies['recent:readme'] ?? vi.fn(),
+    },
+    {
+      id: 'cmd:theme',
+      category: 'commands',
+      title: '切换主题（浅/深）',
+      keywords: ['toggle theme', 'dark', 'light'],
+      shortcut: 'Ctrl+J',
+      priority: 80,
+      run: spies['cmd:theme'] ?? vi.fn(),
+    },
+    {
+      id: 'cmd:cheatsheet',
+      category: 'commands',
+      title: '快捷键速查',
+      keywords: ['shortcuts', 'cheatsheet'],
+      priority: 60,
+      run: spies['cmd:cheatsheet'] ?? vi.fn(),
+    },
+    {
+      id: 'cmd:desktop-only',
+      category: 'commands',
+      title: '仅桌面命令',
+      available: () => false,
+      run: spies['cmd:desktop-only'] ?? vi.fn(),
+    },
+    {
+      id: 'cmd:disabled-flag',
+      category: 'commands',
+      title: '禁用命令',
+      available: false,
+      run: vi.fn(),
+    },
+  ];
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe('command-palette pure helpers', () => {
+  it('parsePaletteQuery switches to commands mode on leading >', () => {
+    expect(parsePaletteQuery('dune', 'quick')).toEqual({ effectiveMode: 'quick', query: 'dune' });
+    expect(parsePaletteQuery('> 主题', 'quick')).toEqual({
+      effectiveMode: 'commands',
+      query: '主题',
+    });
+    expect(parsePaletteQuery('  >theme ', 'quick')).toEqual({
+      effectiveMode: 'commands',
+      query: 'theme',
+    });
+    expect(parsePaletteQuery('theme', 'commands')).toEqual({
+      effectiveMode: 'commands',
+      query: 'theme',
+    });
+    expect(parsePaletteQuery('> theme', 'commands')).toEqual({
+      effectiveMode: 'commands',
+      query: 'theme',
+    });
+  });
+
+  it('scores zh/en exact, prefix, word-boundary, substring, and fuzzy subsequence matches', () => {
+    const exact = scorePaletteText('沙丘', '沙丘');
+    const prefix = scorePaletteText('沙丘救世主', '沙丘');
+    const boundary = scorePaletteText('The Little Prince', 'Prince');
+    const substring = scorePaletteText('The Little Prince', 'itt');
+    const fuzzy = scorePaletteText('The Little Prince', 'tlp');
+    const zhFuzzy = scorePaletteText('切换滚动/翻页布局', '切翻布');
+
+    expect(exact).not.toBeNull();
+    expect(prefix).not.toBeNull();
+    expect(boundary).not.toBeNull();
+    expect(substring).not.toBeNull();
+    expect(fuzzy).not.toBeNull();
+    expect(zhFuzzy).not.toBeNull();
+
+    expect(exact!.score).toBeGreaterThan(prefix!.score);
+    expect(boundary!.score).toBeGreaterThan(substring!.score);
+    expect(substring!.score).toBeGreaterThan(fuzzy!.score);
+    expect(scorePaletteText('沙丘', 'xyz')).toBeNull();
+  });
+
+  it('supports cross-field multi-token matching and filters unavailable items', () => {
+    const items = sampleItems();
+    const dune = items.find((i) => i.id === 'book:dune')!;
+    const hit = matchPaletteItem(dune, '沙丘 赫伯特');
+    expect(hit).not.toBeNull();
+    expect(hit!.titleRanges).toEqual([{ start: 0, end: 2 }]);
+    expect(hit!.subtitleRanges.length).toBeGreaterThan(0);
+
+    const unavailable = items.find((i) => i.id === 'cmd:desktop-only')!;
+    expect(matchPaletteItem(unavailable, '')).toBeNull();
+    expect(matchPaletteItem(unavailable, '桌面')).toBeNull();
+  });
+
+  it('merges ranges and splits highlight segments without dropping characters', () => {
+    expect(
+      mergeMatchRanges([
+        { start: 2, end: 4 },
+        { start: 0, end: 2 },
+        { start: 3, end: 5 },
+      ]),
+    ).toEqual([{ start: 0, end: 5 }]);
+
+    expect(
+      splitHighlightSegments('The Little Prince', [
+        { start: 0, end: 1 },
+        { start: 4, end: 10 },
+      ]),
+    ).toEqual([
+      { text: 'T', matched: true },
+      { text: 'he ', matched: false },
+      { text: 'Little', matched: true },
+      { text: ' Prince', matched: false },
+    ]);
+  });
+
+  it('groups available items by category and respects mode & > prefix', () => {
+    const items = sampleItems();
+    const quick = filterAndGroupPaletteItems(items, { mode: 'quick', rawInput: '' });
+    expect(quick.effectiveMode).toBe('quick');
+    expect(quick.groups.map((g) => g.category)).toEqual(['tabs', 'books', 'recents', 'commands']);
+    expect(quick.flatItems.some((r) => r.item.id === 'cmd:desktop-only')).toBe(false);
+    expect(quick.flatItems.some((r) => r.item.id === 'cmd:disabled-flag')).toBe(false);
+
+    const viaPrefix = filterAndGroupPaletteItems(items, { mode: 'quick', rawInput: '> 主题' });
+    expect(viaPrefix.effectiveMode).toBe('commands');
+    expect(viaPrefix.groups.map((g) => g.category)).toEqual(['commands']);
+    expect(viaPrefix.flatItems.map((r) => r.item.id)).toEqual(['cmd:theme']);
+
+    const cmdOnly = filterAndGroupPaletteItems(items, { mode: 'commands', rawInput: '' });
+    expect(cmdOnly.groups.map((g) => g.category)).toEqual(['commands']);
+    expect(cmdOnly.flatItems.map((r) => r.item.id)).toEqual(['cmd:theme', 'cmd:cheatsheet']);
+  });
+});
+
+describe('createCommandPalette modal lifecycle and keyboard interactions', () => {
+  it('opens in quick/commands mode, switches on > input, navigates via keyboard, and closes before executing', () => {
+    const ran: string[] = [];
+    let openDuringRun = true;
+    const items = sampleItems({
+      'cmd:theme': () => {
+        openDuringRun = palette.isOpen();
+        ran.push('cmd:theme');
+      },
+      'book:dune': () => {
+        ran.push('book:dune');
+      },
+    });
+    const palette = createCommandPalette({
+      doc: document,
+      getLabels: () => LABELS,
+      getItems: () => items,
+    });
+
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    opener.focus();
+
+    palette.open('quick');
+    expect(palette.isOpen()).toBe(true);
+    const input = document.querySelector<HTMLInputElement>('.lightink-palette-input')!;
+    expect(document.activeElement).toBe(input);
+    expect(input.getAttribute('role')).toBe('combobox');
+
+    const dialog = document.querySelector<HTMLElement>('.lightink-palette-dialog')!;
+    expect(dialog.dataset.paletteMode).toBe('quick');
+
+    // ArrowDown -> End -> Home navigation updates aria-selected & aria-activedescendant.
+    const options = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+    expect(options()[0]!.getAttribute('aria-selected')).toBe('true');
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(options()[1]!.getAttribute('aria-selected')).toBe('true');
+    expect(input.getAttribute('aria-activedescendant')).toBe(options()[1]!.id);
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    expect(options()[options().length - 1]!.getAttribute('aria-selected')).toBe('true');
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    expect(options()[0]!.getAttribute('aria-selected')).toBe('true');
+
+    // ArrowUp wraps to last item.
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    expect(options()[options().length - 1]!.getAttribute('aria-selected')).toBe('true');
+
+    // Typing leading > switches to commands mode and highlights matches with <mark>.
+    input.value = '> 主题';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(dialog.dataset.paletteMode).toBe('commands');
+    expect(options().map((o) => o.dataset.paletteItemId)).toEqual(['cmd:theme']);
+    expect(options()[0]!.querySelector('mark.lightink-palette-mark')?.textContent).toBe('主题');
+
+    // Enter closes palette BEFORE invoking item.run() so chained modals never stack.
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(palette.isOpen()).toBe(false);
+    expect(openDuringRun).toBe(false);
+    expect(ran).toEqual(['cmd:theme']);
+    expect(document.activeElement).toBe(opener);
+
+    palette.destroy();
+  });
+
+  it('guards Arrow/Home/End/Enter/Escape during IME composition (isComposing or keyCode 229)', () => {
+    const runFirst = vi.fn();
+    const palette = createCommandPalette({
+      doc: document,
+      getLabels: () => LABELS,
+      getItems: () => sampleItems({ 'tab:1': runFirst }),
+    });
+    palette.open('quick');
+    const input = document.querySelector<HTMLInputElement>('.lightink-palette-input')!;
+
+    // isComposing: true on Enter & Escape must not trigger or dismiss.
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }),
+    );
+    expect(runFirst).not.toHaveBeenCalled();
+    expect(palette.isOpen()).toBe(true);
+
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }),
+    );
+    expect(palette.isOpen()).toBe(true);
+
+    // keyCode: 229 on ArrowDown & Escape must also be ignored.
+    const down229 = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true });
+    Object.defineProperty(down229, 'keyCode', { value: 229 });
+    input.dispatchEvent(down229);
+    const firstOpt = document.querySelector<HTMLButtonElement>('[role="option"]')!;
+    expect(firstOpt.getAttribute('aria-selected')).toBe('true');
+
+    const esc229 = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
+    Object.defineProperty(esc229, 'keyCode', { value: 229 });
+    document.dispatchEvent(esc229);
+    expect(palette.isOpen()).toBe(true);
+
+    // Normal Escape closes cleanly.
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(palette.isOpen()).toBe(false);
+    palette.destroy();
+  });
+
+  it('refuses to stack over an existing active .lightink-modal-overlay', () => {
+    const existing = document.createElement('div');
+    existing.className = 'lightink-modal-overlay';
+    document.body.appendChild(existing);
+
+    const palette = createCommandPalette({
+      doc: document,
+      getLabels: () => LABELS,
+      getItems: () => sampleItems(),
+    });
+
+    palette.open('quick');
+    expect(palette.isOpen()).toBe(false);
+    expect(document.querySelectorAll('.lightink-modal-overlay')).toHaveLength(1);
+
+    existing.remove();
+    palette.open('commands');
+    expect(palette.isOpen()).toBe(true);
+    expect(document.querySelectorAll('.lightink-palette-overlay')).toHaveLength(1);
+    palette.destroy();
+  });
+
+  it('dynamically syncs surface theme on open (shelf -> editor)', () => {
+    const shelf = document.createElement('section');
+    shelf.className = 'lightink-library';
+    shelf.dataset.libraryTheme = 'ink';
+    document.body.appendChild(shelf);
+
+    const palette = createCommandPalette({
+      doc: document,
+      getLabels: () => LABELS,
+      getItems: () => sampleItems(),
+    });
+
+    palette.open('quick');
+    const overlay = document.querySelector<HTMLElement>('.lightink-palette-overlay')!;
+    expect(overlay.dataset.libraryTheme).toBe('ink');
+    palette.close();
+
+    // Hide shelf and switch to editor surface: adopted shelf tokens must clear.
+    shelf.hidden = true;
+    const app = document.createElement('div');
+    app.id = 'app';
+    app.className = 'is-workspace-editor';
+    document.body.appendChild(app);
+
+    palette.open('commands');
+    const overlayAfter = document.querySelector<HTMLElement>('.lightink-palette-overlay')!;
+    expect(overlayAfter.dataset.libraryTheme).toBeUndefined();
+    palette.destroy();
+  });
+
+  it('handles async getItems and discards stale results if closed before resolution', async () => {
+    let resolveItems: ((items: CommandPaletteItem[]) => void) | null = null;
+    const palette = createCommandPalette({
+      doc: document,
+      getLabels: () => LABELS,
+      getItems: () =>
+        new Promise<CommandPaletteItem[]>((resolve) => {
+          resolveItems = resolve;
+        }),
+    });
+
+    palette.open('quick');
+    expect(document.querySelector('.lightink-palette-empty')?.textContent).toBe(LABELS.loading);
+
+    palette.close();
+    resolveItems!(sampleItems());
+    await Promise.resolve();
+    expect(palette.isOpen()).toBe(false);
+    expect(document.querySelector('.lightink-palette-overlay')).toBeNull();
+    palette.destroy();
+  });
+
+  it('ships responsive 640px width, 44px touch targets, and keyboard-inset rules in command-palette.css', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/ui/command-palette.css'), 'utf-8');
+    expect(css).toContain('width: min(640px, calc(100vw - 24px))');
+    expect(css).toContain('--lightink-keyboard-inset');
+    expect(css).toMatch(/:is\(html\[data-android\], html\[data-touch-primary\]\)[\s\S]*min-height:\s*44px/);
+    expect(css).toMatch(/@media \(pointer: coarse\)[\s\S]*min-height:\s*44px/);
+    expect(css).toContain('@media (forced-colors: active)');
+  });
+});
