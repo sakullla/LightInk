@@ -32,6 +32,7 @@ import { readerFlowSpreadFromTypography, readerPageInnerPadPx } from '../reader-
 import { applyReaderTheme } from '../reader-theme.js';
 import { CONCEAL_PAGE_BACKGROUND_EVENT } from '../../conceal/conceal-controller.js';
 import { DEFAULT_READER_TYPOGRAPHY } from '../reader-typography.js';
+import { mountModalFocus } from '../../ui/modal-focus.js';
 
 const cbzMock = vi.hoisted(() => ({ renderCbzInto: vi.fn() }));
 vi.mock('../formats/cbz.js', () => ({ renderCbzInto: cbzMock.renderCbzInto }));
@@ -4268,6 +4269,153 @@ describe('T5 R4/R5: 章节直达与快捷键、PDF 进度预览、标注导出/�
     // 再按一次 Escape 才关闭底层侧栏
     root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     expect(view.isSidebarVisible()).toBe(false);
+
+    await view.destroy();
+  });
+
+  it('应用模态框（如 Command Palette）Escape 只关模态不连带关底层侧栏与排版面板，二次 Escape 再关阅读浮层', async () => {
+    const encoder = new TextEncoder();
+    const txtBytes = encoder.encode('第一章\n\n第一段正文。\n\n第二章\n\n第二段正文。\n');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createReaderView(host, {
+      t: (key, vars) => translate('zh-CN', key, vars),
+      readBytes: async () => txtBytes,
+    });
+    await view.load('modal-escape-guard.txt');
+
+    const root = host.querySelector<HTMLElement>('.lightink-reader')!;
+
+    // 场景 1：标注/搜索侧栏打开 + 顶层挂出 .lightink-modal-overlay（经 mountModalFocus 注册在阅读器捕获监听之后）
+    view.toggleSidebar();
+    expect(view.isSidebarVisible()).toBe(true);
+    root.focus();
+
+    const mountCommandPaletteModal = (): { overlay: HTMLElement; input: HTMLInputElement; close: () => void } => {
+      const overlay = document.createElement('div');
+      overlay.className = 'lightink-modal-overlay lightink-palette-overlay';
+      const dialog = document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      const input = document.createElement('input');
+      dialog.appendChild(input);
+      overlay.appendChild(dialog);
+      let release = (): void => undefined;
+      release = mountModalFocus(document, overlay, dialog, {
+        initialFocus: input,
+        onEscape: () => release(),
+      });
+      return { overlay, input, close: () => release() };
+    };
+
+    const palette1 = mountCommandPaletteModal();
+    expect(document.querySelector('.lightink-modal-overlay')).toBe(palette1.overlay);
+
+    // 首次 Escape：仅关闭 Command Palette，底层侧栏保持开启
+    palette1.input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(document.querySelector('.lightink-modal-overlay')).toBeNull();
+    expect(view.isSidebarVisible()).toBe(true);
+
+    // 第二次 Escape：关闭底层标注侧栏（即使焦点位于带 aria-modal="true" 的侧栏内也能正常关闭）
+    const sidebarFocusTarget =
+      document.querySelector<HTMLElement>('.lightink-reader-sidebar input, .lightink-reader-sidebar button') ??
+      root;
+    sidebarFocusTarget.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(view.isSidebarVisible()).toBe(false);
+
+    // 场景 2：排版面板（body 挂载的 .lightink-reader-chrome-panel + aria-modal="true"）+ 顶层模态框
+    const typeButton = root.querySelector<HTMLButtonElement>('[data-reader-chrome-action="typography"]')!;
+    typeButton.click();
+    const typePanel = document.querySelector<HTMLElement>('.lightink-reader-chrome-typography')!;
+    expect(typePanel.hidden).toBe(false);
+
+    const palette2 = mountCommandPaletteModal();
+    // 模态打开期间，root 上的章节快捷键 [ / ] 不得穿透触发
+    expect(view.state.current).toBe(1);
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: ']', bubbles: true, cancelable: true }));
+    expect(view.state.current).toBe(1);
+
+    // 首次 Escape：仅关闭模态，排版面板保持开启
+    palette2.input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(document.querySelector('.lightink-modal-overlay')).toBeNull();
+    expect(typePanel.hidden).toBe(false);
+
+    // 第二次 Escape（焦点在排版面板内部）：排版面板正常关闭，不被误当作应用模态拦截
+    const typeControl = typePanel.querySelector<HTMLElement>('button') ?? typePanel;
+    typeControl.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(typePanel.hidden).toBe(true);
+
+    // 模态与浮层关闭后，] 快捷键恢复可用
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: ']', bubbles: true, cancelable: true }));
+    expect(view.state.current).toBe(2);
+
+    await view.destroy();
+  });
+
+  it('漫画 isExternalOverlayOpen 在激活的 .lightink-modal-overlay 挂载时返回 true，隐藏或移除后恢复 false', async () => {
+    let capturedOptions:
+      | {
+          isExternalOverlayOpen?: () => boolean;
+        }
+      | undefined;
+    cbzMock.renderCbzInto.mockImplementation(async (_source, stagedHost, _signal, options) => {
+      capturedOptions = options;
+      stagedHost.dataset.comicReader = 'true';
+      stagedHost.dataset.comicChrome = 'visible';
+      return {
+        totalPages: 4,
+        currentPage: 1,
+        metadata: { title: 'Modal Pause Comic', readingDirection: 'ltr' },
+        preferences: {
+          mode: 'paged',
+          direction: 'ltr',
+          spread: 'single',
+          spreadOffset: false,
+          fit: 'screen',
+          cropMargins: false,
+        },
+        scrollToPage: () => undefined,
+        scrollToProgress: () => undefined,
+        nextPage: () => true,
+        previousPage: () => true,
+        setPreferences: () => undefined,
+        hideChrome: () => false,
+        adjustZoom: () => undefined,
+        destroy: async () => undefined,
+      };
+    });
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createReaderView(host, {
+      t: (key, vars) => translate('zh-CN', key, vars),
+      readBytes: async () => new Uint8Array([0x50, 0x4b, 0x03, 0x04]),
+    });
+    await view.load('modal-pause.cbz');
+
+    expect(capturedOptions?.isExternalOverlayOpen?.()).toBe(false);
+
+    const overlay = document.createElement('div');
+    overlay.className = 'lightink-modal-overlay lightink-palette-overlay';
+    document.body.appendChild(overlay);
+    expect(capturedOptions?.isExternalOverlayOpen?.()).toBe(true);
+
+    overlay.hidden = true;
+    expect(capturedOptions?.isExternalOverlayOpen?.()).toBe(false);
+
+    overlay.hidden = false;
+    expect(capturedOptions?.isExternalOverlayOpen?.()).toBe(true);
+
+    overlay.remove();
+    expect(capturedOptions?.isExternalOverlayOpen?.()).toBe(false);
 
     await view.destroy();
   });

@@ -12,8 +12,10 @@
 import type { MessageKey } from '../../i18n/messages.js';
 import {
   createReaderChrome,
+  isApplicationModalTarget,
   type ReaderChromeLabels,
 } from '../reader-chrome.js';
+import { hasActiveModalOverlay } from '../../ui/shortcuts.js';
 import {
   ASSISTANT_AI_CONFIGURED_EVENT,
   invokeAiTranslateConfig,
@@ -921,11 +923,15 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
   }
   void refreshAiConfigured();
 
+  const activeDoc = (): Document | null =>
+    ctx.root.ownerDocument ?? (typeof document === 'undefined' ? null : document);
+
   const isExternalOverlayOpen = (): boolean =>
     ctx.sessionAnnotation.sidebarVisibility().visible ||
     ctx.chromePanel !== null ||
     assistantOpen() ||
-    ctx.annotation.isLookupPanelVisible();
+    ctx.annotation.isLookupPanelVisible() ||
+    hasActiveModalOverlay(activeDoc());
 
   const releaseImmersiveChrome = (): void => {
     ctx.readerChrome?.dismiss();
@@ -978,7 +984,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
   };
 
   const hasOpenComicPageJump = (): boolean => {
-    const doc = ctx.root.ownerDocument ?? (typeof document === 'undefined' ? null : document);
+    const doc = activeDoc();
     return doc !== null && typeof doc.querySelector === 'function'
       ? doc.querySelector('.lightink-reader-comic-jump') !== null
       : false;
@@ -1033,6 +1039,9 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       return;
     }
     const target = event.target;
+    if (hasActiveModalOverlay(activeDoc()) || isApplicationModalTarget(target)) {
+      return;
+    }
     // 漫画跳页弹窗自带 IME 安全 Escape 分层（输入框非空先清空、再关闭）；
     // 目标在弹窗内时放行给弹窗自身处理，不抢先调 hideChrome 或关闭底层面板。
     if (isInsideComicPageJump(target)) {

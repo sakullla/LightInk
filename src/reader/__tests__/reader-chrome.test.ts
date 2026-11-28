@@ -704,6 +704,36 @@ describe('createReaderChrome escape is one step', () => {
     expect(chrome.isRevealed()).toBe(true);
     expect(deps.returnToShelf).not.toHaveBeenCalled();
   });
+
+  it('yields host Escape while an active .lightink-modal-overlay is mounted and resumes once closed', () => {
+    const { host, chrome, deps } = mount({
+      isSidebarVisible: vi.fn(() => true),
+    });
+    chrome.reveal();
+
+    const modalOverlay = document.createElement('div');
+    modalOverlay.className = 'lightink-modal-overlay lightink-palette-overlay';
+    document.body.appendChild(modalOverlay);
+
+    const blocked = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    host.dispatchEvent(blocked);
+    expect(deps.toggleSidebar).not.toHaveBeenCalled();
+    expect(blocked.defaultPrevented).toBe(false);
+
+    modalOverlay.remove();
+
+    const sidebar = document.createElement('aside');
+    sidebar.className = 'lightink-reader-sidebar';
+    sidebar.setAttribute('aria-modal', 'true');
+    const searchInput = document.createElement('input');
+    sidebar.appendChild(searchInput);
+    host.appendChild(sidebar);
+
+    const allowed = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    searchInput.dispatchEvent(allowed);
+    expect(deps.toggleSidebar).toHaveBeenCalledTimes(1);
+    expect(allowed.defaultPrevented).toBe(true);
+  });
 });
 
 describe('createReaderChrome stays expanded', () => {

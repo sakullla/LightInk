@@ -50,7 +50,8 @@ export function loadedReaderTitle(requested: string | undefined, displayName: st
   return preferred !== '' ? preferred : displayName;
 }
 import { advanceScrolledScroller } from '../ui/reading-layout.js';
-import { pagingShouldIgnoreTarget } from '../ui/shortcuts.js';
+import { hasActiveModalOverlay, pagingShouldIgnoreTarget } from '../ui/shortcuts.js';
+import { isApplicationModalTarget } from './reader-chrome.js';
 import { playReaderPageTurn } from './reader-progress-ui.js';
 import { createFlowRenderer, readerPagedScroller } from './flow-renderer.js';
 import { createReaderSessionLoad } from './session/session-load.js';
@@ -332,8 +333,13 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
   // PDF 连续滚动：←/→ 滚到上/下一页，+/- 缩放，0 还原。T4（ADR-6）漫画获得
   // 同组无修饰缩放键（经 cbzHandle.adjustZoom）与 G 跳页（openPageJump）。
   ctx.root.addEventListener('keydown', (event) => {
+    const doc = ctx.root.ownerDocument ?? (typeof document === 'undefined' ? null : document);
+    if (hasActiveModalOverlay(doc) || isApplicationModalTarget(event.target)) {
+      return;
+    }
     if (
       event.key === 'Escape' &&
+      !event.defaultPrevented &&
       !event.isComposing &&
       event.keyCode !== 229 &&
       ctx.chrome.dismissReaderOverlayStep()

@@ -29,6 +29,53 @@ import {
   type ConcealSceneResultLabels,
 } from '../conceal/conceal-status.js';
 import { formatReaderPercent } from './reader-progress-ui.js';
+import { hasActiveModalOverlay, isModalTarget } from '../ui/shortcuts.js';
+
+const READER_OWNED_OVERLAY_CLASSES = [
+  'lightink-reader-chrome-panel',
+  'lightink-reader-chrome-popover',
+  'lightink-reader-sidebar',
+  'lightink-reader-lookup-panel',
+  'lightink-reader-assistant-panel',
+  'lightink-reader-comic-jump',
+] as const;
+
+/**
+ * Whether a keyboard event target belongs to an application-level modal
+ * (`.lightink-modal-overlay` such as Command Palette / confirm dialog, or a
+ * non-reader `aria-modal="true"` dialog) rather than a reader-owned overlay
+ * whose Escape dismissal is handled by the reader itself.
+ */
+export function isApplicationModalTarget(target: unknown): boolean {
+  if (!isModalTarget(target)) {
+    return false;
+  }
+  let current = target as {
+    hidden?: boolean;
+    getAttribute?: (name: string) => string | null;
+    classList?: { contains?: (name: string) => boolean };
+    parentElement?: unknown;
+    parentNode?: unknown;
+  } | null;
+  const visited = new Set<unknown>();
+  while (current !== null && typeof current === 'object' && !visited.has(current)) {
+    visited.add(current);
+    if (
+      current.classList?.contains?.('lightink-modal-overlay') === true &&
+      current.hidden !== true
+    ) {
+      return true;
+    }
+    const isReaderOwned = READER_OWNED_OVERLAY_CLASSES.some(
+      (name) => current?.classList?.contains?.(name) === true,
+    );
+    if (current.getAttribute?.('aria-modal') === 'true' && !isReaderOwned) {
+      return true;
+    }
+    current = (current.parentElement ?? current.parentNode ?? null) as typeof current;
+  }
+  return false;
+}
 
 export type ReaderChromeLocale = 'en' | 'zh-CN';
 
@@ -1099,10 +1146,19 @@ export function createReaderChrome(
 
   const onHostKeyDown = (event: Event): void => {
     const keyEvent = event as KeyboardEvent;
-    if (keyEvent.key !== 'Escape' || keyEvent.isComposing || keyEvent.keyCode === 229) {
+    if (
+      keyEvent.key !== 'Escape' ||
+      keyEvent.defaultPrevented ||
+      keyEvent.isComposing ||
+      keyEvent.keyCode === 229
+    ) {
       return;
     }
     const target = keyEvent.target;
+    const doc = element.ownerDocument ?? (typeof document === 'undefined' ? null : document);
+    if (hasActiveModalOverlay(doc) || isApplicationModalTarget(target)) {
+      return;
+    }
     const targetElement =
       target instanceof Element
         ? target
@@ -1116,7 +1172,6 @@ export function createReaderChrome(
     ) {
       return;
     }
-    const doc = element.ownerDocument ?? (typeof document === 'undefined' ? null : document);
     if (doc !== null && typeof doc.querySelector === 'function' && doc.querySelector('.lightink-reader-comic-jump') !== null) {
       return;
     }
