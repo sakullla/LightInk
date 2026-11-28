@@ -199,6 +199,131 @@ describe('dialog surface theme', () => {
     expect(overlay.style.getPropertyValue('--lightink-info')).toBe('');
     readerHost.remove();
   });
+
+  it('uses editor theme when #app.is-workspace-editor is active despite hidden reader tab hosts', async () => {
+    const app = document.createElement('div');
+    app.id = 'app';
+    app.classList.add('is-workspace-editor');
+
+    const hiddenAttrTab = document.createElement('div');
+    hiddenAttrTab.className = 'lightink-tab-host';
+    hiddenAttrTab.hidden = true;
+    const readerA = document.createElement('section');
+    readerA.className = 'lightink-reader';
+    readerA.dataset.readerTheme = 'sepia';
+    readerA.style.setProperty('--lightink-bg-elevated', '#f7f1e3');
+    hiddenAttrTab.appendChild(readerA);
+
+    const displayNoneTab = document.createElement('div');
+    displayNoneTab.className = 'lightink-tab-host';
+    displayNoneTab.style.display = 'none';
+    const readerB = document.createElement('section');
+    readerB.className = 'lightink-reader';
+    readerB.dataset.readerTheme = 'sepia';
+    readerB.style.setProperty('--lightink-bg-elevated', '#f7f1e3');
+    displayNoneTab.appendChild(readerB);
+
+    app.append(hiddenAttrTab, displayNoneTab);
+    document.body.appendChild(app);
+
+    expect(inferDialogThemeHost(document)).toBeNull();
+
+    const pending = showAlertDialog(document, {
+      title: 'Editor',
+      message: 'Editor surface alert',
+      okLabel: 'OK',
+    });
+    const overlay = document.querySelector<HTMLElement>('.lightink-modal-overlay');
+    expect(overlay?.dataset.readerTheme).toBeUndefined();
+    expect(overlay?.dataset.libraryTheme).toBeUndefined();
+    expect(overlay?.style.getPropertyValue('--lightink-bg-elevated')).toBe('');
+    overlay?.querySelector<HTMLButtonElement>('.lightink-modal-btn--primary')?.click();
+    await pending;
+  });
+
+  it('adopts the visible active reader tab host over hidden background reader tabs', async () => {
+    const app = document.createElement('div');
+    app.id = 'app';
+    app.classList.add('is-workspace-reader');
+
+    const hiddenSepiaTab = document.createElement('div');
+    hiddenSepiaTab.className = 'lightink-tab-host';
+    hiddenSepiaTab.hidden = true;
+    const sepiaReader = document.createElement('section');
+    sepiaReader.className = 'lightink-reader';
+    sepiaReader.dataset.readerTheme = 'sepia';
+    sepiaReader.style.setProperty('--lightink-bg-elevated', '#f7f1e3');
+    hiddenSepiaTab.appendChild(sepiaReader);
+
+    const displayNoneSepiaTab = document.createElement('div');
+    displayNoneSepiaTab.className = 'lightink-tab-host';
+    displayNoneSepiaTab.style.display = 'none';
+    const displayNoneReader = document.createElement('section');
+    displayNoneReader.className = 'lightink-reader';
+    displayNoneReader.dataset.readerTheme = 'sepia';
+    displayNoneReader.style.setProperty('--lightink-bg-elevated', '#f7f1e3');
+    displayNoneSepiaTab.appendChild(displayNoneReader);
+
+    const visibleNightTab = document.createElement('div');
+    visibleNightTab.className = 'lightink-tab-host';
+    const nightReader = document.createElement('section');
+    nightReader.className = 'lightink-reader';
+    nightReader.dataset.readerTheme = 'night';
+    nightReader.style.setProperty('--lightink-bg-elevated', '#161b22');
+    visibleNightTab.appendChild(nightReader);
+
+    app.append(hiddenSepiaTab, displayNoneSepiaTab, visibleNightTab);
+    document.body.appendChild(app);
+
+    expect(inferDialogThemeHost(document)).toBe(nightReader);
+
+    const pending = showAlertDialog(document, {
+      title: 'Reader',
+      message: 'Active reader tab alert',
+      okLabel: 'OK',
+    });
+    const overlay = document.querySelector<HTMLElement>('.lightink-modal-overlay');
+    expect(overlay?.dataset.readerTheme).toBe('night');
+    expect(overlay?.style.getPropertyValue('--lightink-bg-elevated')).toBe('#161b22');
+    overlay?.querySelector<HTMLButtonElement>('.lightink-modal-btn--primary')?.click();
+    await pending;
+  });
+
+  it('still adopts the visible library theme when on the shelf surface with hidden reader tabs', async () => {
+    const app = document.createElement('div');
+    app.id = 'app';
+    app.classList.add('is-workspace-shelf');
+
+    const hiddenReaderTab = document.createElement('div');
+    hiddenReaderTab.className = 'lightink-tab-host';
+    hiddenReaderTab.style.display = 'none';
+    const reader = document.createElement('section');
+    reader.className = 'lightink-reader';
+    reader.dataset.readerTheme = 'sepia';
+    hiddenReaderTab.appendChild(reader);
+
+    const shelf = document.createElement('section');
+    shelf.className = 'lightink-library';
+    shelf.dataset.libraryTheme = 'ink';
+    shelf.style.setProperty('--lightink-bg-elevated', '#1d2127');
+
+    app.append(hiddenReaderTab, shelf);
+    document.body.appendChild(app);
+
+    expect(inferDialogThemeHost(document)).toBe(shelf);
+
+    const pending = showAlertDialog(document, {
+      title: 'Shelf',
+      message: 'Shelf surface alert',
+      okLabel: 'OK',
+    });
+    const overlay = document.querySelector<HTMLElement>('.lightink-modal-overlay');
+    expect(overlay?.dataset.libraryTheme).toBe('ink');
+    expect(overlay?.dataset.readerTheme).toBeUndefined();
+    expect(overlay?.style.getPropertyValue('--lightink-bg-elevated')).toBe('#1d2127');
+    overlay?.querySelector<HTMLButtonElement>('.lightink-modal-btn--primary')?.click();
+    await pending;
+  });
 });
 
 describe('modal focus management', () => {

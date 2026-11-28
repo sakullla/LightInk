@@ -56,16 +56,43 @@ export function clearDialogSurfaceTheme(overlay: HTMLElement): void {
   overlay.style.colorScheme = '';
 }
 
+function elementIsDisplayed(node: HTMLElement): boolean {
+  let current: HTMLElement | null = node;
+  while (current !== null) {
+    if (current.hidden || current.style?.display === 'none') {
+      return false;
+    }
+    current =
+      current.parentElement ??
+      ((current as unknown as { parent?: HTMLElement | null }).parent ?? null);
+  }
+  return true;
+}
+
+function queryFirstDisplayed(doc: Document, selector: string): HTMLElement | null {
+  if (typeof doc.querySelectorAll === 'function') {
+    for (const candidate of doc.querySelectorAll<HTMLElement>(selector)) {
+      if (elementIsDisplayed(candidate)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+  const single = doc.querySelector<HTMLElement>(selector);
+  return single !== null && elementIsDisplayed(single) ? single : null;
+}
+
 export function inferDialogThemeHost(doc: Document): HTMLElement | null {
-  const activeSurface =
-    doc.querySelector<HTMLElement>('.lightink-library:not([hidden])') ??
-    doc.querySelector<HTMLElement>('.lightink-reader:not([hidden])');
-  if (activeSurface !== null) return activeSurface;
-  const app = doc.getElementById('app');
+  const app = typeof doc.getElementById === 'function' ? doc.getElementById('app') : null;
   if (app !== null && app.classList.contains('is-workspace-editor')) {
     return null;
   }
-  return doc.querySelector<HTMLElement>(
+  const activeSurface =
+    queryFirstDisplayed(doc, '.lightink-library:not([hidden])') ??
+    queryFirstDisplayed(doc, '.lightink-reader:not([hidden])');
+  if (activeSurface !== null) return activeSurface;
+  return queryFirstDisplayed(
+    doc,
     '[data-library-theme]:not([hidden]):not(.lightink-toast-region):not(.lightink-modal-overlay), [data-reader-theme]:not([hidden]):not(.lightink-toast-region):not(.lightink-modal-overlay)',
   );
 }
