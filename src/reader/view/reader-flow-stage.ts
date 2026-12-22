@@ -140,16 +140,15 @@ export function setupReaderFlowStage(ctx: ReaderViewContext): ReaderFlowStageSur
     },
     openSearch: (seed) => ctx.search.openSearch(seed),
     onBookLink: (chapter, fragment) => {
-      ctx.history.jump({ chapter }, () => {
+      ctx.history.jump({ chapter, fragment }, (anchor) => {
         ctx.sessionNavigation.jumpToOutlineItem({ level: 1, text: '', anchor: chapter, chapter });
-        if (!fragment) return;
-        ctx.history.whenReady(chapter, (frame, doc) => {
-          const element = doc.getElementById(fragment);
-          if (!element) return;
-          if (ctx.flowIsPaginated()) revealPagedElement(frame, doc, element, ctx.flow.applyPaginatedDocument);
-          else element.scrollIntoView({ block: 'center' });
-          syncFlowState();
-        });
+        if (!anchor) return;
+        const { frame, element } = anchor;
+        if (ctx.flowIsPaginated()) {
+          revealPagedElement(frame, element.ownerDocument, element, ctx.flow.applyPaginatedDocument);
+        } else {
+          element.scrollIntoView({ block: 'center' });
+        }
       });
     },
     advanceReading: (direction) => ctx.advanceReading(direction),

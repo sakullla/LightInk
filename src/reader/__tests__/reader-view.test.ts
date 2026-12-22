@@ -16,6 +16,7 @@ import {
   flowSpreadColumnsForContent,
   spreadColumnsFromFragments,
   mapFrameClientRect,
+  readerPagedScroller,
   resolveFlowFrameClick,
   shouldDeferFlowPointerTap,
 } from '../flow-renderer.js';
@@ -26,6 +27,7 @@ import { SHEET_TRANSITION_FALLBACK_MS } from '../../ui/touch/sheet-transition.js
 import {
   applyPagedSpreadVars,
   clearPagedSpreadVars,
+  pagedFrameStep,
   pagedSpreadMetrics,
 } from '../../ui/reading-layout.js';
 import { readerFlowSpreadFromTypography, readerPageInnerPadPx } from '../reader-layout.js';
@@ -3331,6 +3333,62 @@ describe('导航会话接线（session-navigation：翻页模式门面路径）'
     await view.load('other.epub');
     expect(control('back')).toBeNull();
     await view.destroy();
+  });
+
+  it('keeps the middle of A and the forward jump to B when a book link is missing', async () => {
+    vi.useFakeTimers();
+    const { host, view, activeChapter } = await loadPaginatedBook([
+      { title: '第一章 原点', html: '<p>A</p>' },
+      { title: '第二章 旁注', html: '<p>B</p>' },
+    ], 'broken-links.epub');
+    const [a, b] = host.querySelectorAll<HTMLIFrameElement>('.lightink-reader-chapter-frame');
+    const doc = a.contentDocument!;
+    const spread = readerPagedScroller(doc);
+    Object.defineProperty(spread, 'clientWidth', { value: 420 });
+    const middle = pagedFrameStep(spread);
+    Object.defineProperty(spread, 'scrollWidth', { value: 420 + 2 * middle });
+    spread.scrollLeft = middle;
+    const link = doc.createElement('a');
+    spread.append(link);
+    const clickLink = (href: string) => {
+      link.setAttribute('href', href);
+      link.click();
+    };
+    const control = (key: string) => host.querySelector<HTMLButtonElement>(`[data-history="${key}"]`);
+    try {
+      view.jumpToOutlineItem({ level: 1, text: '', anchor: 1, chapter: 1 });
+      control('back')!.click();
+      expect(activeChapter()).toBe('0');
+      expect(spread.scrollLeft).toBe(middle);
+      for (const href of ['#missing', '#lightink-chapter?chapter=1&target=missing']) {
+        clickLink(href);
+        expect(spread.scrollLeft).toBe(middle);
+        expect(activeChapter()).toBe('0');
+        expect(control('back')).toBeNull();
+        expect(control('forward')).not.toBeNull();
+      }
+      control('forward')!.click();
+      expect(activeChapter()).toBe('1');
+      control('back')!.click();
+      const note = b.contentDocument!.createElement('p');
+      note.id = 'note';
+      b.contentDocument!.body.appendChild(note);
+      b.dataset.frameReady = 'false';
+      clickLink('#lightink-chapter?chapter=1&target=note');
+      b.dispatchEvent(new Event('load')); // about:blank, before srcdoc is ready
+      expect(activeChapter()).toBe('0');
+      clickLink('#missing');
+      b.dataset.frameReady = 'true';
+      b.dispatchEvent(new Event('load'));
+      expect(activeChapter()).toBe('0');
+      expect(spread.scrollLeft).toBe(middle);
+      expect(control('forward')).not.toBeNull();
+      clickLink('#lightink-chapter?chapter=1&target=note');
+      expect(activeChapter()).toBe('1');
+      expect(control('forward')).toBeNull();
+    } finally {
+      await view.destroy();
+    }
   });
 
   it('窗口级翻页经策略表：翻页模式步进移动活动章并返回 true', async () => {

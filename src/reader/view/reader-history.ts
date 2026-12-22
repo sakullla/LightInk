@@ -4,6 +4,12 @@ import { alignText, capturePosition, type ReaderPosition } from './reader-positi
 interface Destination {
   chapter?: number;
   page?: number;
+  fragment?: string;
+}
+
+interface BookAnchor {
+  frame: HTMLIFrameElement;
+  element: HTMLElement;
 }
 
 export function setupReaderHistory(ctx: ReaderViewContext) {
@@ -138,12 +144,14 @@ export function setupReaderHistory(ctx: ReaderViewContext) {
       if (!frame) return;
       const token = generation;
       const apply = (): void => {
-        if (!ctx.destroyed && generation === token && frame.contentDocument) {
-          action(frame, frame.contentDocument);
-        }
+        const current = !ctx.destroyed && generation === token;
+        // about:blank can fire before the renderer binds the chapter srcdoc.
+        if (current && frame.dataset.frameReady !== 'true') return;
+        frame.removeEventListener('load', apply);
+        if (current && frame.contentDocument) action(frame, frame.contentDocument);
       };
       if (frame.dataset.frameReady === 'true') apply();
-      else frame.addEventListener('load', apply, { once: true });
+      else frame.addEventListener('load', apply);
     },
     reset(): void {
       cancel();
@@ -152,13 +160,24 @@ export function setupReaderHistory(ctx: ReaderViewContext) {
       controls?.remove();
       controls = null;
     },
-    jump(target: Destination, apply: () => void): void {
+    jump(target: Destination, apply: (anchor?: BookAnchor) => void): void {
       ready(target, () => {
-        const from = capturePosition(ctx);
-        if (target.page !== undefined || target.chapter !== undefined) ctx.sessionProgress.discardPending();
-        apply();
-        if (target.chapter !== undefined) ctx.flow.syncFlowState();
-        remember(from);
+        const { chapter, page, fragment } = target;
+        const commit = (anchor?: BookAnchor): void => {
+          const from = capturePosition(ctx);
+          if (page !== undefined || chapter !== undefined) ctx.sessionProgress.discardPending();
+          apply(anchor);
+          if (chapter !== undefined) ctx.flow.syncFlowState();
+          remember(from);
+        };
+        if (chapter === undefined || !fragment) return commit();
+        // Resolving a link must not reset the current chapter or branch history.
+        ctx.flowRenderer.ensureChapter(chapter);
+        ctx.history.whenReady(chapter, (frame, doc) => {
+          const element = doc.getElementById(fragment);
+          if (!element) return notifyFailure();
+          commit({ frame, element });
+        });
       });
     },
     startSearch(): void {
