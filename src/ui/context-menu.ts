@@ -13,6 +13,7 @@
  */
 
 import type { MessageKey } from '../i18n/messages.js';
+import { isImeComposing } from './shortcuts.js';
 
 export interface MenuItem {
   id: string;
@@ -110,7 +111,12 @@ export function createContextMenu(
     close();
   };
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') close();
+    if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)) return;
+    // Focus stays in the editor. Consume Escape before removing the menu so
+    // the same keystroke cannot also exit focus writing or return to the shelf.
+    event.preventDefault();
+    event.stopPropagation();
+    close();
   };
   const close = (): void => {
     if (closed) {

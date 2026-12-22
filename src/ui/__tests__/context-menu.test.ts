@@ -3,7 +3,7 @@
  *
  * 不覆盖（需 DOM/挂载）：createContextMenu 的浮层渲染/定位/关闭 —— 属挂载态（仅断言工厂形态）。
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   allowEditorContextMenu,
@@ -230,6 +230,26 @@ describe('createContextMenu onClose lifecycle', () => {
   }
 
   const originalWindow = (globalThis as { window?: unknown }).window;
+
+  it('leaves composition alone and consumes only the Escape that closes the menu', () => {
+    vi.stubGlobal('window', { innerWidth: 800, innerHeight: 600 });
+    try {
+      const doc = new FakeDoc();
+      const onClose = vi.fn();
+      createContextMenu([], { x: 1, y: 1 }, doc as unknown as Document, { onClose });
+      const escape = { key: 'Escape', preventDefault: vi.fn(), stopPropagation: vi.fn() };
+      const composing = { ...escape, isComposing: true };
+      doc.fire('keydown', composing);
+      expect(onClose).not.toHaveBeenCalled();
+      doc.fire('keydown', escape);
+      doc.fire('keydown', escape);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(escape.preventDefault).toHaveBeenCalledTimes(1);
+      expect(escape.stopPropagation).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it('invokes onClose once when close() is called', () => {
     const doc = new FakeDoc();

@@ -1713,6 +1713,14 @@ async function checkReadingAndWriting(browser, width, theme, fixtureArgs) {
     await page.locator('[data-item-id="view-focus-writing"]:visible').click();
     await page.locator('#app.is-focus-writing').waitFor();
     await shot('writing-focus');
+    await heading.click({ button: 'right' });
+    const contextMenu = page.locator('.lightink-context-menu:visible');
+    await contextMenu.waitFor();
+    await page.keyboard.press('Escape');
+    await contextMenu.waitFor({ state: 'hidden' });
+    if (!(await page.locator('#app.is-focus-writing').count())) {
+      throw new Error('Closing the context menu also exited focus writing');
+    }
     await page.keyboard.press('Escape');
     await page.locator('#app.is-focus-writing').waitFor({ state: 'detached' });
     await page.locator('#lightink-enter-reader-home').click();
