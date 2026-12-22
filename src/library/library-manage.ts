@@ -504,31 +504,43 @@ interface ManageGroupCollapseController {
   isGroupOpen(group: HTMLElement): boolean;
 }
 
-/**
- * Collect visible searchable text inside a settings group, ignoring any
- * descendant subtrees explicitly marked `hidden` (e.g. conceal controls while
- * the master switch is off).
- */
-function visibleManageGroupText(group: HTMLElement): string {
-  const parts: string[] = [];
-  const walk = (node: Node): void => {
-    if (node.nodeType === 3) {
-      const value = node.textContent?.trim();
-      if (value) parts.push(value);
-      return;
+interface SettingHit {
+  readonly name: string;
+  readonly target: HTMLElement;
+}
+
+/** Search only localized control names and help. Status, user data and input values are private. */
+function matchingSettings(section: HTMLElement, query: string): SettingHit[] {
+  const hits: SettingHit[] = [];
+  const heading = section.querySelector<HTMLElement>(':scope > h2')!;
+  const includes = (text: string): boolean => text.toLocaleLowerCase().includes(query);
+  const groupMatch = includes(heading.textContent ?? '');
+  const enabled = (element: HTMLElement): boolean => {
+    for (let node: HTMLElement | null = element; node && node !== section; node = node.parentElement) {
+      if (node.hidden) return false;
     }
-    if (!(node instanceof HTMLElement)) {
-      return;
-    }
-    if (node !== group && node.hidden) {
-      return;
-    }
-    for (const child of Array.from(node.childNodes)) {
-      walk(child);
-    }
+    return true;
   };
-  walk(group);
-  return parts.join(' ').toLocaleLowerCase();
+  for (const field of section.querySelectorAll<HTMLElement>(
+    'label, .lightink-library-manage-row, .lightink-library-theme-swatch, ' +
+    '.lightink-library-conceal-swatch-chip, button.lightink-library-conceal-scene',
+  )) {
+    if (!enabled(field)) continue;
+    const control = field.querySelector<HTMLElement>('input,select') ?? field;
+    const name = (field.querySelector(':scope > span')?.textContent?.trim()
+      || field.getAttribute('aria-label') || control.getAttribute('aria-label'))?.trim();
+    if (!name || !(groupMatch || includes(name))) continue;
+    // A search Enter must never activate a destructive button or arm shortcut recording.
+    const target = field.classList.contains('is-danger') || control.matches(':disabled,[readonly]')
+      ? heading : control;
+    hits.push({ name, target });
+  }
+  if (hits.length === 0 && (groupMatch ||
+      Array.from(section.querySelectorAll<HTMLElement>('.lightink-library-appearance-hint'))
+        .some((hint) => enabled(hint) && includes(hint.textContent ?? '')))) {
+    hits.push({ name: heading.textContent ?? '', target: heading });
+  }
+  return hits;
 }
 
 /**
@@ -1912,7 +1924,16 @@ export function createLibraryManage(
   const anchorsNav = doc.createElement('nav');
   anchorsNav.className = 'lightink-library-manage-anchors';
   anchorsNav.dataset.manageAnchors = '';
-  navBar.append(searchWrap, anchorsNav);
+  const results = doc.createElement('div');
+  results.className = 'lightink-library-setting-results';
+  results.id = 'lightink-library-setting-results';
+  results.setAttribute('role', 'listbox');
+  results.hidden = true;
+  searchInput.setAttribute('role', 'combobox');
+  searchInput.setAttribute('aria-autocomplete', 'list');
+  searchInput.setAttribute('aria-expanded', 'false');
+  searchInput.setAttribute('aria-controls', results.id);
+  navBar.append(searchWrap, results, anchorsNav);
 
   const manageEmpty = doc.createElement('div');
   manageEmpty.className = 'lightink-library-manage-empty';
@@ -1991,7 +2012,26 @@ export function createLibraryManage(
     searchClear.hidden = searchInput.value.trim() === '';
   };
 
+  let activeResult = -1;
+  const selectResult = (index: number): void => {
+    activeResult = index;
+    Array.from(results.children).forEach((row, i) => {
+      row.setAttribute('aria-selected', String(index === i));
+    });
+    const row = results.children[index];
+    if (row) {
+      searchInput.setAttribute('aria-activedescendant', row.id);
+      row.scrollIntoView?.({ block: 'nearest' });
+    } else {
+      searchInput.removeAttribute('aria-activedescendant');
+    }
+  };
+
   const applyManageFilter = (): void => {
+    results.replaceChildren();
+    results.hidden = true;
+    searchInput.setAttribute('aria-expanded', 'false');
+    selectResult(-1);
     const query = searchInput.value.trim().toLocaleLowerCase();
     syncManageSearchClear();
     if (query === '') {
@@ -2021,7 +2061,25 @@ export function createLibraryManage(
     }
     let matchedCount = 0;
     for (const entry of mountedGroups) {
-      const matched = visibleManageGroupText(entry.section).includes(query);
+      const hits = matchingSettings(entry.section, query);
+      const matched = hits.length > 0;
+      for (const hit of hits) {
+        const option = doc.createElement('div');
+        option.id = results.id + '-' + results.childElementCount;
+        option.setAttribute('role', 'option');
+        option.setAttribute('aria-selected', 'false');
+        const group = doc.createElement('small');
+        group.textContent = entry.getLabel();
+        option.append(hit.name, group);
+        option.addEventListener('click', () => {
+          collapseController.setGroupOpen(entry.section, true);
+          setActiveAnchor(entry.id);
+          selectResult(-1);
+          hit.target.focus({ preventScroll: true });
+          hit.target.scrollIntoView?.({ block: 'center' });
+        });
+        results.append(option);
+      }
       entry.section.hidden = !matched;
       if (matched) {
         collapseController.setGroupOpen(entry.section, true);
@@ -2031,6 +2089,8 @@ export function createLibraryManage(
       if (pill !== undefined) pill.hidden = !matched;
     }
     manageEmpty.hidden = matchedCount > 0;
+    results.hidden = matchedCount === 0;
+    searchInput.setAttribute('aria-expanded', String(!results.hidden));
   };
 
   const clearManageFilter = (focusInput = false): void => {
@@ -2052,6 +2112,22 @@ export function createLibraryManage(
     applyManageFilter();
   });
   searchInput.addEventListener('keydown', (event) => {
+    if (searchComposing || event.isComposing || event.keyCode === 229) return;
+    const count = results.childElementCount;
+    if (count && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      event.stopPropagation();
+      const next = event.key === 'ArrowDown' ? activeResult + 1
+        : activeResult === -1 ? count - 1 : activeResult - 1;
+      selectResult((next + count) % count);
+      return;
+    }
+    if (count && event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      (results.children[Math.max(activeResult, 0)] as HTMLElement).click();
+      return;
+    }
     if (event.key !== 'Escape') return;
     if (searchInput.value !== '') {
       event.preventDefault();
@@ -2389,6 +2465,7 @@ export function createLibraryManage(
     const navTexts = manageNavTexts(l);
     searchInput.placeholder = navTexts.searchPlaceholder;
     searchInput.setAttribute('aria-label', navTexts.searchPlaceholder);
+    results.setAttribute('aria-label', navTexts.searchPlaceholder);
     searchClear.title = navTexts.clearSearch;
     searchClear.setAttribute('aria-label', navTexts.clearSearch);
     anchorsNav.setAttribute('aria-label', navTexts.anchorsLabel);

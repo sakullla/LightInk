@@ -2231,6 +2231,43 @@ describe('createLibraryManage consumes ai-config-shared (R3)', () => {
 });
 
 describe('createLibraryManage anchor navigation and setting search filter (R7)', () => {
+  it('locates individual settings without searching field values or activating dangerous actions', () => {
+    const { options } = manageOptions();
+    const manage = createLibraryManage(document, options);
+    document.body.appendChild(manage.element);
+    const root = manage.element;
+    const search = root.querySelector<HTMLInputElement>('[data-manage-search]')!;
+    const key = (key: string) => search.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    const find = (value: string) => {
+      search.focus();
+      search.value = value;
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const api = root.querySelector<HTMLInputElement>('[name=aiApiKey]')!;
+    api.value = 'secret-value';
+    find('secret-value');
+    expect(root.querySelectorAll('.lightink-library-setting-results [role=option]')).toHaveLength(0);
+    search.dispatchEvent(new Event('compositionstart'));
+    find('翻页');
+    expect(search.getAttribute('aria-expanded')).toBe('false');
+    search.dispatchEvent(new Event('compositionend'));
+    key('ArrowDown');
+    expect(search.getAttribute('aria-activedescendant')).not.toBeNull();
+    key('Enter');
+    expect(document.activeElement).toBe(root.querySelector('[name=pageTurnStyle]'));
+    find('缓存');
+    key('Enter');
+    expect(document.activeElement).toBe(root.querySelector('[data-manage-group=storage] h2'));
+    expect(options.library.clearCache).not.toHaveBeenCalled();
+    find('WebDAV');
+    key('Enter');
+    expect(document.activeElement).toBe(root.querySelector('.lightink-library-sync-entry'));
+    find('');
+    expect(api.value).toBe('secret-value');
+    expect(root.querySelector<HTMLElement>('[data-manage-group=reading]')?.dataset.collapsed).toBe('true');
+    manage.destroy();
+  });
+
   it('generates anchor pills dynamically from mounted groups and jumps/expands on click', () => {
     const { options } = manageOptions({ onOpenSyncPanel: undefined, conceal: undefined });
     const manage = createLibraryManage(document, options);

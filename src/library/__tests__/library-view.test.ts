@@ -1096,17 +1096,18 @@ describe('LibraryView my-books home', () => {
     view.destroy();
   });
 
-  it('shows chapter or page progress on the cover, not the heading title', async () => {
+  it('uses the saved chapter heading consistently when it differs from the spine index', async () => {
     const book = localItem();
     const getProgress = vi.fn((item: LibraryProgressQuery) =>
       item.id === book.id
         ? {
             status: 'in-progress' as const,
             unit: 'chapter' as const,
-            index: 1996,
+            index: 8,
             ratio: 0.5,
             percent: 79,
-            title: '第1997章 浓浓的火药味',
+            title: '第 27 章',
+            updatedAt: 100,
           }
         : { status: 'not-started' as const },
     );
@@ -1121,10 +1122,48 @@ describe('LibraryView my-books home', () => {
     await view.show();
 
     const row = itemRow(host, book.id);
-    expect(row.textContent).toContain('第 1997 章');
-    expect(row.textContent).not.toContain('已读 79%');
-    expect(row.textContent).not.toContain('浓浓的火药味');
+    expect(row.textContent).toContain('第 27 章');
+    expect(row.textContent).not.toContain('第 9 章');
+    expect(host.querySelector<HTMLElement>('.lightink-library-shelf-head')!.hidden).toBe(true);
+    host.querySelector<HTMLButtonElement>('.lightink-library-continue-details')!.click();
+    await settle();
+    expect(host.querySelector('.lightink-library-detail')!.textContent).toContain('第 27 章');
+    host.querySelector<HTMLButtonElement>('.lightink-library-detail-close')!.click();
+    expect(document.activeElement).toBe(host.querySelector('.lightink-library-continue-open'));
+    host.querySelector<HTMLButtonElement>('.lightink-library-continue-dismiss')!.click();
+    expect(itemRow(host, book.id).textContent).toContain('第 27 章');
+    expect(document.activeElement).toBe(itemRow(host, book.id));
     view.destroy();
+  });
+
+  it('prefers a real page over title for a comic and ignores duplicate opens', async () => {
+    const book = comicItem();
+    const deps = dependencies({
+      getProgress: () => ({
+        status: 'in-progress', unit: 'page', index: 12, ratio: 0, updatedAt: 100,
+        title: 'Chapter 6',
+      }),
+      library: { ...dependencies().library, listItems: async () => [book] },
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+    try {
+      await view.show();
+      host.querySelector<HTMLButtonElement>('.lightink-library-continue-details')!.click();
+      await settle();
+      expect(host.querySelector('.lightink-library-detail-progress')?.textContent).toContain('第 12 页');
+      expect(host.querySelector('.lightink-library-detail-progress')?.textContent).not.toContain('Chapter 6');
+      expect(host.querySelector('.lightink-library-continue-percent')).toBeNull();
+      host.querySelector<HTMLButtonElement>('.lightink-library-detail-close')!.click();
+      const open = itemRow(host, book.id);
+      open.click();
+      open.click();
+      await settle();
+      expect(deps.onOpen).toHaveBeenCalledTimes(1);
+    } finally {
+      view.destroy();
+    }
   });
 
   it('omits the dashed import tile on a non-empty local cover wall and imports via the header button', async () => {
@@ -9588,6 +9627,113 @@ describe('LibraryView R1: sorting, compact list view, search shortcut, and activ
     view2.destroy();
   });
 
+  it('persists combinations, re-evaluates membership and refuses to broaden missing references', async () => {
+    const items = [localItem({ id: 'one', title: 'Dune' }), localItem({ id: 'two', title: 'Dune II' })];
+    const { deps, tagStore } = tagDependencies({ items });
+    const groups = createGroupStore();
+    const group = await groups.createGroup('收藏');
+    const tag = await tagStore.createTag('科幻');
+    await tagStore.setItemTags('one', [tag.id]);
+    await tagStore.setItemTags('two', [tag.id]);
+    await groups.setGroupMember(group.id, 'one', true);
+    const saved = new Map<string, string>();
+    const themeStorage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => { saved.set(key, value); },
+    };
+    const config = { ...deps, themeStorage, library: { ...deps.library, ...groups } };
+    const host = document.createElement('div');
+    document.body.append(host);
+    let view = createLibraryView(host, config);
+    const click = (selector: string) => host.querySelector<HTMLButtonElement>(selector)!.click();
+    const submit = (name: string) => {
+      const form = document.querySelector<HTMLFormElement>('.lightink-library-filter-editor form')!;
+      form.querySelector<HTMLInputElement>('[name=filterName]')!.value = name;
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    };
+    try {
+      await view.show();
+      collectionButton(host, '收藏').click();
+      tagNavButton(host, '科幻').click();
+      const search = host.querySelector<HTMLInputElement>('.lightink-library-search input')!;
+      search.value = 'Dune';
+      search.dispatchEvent(new Event('input'));
+      await settle();
+      click('.lightink-library-save-filter');
+      expect(document.querySelector('.lightink-library-filter-editor p')?.textContent).toBe('收藏 · 科幻 · Dune');
+      submit('   ');
+      expect(document.querySelector('.lightink-library-filter-editor [role=alert]')?.textContent).toContain('名称');
+      submit('Dune');
+      click('.lightink-library-save-filter');
+      submit('dune');
+      expect(document.querySelector('.lightink-library-filter-editor [role=alert]')?.textContent).toContain('已使用');
+      submit('Home');
+      click('.lightink-library-active-filters-clear');
+      await settle();
+      view.destroy();
+      view = createLibraryView(host, config);
+      await view.show();
+      click('.lightink-library-saved-open');
+      await settle();
+      expect(host.querySelectorAll('.lightink-library-item')).toHaveLength(1);
+      await groups.setGroupMember(group.id, 'two', true);
+      await view.refresh();
+      expect(host.querySelectorAll('.lightink-library-item')).toHaveLength(2);
+      await groups.deleteGroup(group.id);
+      await view.refresh();
+      expect(host.querySelectorAll('.lightink-library-item')).toHaveLength(0);
+      expect(host.querySelector<HTMLButtonElement>('[data-library-select-toggle]')!.disabled).toBe(true);
+      expect(host.querySelector('.lightink-library-active-filters')?.textContent).toContain('已失效');
+      click('.lightink-library-active-filters-clear');
+      await settle();
+      tagNavButton(host, '科幻').click();
+      click('.lightink-library-saved-edit');
+      document.querySelector<HTMLInputElement>('.lightink-library-filter-editor [type=checkbox]')!.click();
+      submit('新条件');
+      click('.lightink-library-saved-open');
+      await settle();
+      expect(host.querySelector('.lightink-library-saved-open')?.textContent).toBe('新条件');
+      expect(host.querySelectorAll('.lightink-library-item')).toHaveLength(2);
+      click('.lightink-library-saved-edit');
+      shownButtonWithText(document, '删除筛选').click();
+      shownButtonWithText(document, '确定删除').click();
+      expect(host.querySelectorAll('.lightink-library-saved-open')).toHaveLength(1);
+      expect(host.querySelectorAll('.lightink-library-item')).toHaveLength(2);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it('preserves the active shelf query when saving fails, and restores focus after reading', async () => {
+    const book = localItem({ title: 'Dune' });
+    const host = document.createElement('div');
+    document.body.append(host);
+    const view = createLibraryView(host, dependencies({
+      library: { ...dependencies().library, listItems: async () => [book] },
+      themeStorage: { getItem: () => null, setItem: () => { throw new Error('quota'); } },
+    }));
+    try {
+      await view.show();
+      const search = host.querySelector<HTMLInputElement>('.lightink-library-search input')!;
+      search.value = 'Dune';
+      search.dispatchEvent(new Event('input'));
+      await settle();
+      host.querySelector<HTMLButtonElement>('.lightink-library-save-filter')!.click();
+      const form = document.querySelector<HTMLFormElement>('.lightink-library-filter-editor form')!;
+      form.querySelector<HTMLInputElement>('[name=filterName]')!.value = 'book';
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      expect(form.querySelector('[role=alert]')?.textContent).toContain('失败');
+      shownButtonWithText(form, '取消').click();
+      itemRow(host, book.id).click();
+      await settle();
+      await view.show();
+      expect(search.value).toBe('Dune');
+      expect(document.activeElement).toBe(itemRow(host, book.id));
+    } finally {
+      view.destroy();
+    }
+  });
+
   it('focuses search on / and Ctrl+F, searches series, and manages active filter chips individually and in one click', async () => {
     const book1 = localItem({
       id: 'local:/books/dune1.epub',
@@ -9769,6 +9915,11 @@ describe('LibraryView R2: multi-select, fault-tolerant batch operations, and rem
     expect(host.querySelector('.lightink-library-batch-count')?.textContent).toContain('1');
     expect(itemRow(host, managedFail.id).classList.contains('is-checked')).toBe(true);
 
+    expect(document.activeElement).toBe(itemRow(host, managedFail.id));
+    expect(host.querySelector('[data-batch-action="offline"]')?.textContent).toContain('重试');
+    host.querySelector<HTMLButtonElement>('[data-batch-action="offline"]')!.click();
+    await settle();
+    expect(setOfflinePinned.mock.calls.map(([id]) => id)).toEqual([managedOk.id, managedFail.id, managedFail.id]);
     // Now select managedOk + externalBook and confirm batch remove -> both removed cleanly
     host.querySelector<HTMLButtonElement>('[data-batch-action="exit"]')!.click();
     host.querySelector<HTMLButtonElement>('[data-library-select-toggle]')!.click();
@@ -10468,6 +10619,8 @@ describe('LibraryView R3: local/managed book metadata editing in detail panel', 
     const view = createLibraryView(host, deps);
     await view.show();
 
+    expect(host.querySelector('.lightink-library-shelf-head-title')?.textContent).toBe('其他书籍');
+    expect(host.querySelector('.lightink-library-shelf-head-count')?.textContent).toBe('4');
     // Reading desk quick details opens the right-hand detail panel for the hero book
     const heroDetails = host.querySelector<HTMLButtonElement>('.lightink-library-continue-details');
     expect(heroDetails).not.toBeNull();

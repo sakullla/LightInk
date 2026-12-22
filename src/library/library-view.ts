@@ -83,6 +83,14 @@ import {
 import { type ProgressStorage } from '../reader/reading-progress.js';
 import type { ReaderPrefsStorage } from '../reader/reader-prefs.js';
 import { createContextMenu, type MenuItem } from '../ui/context-menu.js';
+import {
+  editSavedFilter,
+  filterLabels,
+  loadSavedFilters,
+  type SavedFilter,
+  type ShelfFilter,
+  type ShelfGroup,
+} from './saved-filters.js';
 import { showConfirmDialog } from '../ui/confirm-dialog.js';
 import { labelModal } from '../ui/modal-focus.js';
 import { beginOpenProgress } from '../ui/open-progress.js';
@@ -124,12 +132,12 @@ import {
 
 type Locale = 'en' | 'zh-CN';
 type LibrarySection = 'shelf' | 'sources' | 'manage';
-type ShelfGroup = 'all' | 'in-progress' | 'finished' | 'unread' | 'text' | 'comic';
 
 interface Labels {
   library: string;
   brand: string;
   myBooks: string;
+  otherBooks: string;
   manage: string;
   backToShelf: string;
   groups: string;
@@ -389,6 +397,7 @@ const LABELS: Record<Locale, Labels> = {
     library: 'Library',
     brand: 'LightInk',
     myBooks: 'My books',
+    otherBooks: 'Other books',
     manage: 'Manage',
     backToShelf: 'Back to shelf',
     groups: 'Collections',
@@ -643,6 +652,7 @@ const LABELS: Record<Locale, Labels> = {
     library: '书库',
     brand: '轻墨',
     myBooks: '我的书',
+    otherBooks: '其他书籍',
     manage: '管理',
     backToShelf: '返回书架',
     groups: '分组',
@@ -1985,9 +1995,12 @@ export function createLibraryView(
   const tagBody = doc.createElement('div');
   tagBody.className = 'lightink-library-tag-body';
   tagBody.append(tagFilter.wrap, tagList);
+  const savedList = doc.createElement('nav');
+  savedList.className = 'lightink-library-saved-filters';
   groupPane.append(
     shelfHeading,
     filterList,
+    savedList,
     groupHeader,
     groupBody,
     smartGroupHeader,
@@ -2493,6 +2506,9 @@ export function createLibraryView(
   let membershipItemId: string | null = null;
   let membershipBatchItemIds: readonly string[] | null = null;
   const initialShelfState = loadShelfViewState(deps.themeStorage);
+  let savedFilters = loadSavedFilters(deps.themeStorage);
+  let appliedFilter: SavedFilter | null = null;
+  let closeSavedEditor: (() => void) | null = null;
   let shelfSortKey: ShelfSortKey = initialShelfState.sortKey;
   let shelfSortDir: ShelfSortDirection = initialShelfState.sortDir;
   let shelfViewMode: ShelfViewMode = initialShelfState.viewMode;
@@ -2500,6 +2516,7 @@ export function createLibraryView(
   let selectedIds = new Set<string>();
   let selectionAnchorId: string | null = null;
   let batchBusy = false;
+  let retryOffline: { ids: Set<string>; pinned: boolean } | null = null;
   let detailEditingItemId: string | null = null;
   let detailEditDraft: { title: string; authors: string; series: string } | null = null;
   let detailEditError = '';
@@ -3078,6 +3095,7 @@ export function createLibraryView(
     if (
       pool.length > 0 &&
       selectedSmartGroupId !== null &&
+      selectedSmartGroupId !== appliedFilter?.smartId &&
       !smartGroups.some((group) => group.id === selectedSmartGroupId)
     ) {
       selectedSmartGroupId = null;
@@ -3086,7 +3104,7 @@ export function createLibraryView(
   }
 
   function forgetMissingCustomGroup(): void {
-    if (selectedCustomGroupId === null) return;
+    if (selectedCustomGroupId === null || selectedCustomGroupId === appliedFilter?.customId) return;
     if (groups.some((group) => group.id === selectedCustomGroupId)) return;
     selectedCustomGroupId = null;
     selectedGroup = 'all';
@@ -3135,7 +3153,7 @@ export function createLibraryView(
   }
 
   function forgetMissingTag(): void {
-    if (selectedTagId === null) return;
+    if (selectedTagId === null || selectedTagId === appliedFilter?.tagId) return;
     if (tags.some((tag) => tag.id === selectedTagId)) return;
     selectedTagId = null;
   }
@@ -3379,7 +3397,7 @@ export function createLibraryView(
   function deleteTagLocally(tagId: string): void {
     tags = tags.filter((tag) => tag.id !== tagId);
     tagMemberships = tagMemberships.filter((entry) => entry.tagId !== tagId);
-    if (selectedTagId === tagId) selectedTagId = null;
+    if (selectedTagId === tagId && appliedFilter?.tagId !== tagId) selectedTagId = null;
   }
 
   async function submitTagDialog(): Promise<void> {
@@ -3519,19 +3537,25 @@ export function createLibraryView(
     }
   }
 
+  /** A chapter's display title can differ from its position in the spine. */
+  function positionLabel(progress: LibraryProgress): string {
+    if (progress.status === 'not-started') return '';
+    const location = displayLocation(progress);
+    if (location?.kind === 'page') {
+      return labels().pageProgress.replace('{current}', String(location.current));
+    }
+    if (progress.unit === 'chapter' && progress.title?.trim()) return progress.title.trim();
+    return location?.kind === 'chapter'
+      ? labels().chapterProgress.replace('{current}', String(location.current))
+      : '';
+  }
+
   function progressLabel(progress: LibraryProgress): string {
     if (progress.status === 'not-started') return labels().notStarted;
     const parts: string[] = [];
-    if (progress.status === 'finished') {
-      parts.push(labels().finished);
-    } else {
-      const location = displayLocation(progress);
-      if (location?.kind === 'page') {
-        parts.push(labels().pageProgress.replace('{current}', String(location.current)));
-      } else if (location?.kind === 'chapter') {
-        parts.push(labels().chapterProgress.replace('{current}', String(location.current)));
-      }
-    }
+    if (progress.status === 'finished') parts.push(labels().finished);
+    const position = positionLabel(progress);
+    if (position) parts.push(position);
     if (isDisplayablePercent(progress.percent)) {
       parts.push(
         labels().readPercent.replace(
@@ -3547,24 +3571,21 @@ export function createLibraryView(
     return parts.length > 0 ? parts.join(' · ') : labels().continueReading;
   }
 
-  /** Home grid and continue reading: location, otherwise percent. No duration. */
+  /** Compact home labels omit duration and redundant percentages. */
   function homeProgressLabel(progress: LibraryProgress): string {
     if (progress.status === 'not-started') return labels().notStarted;
-    const location = displayLocation(progress);
-    if (location?.kind === 'page') {
-      return labels().pageProgress.replace('{current}', String(location.current));
+    const position = positionLabel(progress);
+    if (progress.status === 'finished') {
+      return [labels().finished, position].filter(Boolean).join(' · ');
     }
-    if (location?.kind === 'chapter') {
-      return labels().chapterProgress.replace('{current}', String(location.current));
-    }
+    if (position) return position;
     if (isDisplayablePercent(progress.percent)) {
       return labels().readPercent.replace(
         '{percent}',
         String(Math.min(100, Math.round(progress.percent))),
       );
     }
-    if (progress.status === 'finished') return labels().finished;
-    return '';
+    return labels().continueReading;
   }
 
   function continueStorage(): ProgressStorage | null {
@@ -3707,6 +3728,7 @@ export function createLibraryView(
   }
 
   function visibleItems(): DisplayItem[] {
+    if (activeSection === 'shelf' && missingReference(currentFilter())) return [];
     const query = shelfQuery();
     const filtered =
       activeSection === 'shelf'
@@ -3724,12 +3746,14 @@ export function createLibraryView(
   }
 
   function resetMultiSelect(): void {
+    retryOffline = null;
     multiSelectActive = false;
     selectedIds = new Set();
     selectionAnchorId = null;
   }
 
   function exitMultiSelect(): void {
+    if (batchBusy) return;
     if (!multiSelectActive && selectedIds.size === 0) return;
     resetMultiSelect();
     syncShelfControls();
@@ -3744,7 +3768,8 @@ export function createLibraryView(
   }
 
   function handleShelfCardSelection(itemId: string, mode: 'toggle' | 'range'): void {
-    if (activeSection !== 'shelf' || catalogActive()) return;
+    if (batchBusy || activeSection !== 'shelf' || catalogActive()) return;
+    retryOffline = null;
     const wasActive = multiSelectActive;
     multiSelectActive = true;
     const orderedIds = visibleItems().map((display) => display.item.id);
@@ -3804,6 +3829,7 @@ export function createLibraryView(
     viewListButton.setAttribute('aria-label', l.viewList);
     viewListButton.classList.toggle('is-active', shelfViewMode === 'list');
     viewListButton.setAttribute('aria-pressed', String(shelfViewMode === 'list'));
+    selectToggleButton.disabled = batchBusy || missingReference(currentFilter());
     selectToggleButton.textContent = multiSelectActive ? l.exitMultiSelect : l.multiSelect;
     selectToggleButton.title = selectToggleButton.textContent;
     selectToggleButton.classList.toggle('is-active', multiSelectActive);
@@ -3823,6 +3849,8 @@ export function createLibraryView(
     const shown = localShelf ? visibleItems() : [];
     const validIds = new Set(shown.map((display) => display.item.id));
     selectedIds = pruneSelectionIds(selectedIds, validIds);
+    if (retryOffline && (retryOffline.ids.size !== selectedIds.size
+      || [...retryOffline.ids].some((id) => !selectedIds.has(id)))) retryOffline = null;
     const active = localShelf && (multiSelectActive || selectedIds.size > 0);
     batchBar.hidden = !active;
     if (!active) return;
@@ -3855,7 +3883,9 @@ export function createLibraryView(
     const allManagedPinned =
       managedChosen.length > 0 &&
       managedChosen.every((display) => display.item.offlinePinned === true);
-    batchOfflineBtn.textContent = allManagedPinned ? l.batchRemoveOffline : l.batchKeepOffline;
+    const offlineAction = retryOffline?.pinned ?? !allManagedPinned;
+    batchOfflineBtn.textContent = (retryOffline ? l.retry + ' · ' : '')
+      + (offlineAction ? l.batchKeepOffline : l.batchRemoveOffline);
     const offlineUnavailable =
       deps.library.setOfflinePinned === undefined || managedChosen.length === 0;
     batchOfflineBtn.disabled = batchBusy || noneSelected || offlineUnavailable;
@@ -3886,9 +3916,13 @@ export function createLibraryView(
     actionLabel: string,
     targets: readonly DisplayItem[],
     worker: (display: DisplayItem) => Promise<'succeeded' | 'skipped' | void> | 'succeeded' | 'skipped' | void,
+    offlineIntent?: boolean,
   ): Promise<void> {
     if (targets.length === 0 || batchBusy) return;
     batchBusy = true;
+    retryOffline = null;
+    const generation = requestGeneration;
+    syncShelfControls();
     syncBatchBar();
     try {
       const result = await runBatchOperation(
@@ -3901,11 +3935,13 @@ export function createLibraryView(
       }
       refreshSmartGroups();
       renderGroups();
-      if (result.failed.length > 0) {
+      const stillHere = generation === requestGeneration && activeSection === 'shelf' && multiSelectActive;
+      if (stillHere && result.failed.length > 0) {
         multiSelectActive = true;
         selectedIds = new Set(result.failed.map((failure) => failure.id));
         selectionAnchorId = result.failed[0]?.id ?? null;
-      } else {
+        if (offlineIntent !== undefined) retryOffline = { ids: selectedIds, pinned: offlineIntent };
+      } else if (stillHere) {
         resetMultiSelect();
       }
       renderContinueBar();
@@ -3913,6 +3949,9 @@ export function createLibraryView(
       renderDetail();
       const summary = formatBatchSummary(actionLabel, result, batchSummaryLabels());
       deps.notify(summary.message, summary.kind, summary.detail);
+      if (stillHere && selectionAnchorId !== null) {
+        shelfTargets().find((row) => row.dataset.itemId === selectionAnchorId)?.focus();
+      }
     } finally {
       batchBusy = false;
       syncShelfControls();
@@ -3920,7 +3959,121 @@ export function createLibraryView(
     }
   }
 
+  function currentFilter(): ShelfFilter {
+    return {
+      group: selectedCustomGroupId || selectedSmartGroupId ? 'all' : selectedGroup,
+      customId: selectedCustomGroupId,
+      smartId: selectedSmartGroupId,
+      tagId: selectedTagId,
+      query: shelfQuery(),
+    };
+  }
+
+  function missingReference(filter: ShelfFilter): boolean {
+    return (filter.customId !== null && !groups.some((g) => g.id === filter.customId))
+      || (filter.smartId !== null && !smartGroups.some((g) => g.id === filter.smartId))
+      || (filter.tagId !== null && !tagById(filter.tagId));
+  }
+
+  function describeFilter(filter: ShelfFilter): string {
+    const names = [];
+    if (filter.customId !== null) names.push(groups.find((g) => g.id === filter.customId)?.name);
+    if (filter.smartId !== null) {
+      const smart = smartGroups.find((g) => g.id === filter.smartId);
+      if (smart) names.push(smartGroupName(smart));
+    }
+    if (filter.group !== 'all') names.push(groupLabel(labels(), filter.group));
+    if (filter.tagId !== null) names.push(tagById(filter.tagId)?.name);
+    if (filter.query) names.push(filter.query);
+    if (missingReference(filter)) names.push(filterLabels[deps.getLocale()].missing);
+    return names.filter(Boolean).join(' · ');
+  }
+
+  function editFilter(editing: SavedFilter | null): void {
+    const filter = currentFilter();
+    const current = activeSection === 'shelf' && shelfHomeFiltered() && !missingReference(filter)
+      ? filter : null;
+    if (editing === null && current === null) return;
+    const previousIndex = editing ? savedFilters.indexOf(editing) : savedFilters.length;
+    closeSavedEditor?.();
+    closeSavedEditor = editSavedFilter({
+      host: root,
+      storage: deps.themeStorage,
+      labels: filterLabels[deps.getLocale()],
+      records: savedFilters,
+      current,
+      editing,
+      describe: describeFilter,
+      onChange(next) {
+        const removed = next.length < savedFilters.length;
+        savedFilters = next;
+        if (!editing || editing === appliedFilter) {
+          appliedFilter = removed ? null : next[previousIndex] ?? null;
+        }
+        renderSavedFilters(savedList);
+        if (isMobileLibraryChrome()) renderMobileShelfFilters();
+        if (editing) {
+          const targets = (isMobileLibraryChrome() ? filterPanel : savedList)
+            .querySelectorAll<HTMLButtonElement>('.lightink-library-saved-open');
+          (targets[Math.min(previousIndex, targets.length - 1)] ?? searchInput).focus();
+        }
+      },
+    });
+  }
+
+  function useSavedFilter(filter: SavedFilter): void {
+    if (batchBusy) return;
+    clearCatalogSearchTimer();
+    catalogSearchAbort?.abort();
+    resetMultiSelect();
+    appliedFilter = filter;
+    selectedGroup = filter.group;
+    selectedSmartGroupId = filter.smartId;
+    selectedCustomGroupId = filter.customId;
+    selectedTagId = filter.tagId;
+    searchInput.value = filter.query;
+    shelfSearchQuery = filter.query;
+    shelfSearchEpoch = 0;
+    syncSearchClear();
+    closeFilterSheet();
+    closeGroupsSheet();
+    // Reload the entire local inventory, including memberships, even after a keyword query.
+    void showMyBooks().then(() => {
+      if (appliedFilter === filter && !root.hidden && !booksHeading.hidden
+          && activeSection === 'shelf' && doc.activeElement === doc.body) {
+        booksHeading.tabIndex = -1;
+        booksHeading.focus();
+      }
+    });
+  }
+
+  function renderSavedFilters(host: HTMLElement): void {
+    const l = filterLabels[deps.getLocale()];
+    host.replaceChildren();
+    host.hidden = savedFilters.length === 0;
+    if (host.hidden) return;
+    host.setAttribute('aria-label', l.section);
+    const caption = doc.createElement('h2');
+    caption.className = 'lightink-library-nav-heading';
+    caption.textContent = l.section;
+    host.append(caption);
+    for (const record of savedFilters) {
+      const row = doc.createElement('div');
+      row.className = 'lightink-library-saved-row';
+      const open = button(doc, record.name, 'lightink-library-saved-open');
+      open.title = describeFilter(record);
+      open.addEventListener('click', () => useSavedFilter(record));
+      const edit = button(doc, '…', 'lightink-library-icon-button lightink-library-saved-edit');
+      edit.title = l.edit + ' · ' + record.name;
+      edit.setAttribute('aria-label', edit.title);
+      edit.addEventListener('click', () => editFilter(record));
+      row.append(open, edit);
+      host.append(row);
+    }
+  }
+
   function clearAllFilters(): void {
+    appliedFilter = null;
     resetMultiSelect();
     selectedGroup = 'all';
     selectedCustomGroupId = null;
@@ -4042,15 +4195,30 @@ export function createLibraryView(
     clearAll.addEventListener('click', () => {
       clearAllFilters();
     });
-    activeFiltersHost.append(chipsList, count, clearAll);
+    const lSaved = filterLabels[deps.getLocale()];
+    const invalid = missingReference(currentFilter());
+    if (invalid) {
+      const warning = doc.createElement('span');
+      warning.setAttribute('role', 'alert');
+      warning.textContent = lSaved.missing;
+      activeFiltersHost.append(warning);
+    }
+    activeFiltersHost.append(chipsList, count);
+    if (!invalid) {
+      const save = button(doc, lSaved.save, 'lightink-library-save-filter');
+      save.addEventListener('click', () => editFilter(null));
+      activeFiltersHost.append(save);
+    }
+    activeFiltersHost.append(clearAll);
     activeFiltersHost.hidden = false;
   }
 
   function homeReadingProjection() {
+    const byId = new Map(shelfItems.map((display) => [display.item.id, display]));
     return projectLibraryHomeReading(
       shelfItems.map((display) => display.item),
       (item) => {
-        const display = shelfItems.find((candidate) => candidate.item.id === item.id);
+        const display = byId.get(item.id);
         return display === undefined ? null : progressFor(display);
       },
     );
@@ -4402,7 +4570,7 @@ export function createLibraryView(
       if (deps.library.deleteGroup === undefined) return;
       await deps.library.deleteGroup(group.id);
       memberships = memberships.filter((membership) => membership.groupId !== group.id);
-      if (selectedCustomGroupId === group.id) {
+      if (selectedCustomGroupId === group.id && appliedFilter?.customId !== group.id) {
         selectedCustomGroupId = null;
         selectedGroup = 'all';
       }
@@ -4890,6 +5058,12 @@ export function createLibraryView(
 
   function renderMobileShelfFilters(): void {
     filterPanel.replaceChildren();
+    if (savedFilters.length > 0) {
+      const mobileList = doc.createElement('div');
+      mobileList.className = 'lightink-library-saved-filters';
+      renderSavedFilters(mobileList);
+      filterPanel.appendChild(mobileList);
+    }
     filterPanel.setAttribute('role', 'radiogroup');
     filterPanel.setAttribute('aria-label', labels().filter);
     for (const group of SHELF_GROUPS) {
@@ -5144,6 +5318,7 @@ export function createLibraryView(
   }
 
   function renderGroups(): void {
+    renderSavedFilters(savedList);
     filterList.replaceChildren();
     groupList.replaceChildren();
     shelfHeading.textContent = labels().library;
@@ -5246,6 +5421,7 @@ export function createLibraryView(
       item.addEventListener('click', () => {
         resetMultiSelect();
         selectedSmartGroupId = group.id;
+        selectedGroup = 'all';
         selectedCustomGroupId = null;
         void activateShelf();
       });
@@ -5744,6 +5920,7 @@ export function createLibraryView(
       const progress = doc.createElement('span');
       progress.className = 'lightink-library-item-progress';
       progress.textContent = progressText;
+      progress.title = progressText;
       text.appendChild(progress);
     }
     if (!shortHomeProgress && shelfProgress.status === 'in-progress' && options.continueCue) {
@@ -6084,6 +6261,7 @@ export function createLibraryView(
     );
     row.dataset.itemId = display.item.id;
     row.dataset.bookKind = classifyLibraryKind(display.item);
+    row.title = displayBookTitle(display.item);
     row.setAttribute('role', 'option');
     const checkedHere = shelfWall && multiSelectActive && selectedIds.has(display.item.id);
     const selectedHere =
@@ -6278,6 +6456,7 @@ export function createLibraryView(
     const progress = progressFor(latest);
     const open = button(doc, '', 'lightink-library-continue-open');
     const titleText = displayBookTitle(latest.item);
+    open.title = titleText;
     open.dataset.itemId = latest.item.id;
     if (progress !== null) open.dataset.progressStatus = progress.status;
     open.setAttribute('aria-label', `${labels().continueReading}: ${titleText}`);
@@ -6298,6 +6477,7 @@ export function createLibraryView(
         const meta = doc.createElement('span');
         meta.className = 'lightink-library-item-progress';
         meta.textContent = progressText;
+        meta.title = progressText;
         text.appendChild(meta);
       }
       const fill = coverProgressFillPercent(progress);
@@ -6389,9 +6569,11 @@ export function createLibraryView(
     dismiss.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
+      const origin = captureShelfFocus(latest.item.id);
       dismissedContinue = fingerprint;
       writeDismissedContinue(fingerprint);
       renderItems();
+      if (origin !== null) restoreShelfFocus(origin);
     });
     continueHost.append(open, aside, dismiss, createItemMenuButton(latest));
     continueHost.hidden = false;
@@ -6457,8 +6639,7 @@ export function createLibraryView(
         selectedSmartGroupId === null &&
         selectedTagId === null &&
         !catalogActive();
-      shelfHeadTitle.textContent = labels().myBooks;
-      shelfHeadCount.textContent = String(items.length);
+      shelfHeadTitle.textContent = continueHost.hidden ? labels().myBooks : labels().otherBooks;
       shelfHead.hidden = !unfilteredShelf || status.hidden === false || items.length === 0;
     }
     const shown = visibleItems();
@@ -6533,10 +6714,9 @@ export function createLibraryView(
       return;
     }
     for (const folder of folders) itemList.appendChild(renderFolderRow(folder));
-    const heroId =
-      activeSection === 'shelf' && !catalogActive() && !continueHost.hidden
-        ? (latestInProgress()?.item.id ?? null)
-        : null;
+    const heroId = activeSection === 'shelf' && !continueHost.hidden
+      ? (continueHost.querySelector<HTMLElement>('.lightink-library-continue-open')?.dataset.itemId ?? null)
+      : null;
     syncWallJacketFaces(shown, heroId);
     let renderedCatalogGroup: string | undefined;
     let renderedWallCount = 0;
@@ -6562,8 +6742,9 @@ export function createLibraryView(
       );
       renderedWallCount += 1;
     }
-    if (activeSection === 'shelf' && renderedWallCount === 0 && !catalogActive()) {
-      shelfHead.hidden = true;
+    if (activeSection === 'shelf') {
+      shelfHeadCount.textContent = String(renderedWallCount);
+      if (renderedWallCount === 0) shelfHead.hidden = true;
     }
     if (selected === null) detail.hidden = true;
     mountCatalogMoreSentinel();
@@ -6687,7 +6868,53 @@ export function createLibraryView(
     }
   }
 
+  interface ShelfFocus {
+    readonly itemId: string;
+    readonly index: number;
+    readonly scrollTop: number;
+  }
+
+  let returnFocus: ShelfFocus | null = null;
+  let detailOrigin: ShelfFocus | null = null;
+  let opening = false;
+  let detailRequest = 0;
+
+  function shelfTargets(): HTMLButtonElement[] {
+    return Array.from(home.querySelectorAll<HTMLButtonElement>(
+      '.lightink-library-continue-open, .lightink-library-item[data-item-id]',
+    ));
+  }
+
+  function captureShelfFocus(itemId: string): ShelfFocus | null {
+    if (activeSection !== 'shelf') return null;
+    return {
+      itemId,
+      index: shelfTargets().findIndex((target) => target.dataset.itemId === itemId),
+      scrollTop: home.scrollTop,
+    };
+  }
+
+  function restoreShelfFocus(origin: ShelfFocus): void {
+    if (activeSection !== 'shelf' || root.hidden) return;
+    home.scrollTop = origin.scrollTop;
+    const targets = shelfTargets();
+    const target = targets.find((row) => row.dataset.itemId === origin.itemId)
+      ?? targets[Math.min(origin.index, targets.length - 1)];
+    if (target !== undefined) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: 'nearest' });
+    } else if (!booksHeading.hidden) {
+      booksHeading.tabIndex = -1;
+      booksHeading.focus();
+    } else {
+      searchInput.focus();
+    }
+  }
+
   async function selectItem(display: DisplayItem): Promise<void> {
+    const request = ++detailRequest;
+    const generation = requestGeneration;
+    const origin = captureShelfFocus(display.item.id);
     const restoreFocus =
       doc.activeElement instanceof HTMLButtonElement && itemList.contains(doc.activeElement);
     if (selected?.item.id !== display.item.id) {
@@ -6696,12 +6923,17 @@ export function createLibraryView(
       detailEditError = '';
       detailEditSaving = false;
     }
-    selected = await ensureLinks(display);
+    const resolved = await ensureLinks(display);
+    if (request !== detailRequest || generation !== requestGeneration) return;
+    detailOrigin = origin;
+    selected = resolved;
     const index = items.findIndex((candidate) => candidate.item.id === selected?.item.id);
     if (index >= 0) items[index] = selected;
     renderItems();
     renderDetail();
-    if (restoreFocus) {
+    if (origin !== null) {
+      detail.querySelector<HTMLButtonElement>('.lightink-library-detail-close')?.focus();
+    } else if (restoreFocus) {
       Array.from(itemList.querySelectorAll<HTMLButtonElement>('.lightink-library-item'))
         .find((row) => row.dataset.itemId === display.item.id)
         ?.focus();
@@ -6743,7 +6975,16 @@ export function createLibraryView(
   }
 
   async function openSelected(display = selected): Promise<void> {
-    if (display === null) return;
+    if (display === null || opening) return;
+    opening = true;
+    try {
+      await openDisplay(display);
+    } finally {
+      opening = false;
+    }
+  }
+
+  async function openDisplay(display: DisplayItem): Promise<void> {
     if (
       display.entry?.kind === 'navigation' &&
       display.entry.navigationUrl != null &&
@@ -6758,7 +6999,9 @@ export function createLibraryView(
       await loadFeed(display.entry.navigationUrl);
       return;
     }
+    const generation = requestGeneration;
     const resolved = await ensureLinks(display);
+    if (generation !== requestGeneration || root.hidden) return;
     const request = requestFor(resolved);
     if (!isLocalItem(resolved.item) && request.acquisition === undefined) {
       deps.notify(labels().noAcquisition, 'warning');
@@ -6794,10 +7037,17 @@ export function createLibraryView(
       },
     };
     try {
+      const origin = captureShelfFocus(resolved.item.id);
+      await deps.onOpen(requestWithProgress, controller.signal);
+      // Successful desktop navigation hides the shelf (and aborts its pending operations)
+      // synchronously. Preserve its return target, but never record an aborted open.
+      if (controller.signal.aborted) {
+        if (root.hidden) returnFocus = origin;
+        return;
+      }
+      returnFocus = origin;
       lastOpenedItemId = resolved.item.id;
       writeLastOpenedItemId(resolved.item.id);
-      await deps.onOpen(requestWithProgress, controller.signal);
-      if (controller.signal.aborted) return;
       activeOperations.delete(controller);
       hide({ notifyVisibility: false });
     } catch (error) {
@@ -6809,12 +7059,16 @@ export function createLibraryView(
   }
 
   function closeDetail(): void {
+    detailRequest += 1;
+    const origin = detailOrigin;
+    detailOrigin = null;
     selected = null;
     detailEditingItemId = null;
     detailEditDraft = null;
     detailEditError = '';
     detailEditSaving = false;
     renderDetail();
+    if (origin !== null) restoreShelfFocus(origin);
   }
 
   function cancelDetailMetadataEdit(): void {
@@ -6928,7 +7182,7 @@ export function createLibraryView(
 
     form.append(titleField.wrap, authorsField.wrap, seriesField.wrap, errorEl, editActions);
     form.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape') return;
+      if (event.isComposing || event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
       cancelDetailMetadataEdit();
@@ -7038,6 +7292,11 @@ export function createLibraryView(
     const close = button(doc, '×', 'lightink-library-icon-button lightink-library-detail-close');
     close.setAttribute('aria-label', labels().closeDetails);
     close.addEventListener('click', () => closeDetail());
+    close.addEventListener('keydown', (event) => {
+      if (event.key.toLowerCase() !== 'i' || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+      event.preventDefault();
+      closeDetail();
+    });
     headerRow.append(detailHeading, close);
     const hero = doc.createElement('div');
     hero.className = 'lightink-library-detail-hero';
@@ -7109,15 +7368,8 @@ export function createLibraryView(
     const detailProgress = progressFor(selected);
     if (detailProgress !== null && detailProgress.status !== 'not-started') {
       const progressFacts: Array<[string, string]> = [];
-      const location = displayLocation(detailProgress);
-      const positionText =
-        detailProgress.title ??
-        (location?.kind === 'page'
-          ? labels().pageProgress.replace('{current}', String(location.current))
-          : location?.kind === 'chapter'
-            ? labels().chapterProgress.replace('{current}', String(location.current))
-            : undefined);
-      if (positionText !== undefined && positionText !== '') {
+      const positionText = positionLabel(detailProgress);
+      if (positionText !== '') {
         progressFacts.push([labels().position, positionText]);
       }
       if (isDisplayablePercent(detailProgress.percent)) {
@@ -7412,8 +7664,11 @@ export function createLibraryView(
       }
     }
     if (generation !== requestGeneration) return;
-    renderContinueBar();
+    const focused = doc.activeElement;
+    const origin = focused instanceof HTMLElement && home.contains(focused) && focused.dataset.itemId
+      ? captureShelfFocus(focused.dataset.itemId) : null;
     renderItems();
+    if (origin) restoreShelfFocus(origin);
   }
 
   async function loadPersistedItems(): Promise<void> {
@@ -8286,7 +8541,7 @@ export function createLibraryView(
     void search();
   });
   searchInput.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
+    if (catalogComposing || event.isComposing || event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
     if (searchInput.value !== '') {
@@ -8338,6 +8593,7 @@ export function createLibraryView(
     renderItems();
   });
   batchSelectAllBtn.addEventListener('click', () => {
+    retryOffline = null;
     const shown = visibleItems();
     if (shown.length === 0) return;
     if (selectedIds.size === shown.length) {
@@ -8379,14 +8635,15 @@ export function createLibraryView(
     if (chosen.length === 0 || deps.library.setOfflinePinned === undefined) return;
     const managed = chosen.filter((display) => isManagedItem(display.item));
     if (managed.length === 0) return;
-    const nextPinned = !managed.every((display) => display.item.offlinePinned === true);
+    const nextPinned = retryOffline?.pinned
+      ?? !managed.every((display) => display.item.offlinePinned === true);
     const actionLabel = nextPinned ? labels().batchKeepOffline : labels().batchRemoveOffline;
     void runBatchAndReport(actionLabel, chosen, async (display) => {
       if (!isManagedItem(display.item)) return 'skipped';
       await deps.library.setOfflinePinned!(display.item.id, nextPinned);
       updateItemInMemory({ ...display.item, offlinePinned: nextPinned });
       return 'succeeded';
-    });
+    }, nextPinned);
   });
   batchRemoveBtn.addEventListener('click', async () => {
     const chosen = selectedShelfDisplays();
@@ -8815,7 +9072,7 @@ export function createLibraryView(
    */
   const bindPortaledOverlayEscape = (overlay: HTMLElement, close: () => void): void => {
     overlay.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || overlay.hidden) return;
+      if (event.isComposing || event.key !== 'Escape' || overlay.hidden) return;
       event.preventDefault();
       event.stopPropagation();
       close();
@@ -8853,12 +9110,13 @@ export function createLibraryView(
     if (event.target === tagEditor.element) closeTagDialog();
   });
   tagEditor.element.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || tagEditor.element.hidden) return;
+    if (event.isComposing || event.key !== 'Escape' || tagEditor.element.hidden) return;
     event.preventDefault();
     closeTagDialog();
   });
   root.addEventListener('keydown', (event) => {
     // 书源面板挂在 body 上，焦点留在面板外（如触发按钮）时 Esc 也要能关掉它。
+    if (event.isComposing || catalogComposing) return;
     if (event.key === 'Escape' && bookSourcePanel !== null && bookSourcePanel.visible) {
       event.preventDefault();
       bookSourcePanel.hide();
@@ -9084,6 +9342,8 @@ export function createLibraryView(
   retranslate();
 
   function hide(options?: LibraryHideOptions | Event): void {
+    closeSavedEditor?.();
+    closeSavedEditor = null;
     requestGeneration += 1;
     clearCatalogSearchTimer();
     catalogSearchAbort?.abort();
@@ -9111,10 +9371,12 @@ export function createLibraryView(
       activeSection = 'shelf';
       closeGroupsSheet();
       syncSearchClear();
+      const origin = returnFocus;
+      returnFocus = null;
       await initialLoad();
-      if (!isMobileLibraryChrome()) {
-        searchInput.focus();
-      }
+      if (root.hidden || activeSection !== 'shelf') return;
+      if (origin !== null) restoreShelfFocus(origin);
+      else if (!isMobileLibraryChrome()) searchInput.focus();
       // 首次书架渲染（标记缺失）→ 引导对话框；关闭即恢复背景书架交互。
       maybeAutoOpenOnboardingGuide();
     },
@@ -9128,6 +9390,7 @@ export function createLibraryView(
     focusSearch,
     openOnboarding: openOnboardingGuideDialog,
     destroy() {
+      closeSavedEditor?.();
       requestGeneration += 1;
       clearCatalogSearchTimer();
       catalogSearchAbort?.abort();

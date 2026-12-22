@@ -9027,8 +9027,11 @@ html:not([data-android]):not([data-touch-primary]) .lightink-library-detail-clos
     max-width: none;
   }
 
-  .lightink-library[data-library-nav='shelf'] .lightink-library-continue-cue {
-    display: none;
+  html:not([data-android]):not([data-touch-primary])
+    .lightink-library[data-library-nav='shelf']
+    .lightink-library-continue-actions .lightink-library-continue-cue {
+    padding-inline: 12px;
+    margin-left: 0;
   }
 
   .lightink-library-brand::before {
@@ -9464,6 +9467,110 @@ html:not([data-android]):not([data-touch-primary])
   font-weight: 600;
 }
 
+.lightink-library-saved-filters:not([hidden]) {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding-block: 10px;
+  border-top: 1px solid var(--lightink-border);
+}
+
+.lightink-library-saved-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.lightink-library button.lightink-library-saved-open,
+.lightink-library-saved-filters button.lightink-library-saved-open {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  border-color: transparent;
+  background: transparent;
+}
+
+.lightink-library-saved-filters .lightink-library-saved-edit {
+  flex: 0 0 auto;
+  min-height: 32px;
+  min-width: 32px;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-library-saved-row button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.lightink-library-saved-row button:hover,
+.lightink-library-setting-results [role='option']:hover,
+.lightink-library-setting-results [aria-selected='true'] {
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+  background: var(--lightink-accent-soft);
+}
+
+.lightink-library-filter-editor .lightink-modal-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-wrap: anywhere;
+  padding: 20px;
+}
+
+.lightink-library-filter-editor :is(h2, p) {
+  margin: 0;
+}
+
+.lightink-library-filter-editor p:empty {
+  display: none;
+}
+
+.lightink-library-filter-editor [name='filterName'] {
+  min-height: 36px;
+  padding-inline: 10px;
+  border-radius: var(--lightink-radius-control, 8px);
+  border: 1px solid var(--lightink-border);
+  color: var(--lightink-fg);
+  background: var(--lightink-bg);
+}
+
+.lightink-library-filter-editor .lightink-library-group-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.lightink-library-filter-editor button {
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control, 8px);
+  min-height: 34px;
+  padding-inline: 12px;
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg);
+}
+
+.lightink-library-filter-editor .lightink-modal-btn--primary {
+  background: var(--lightink-accent);
+  color: var(--lightink-accent-contrast);
+}
+
+.lightink-library-filter-editor .is-danger,
+.lightink-library-filter-editor [role='alert'] {
+  margin-right: auto;
+  color: var(--lightink-danger, #bb3f3f);
+}
+
+.lightink-library-saved-row button:focus-visible,
+.lightink-library-filter-editor :focus-visible,
+.lightink-library-manage-group :focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 2px;
+}
+
 /* 聚合筛选芯片条 */
 .lightink-library-active-filters {
   display: flex;
@@ -9810,6 +9917,8 @@ html:not([data-android]):not([data-touch-primary])
 }
 
 .lightink-library-list-progress {
+  min-width: 0;
+  overflow: hidden;
   display: inline-flex;
   justify-content: flex-end;
   color: var(--lightink-muted);
@@ -9825,6 +9934,15 @@ html:not([data-android]):not([data-touch-primary])
   position: static;
   opacity: 1;
   flex: 0 0 auto;
+}
+
+.lightink-library-list-progress .lightink-library-item-progress,
+.lightink-library-continue .lightink-library-item-progress {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* 详情面板本地书籍元数据编辑表单（R3） */
@@ -9896,6 +10014,35 @@ html:not([data-android]):not([data-touch-primary])
   grid-column: 1 / -1;
   width: 100%;
   margin-bottom: 4px;
+}
+
+.lightink-library-setting-results:not([hidden]) {
+  display: grid;
+  max-height: min(28vh, 220px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--lightink-radius-control, 8px);
+  border: 1px solid var(--lightink-border);
+  background: var(--lightink-bg-elevated);
+}
+
+.lightink-library-setting-results [role='option'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  padding: 4px 12px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-library-setting-results [role='option'] {
+  min-height: 44px;
+}
+
+.lightink-library-setting-results small {
+  color: var(--lightink-muted);
 }
 
 .lightink-library-manage-search-wrap {
