@@ -5578,7 +5578,7 @@ export function createLibraryView(
       searchInput.setAttribute('aria-label', text);
       return;
     }
-    searchInput.placeholder = l.searchPlaceholder;
+    searchInput.placeholder = (doc.defaultView?.innerWidth ?? Infinity) <= 720 ? l.search : l.searchPlaceholder;
     searchInput.setAttribute('aria-label', l.searchPlaceholder);
   }
 

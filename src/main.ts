@@ -5738,14 +5738,25 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-// Let document-level menus, dialogs and selection tools consume Escape first.
-window.addEventListener('keydown', (event) => {
+function handleFocusWritingEscape(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)
       || !focusWriting || workspace.surface !== 'editor' || hasActiveModalOverlay()) return;
   if (findPanel?.isOpen()) findPanel.close();
   else toggleFocusWriting();
   event.preventDefault();
-});
+}
+
+// ProseMirror's base keymap selects the parent node on Escape. Keep that
+// shortcut from swallowing the writing-mode exit when no popup owns the key.
+editorScroller.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !focusWriting || !(event.target instanceof Element)
+      || !event.target.closest('.ProseMirror')) return;
+  if (activeAnnotationController()?.isSidebarVisible() ||
+      document.querySelector('.lightink-slash-menu, .lightink-menu-trigger[aria-expanded="true"], .lightink-context-menu')) return;
+  handleFocusWritingEscape(event);
+  if (event.defaultPrevented) event.stopPropagation();
+}, true);
+window.addEventListener('keydown', handleFocusWritingEscape);
 
 // R5：Android 系统返回键桥——注册 window.__lightinkAndroidBackPress，
 // Kotlin MainActivity 经 evaluateJavascript 同步查询消费标记；非 Android no-op。

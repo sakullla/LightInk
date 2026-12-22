@@ -7,6 +7,8 @@
  *   LIGHTINK_CAPTURE_WIDTHS=1440,1024 node scripts/capture-ui.mjs
  *   LIGHTINK_CAPTURE_THEMES=warm-light,midnight node scripts/capture-ui.mjs
  *   LIGHTINK_CAPTURE_AI=1 node scripts/capture-ui.mjs
+ *   LIGHTINK_CAPTURE_WORKFLOW=1 node scripts/capture-ui.mjs
+ * WORKFLOW 模式使用独立的读写往返场景，涵盖筛选、设置定位、源码、专注、历史与摘录。
  * AI 模式使用内存配置、模拟流式回复与翻译，不读取密钥、不访问 AI 服务。
  *
  * 默认矩阵还覆盖：首次运行引导（onboarding 场景在独立页面清除完成标记，
@@ -339,6 +341,7 @@ export function installFixtures({
   readerTheme,
   aiConfigured = false,
   onboardingDone = true,
+  annotationFixture = '',
 }) {
   const encoder = new TextEncoder();
   const bookBytes = encoder.encode(bookText);
@@ -551,6 +554,7 @@ export function installFixtures({
         case 'content_hash':
           return 'capture-hash';
         case 'read_annotations':
+          return annotationFixture;
         case 'book_translation_read_state':
           return '';
         case 'assistant_read_history':
@@ -801,6 +805,17 @@ function fixtureSurfaceThemes(theme) {
   };
 }
 
+async function openEditorMenu(page, menuId) {
+  const trigger = page.locator(`.lightink-menu-trigger[data-menu-id="${menuId}"]`);
+  if (await trigger.isVisible()) {
+    await trigger.click();
+  } else {
+    await page.locator('.lightink-menu-trigger[data-menu-id="overflow"]').click();
+    await page.locator(`.lightink-menu-item[data-item-id="overflow-${menuId}"]:visible`).click();
+  }
+  await page.locator(`.lightink-menu-panel[data-menu-id="${menuId}"]`).waitFor({ state: 'visible' });
+}
+
 async function captureMatrix(browser, width, theme, fixtureArgs) {
   const page = await browser.newPage({ viewport: { width, height: 1000 } });
   // 交互失败快速失败，避免一个卡住的点击拖垮整套矩阵。
@@ -812,8 +827,7 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
   const step = bindPageSteps(page, shot, theme, width);
   const openMenu = async (menuId) => {
     await page.keyboard.press('Escape');
-    await page.locator(`.lightink-menu-trigger[data-menu-id="${menuId}"]`).click();
-    await page.locator(`.lightink-menu-panel[data-menu-id="${menuId}"]`).waitFor({ state: 'visible' });
+    await openEditorMenu(page, menuId);
   };
   const clickMenuItem = (itemId) =>
     page.locator(`.lightink-menu-item[data-item-id="${itemId}"]:visible`).first().click();
@@ -1178,6 +1192,13 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     await page.locator('#lightink-editor-assistant').waitFor({ state: aiConfigured ? 'visible' : 'hidden' });
     await page.waitForTimeout(600);
     await shot('editor');
+    const covered = await page.locator('#lightink-toolbar button:visible').evaluateAll((buttons) =>
+      buttons.flatMap((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+        return button.contains(hit) ? [] : [{ id: button.id || button.innerText, hit: hit?.id || hit?.className }];
+      }));
+    if (covered.length) record({ label: 'editor:toolbar-covered', theme, width, covered });
   });
   await step('editor:menu-file', async () => {
     await openMenu('file');
@@ -1347,12 +1368,7 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     }
   };
   await step('reader:open', async () => {
-    const back = page.locator('#lightink-enter-reader-home');
-    if (await back.isVisible().catch(() => false)) {
-      await back.click();
-    } else {
-      await page.evaluate(() => document.getElementById('lightink-enter-reader-home')?.click());
-    }
+    await page.locator('#lightink-enter-reader-home').click();
     await page.waitForSelector('.lightink-library:not([hidden])', { timeout: 10_000 });
     // 管理页不渲染书卡：先切回书架分区。
     await attempt('reader:shelf-filter', async () => {
@@ -1442,6 +1458,14 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
   await step('reader:selection', async () => {
     await selectReaderText();
     await shot('reader-selection');
+    const unexpected = await page.locator('.lightink-reader-selection-toolbar:visible').evaluate((toolbar, ai) => {
+      const actions = ['removeHighlight', ...(!ai ? ['aiTranslate', 'explain', 'summarize'] : [])];
+      return actions.filter((action) => {
+        const button = toolbar.querySelector('.lightink-reader-selection-action--' + action);
+        return button && button.getClientRects().length > 0;
+      });
+    }, aiConfigured);
+    if (unexpected.length) record({ label: 'reader:unavailable-actions', theme, width, unexpected });
   });
 
   if (aiConfigured) {
@@ -1614,8 +1638,7 @@ async function captureOnboarding(browser, width, theme, fixtureArgs) {
     // 帮助菜单「上手引导」重开：回书架重开对话框（不检查完成标记）。
     await page.evaluate(() => document.getElementById('lightink-enter-editor')?.click());
     await page.waitForSelector('.ProseMirror', { timeout: 15_000 });
-    await page.locator('.lightink-menu-trigger[data-menu-id="help"]').click();
-    await page.locator('.lightink-menu-panel[data-menu-id="help"]').waitFor({ state: 'visible' });
+    await openEditorMenu(page, 'help');
     await page.locator('.lightink-menu-item[data-item-id="help-onboarding"]:visible').first().click();
     const overlay = page.locator('.lightink-onboarding-overlay:visible').first();
     await overlay.waitFor({ timeout: 5_000 });
@@ -1639,6 +1662,121 @@ export function buildFixtureArgs(targetLocale = locale) {
   };
 }
 
+async function checkReadingAndWriting(browser, width, theme, fixtureArgs) {
+  const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(6_000);
+  const shot = (name) => shoot(page, width, theme, name);
+  const data = [1, 2, 3, 4, 5, 6].map((n) => ({
+    id: 'sample-' + n, kind: n < 3 || n === 6 ? 'note' : 'bookmark',
+    locator: { format: 'text', chapter: n % 2, start: 0, end: 0, quote: '', prefix: '', suffix: '' },
+    note: 'Excerpt ' + n, createdAt: n, ...(n === 6 ? { deletedAt: 7 } : {}),
+  }));
+  await page.addInitScript(installFixtures, {
+    ...fixtureArgs, theme, ...fixtureSurfaceThemes(theme),
+    annotationFixture: JSON.stringify({ version: 3, annotations: data }),
+  });
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.locator('.lightink-modal-btn--primary').first().click({ timeout: 20_000 });
+    await shot('shelf-workflow');
+    const search = page.locator('.lightink-library-search input[role="searchbox"]');
+    await search.fill('沙');
+    await page.locator('.lightink-library-save-filter').click();
+    const filter = page.locator('.lightink-library-filter-editor');
+    await filter.locator('input').first().fill(locale === 'en' ? 'Reading list' : '在读清单');
+    await shot('shelf-save-filter');
+    await filter.locator('[type="submit"]').click();
+    await search.fill('');
+    await page.locator('.lightink-library-manage-entry').click();
+    const settings = page.locator('.lightink-library-manage-search');
+    await settings.fill(locale === 'en' ? 'cache' : '缓存');
+    await settings.press('ArrowDown');
+    await shot('manage-results');
+    await settings.press('Enter');
+    if (await settings.evaluate((input) => input === document.activeElement)) throw new Error('Setting did not take focus');
+    await page.locator('.lightink-library-group[data-shelf-group="all"]').first().click();
+    await page.locator('#lightink-enter-editor').click();
+    const heading = page.locator('.ProseMirror:visible h2').first();
+    await heading.click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Control+/');
+    const source = page.locator('textarea.lightink-source-editor:visible');
+    const context = await source.evaluate((node) => node.value.slice(0, node.selectionStart).split('\n').at(-1));
+    if (context !== '## 本周计划') throw new Error('Unexpected source caret: ' + context);
+    await page.keyboard.insertText('草案');
+    if (!(await source.inputValue()).includes('## 本周计划草案')) throw new Error('Insertion missed the heading');
+    await page.keyboard.press('Control+/');
+    await source.waitFor({ state: 'hidden' });
+    // The fold widget may contribute a prefix to the heading's text and accessible name.
+    await page.locator('.ProseMirror:visible h2').filter({ hasText: /本周计划草案$/ }).waitFor();
+    await openEditorMenu(page, 'view');
+    await page.locator('[data-item-id="view-focus-writing"]:visible').click();
+    await page.locator('#app.is-focus-writing').waitFor();
+    await shot('writing-focus');
+    await page.keyboard.press('Escape');
+    await page.locator('#app.is-focus-writing').waitFor({ state: 'detached' });
+    await page.locator('#lightink-enter-reader-home').click();
+    await page.locator('.lightink-library-continue-open[data-item-id="book-dune"]').click();
+    await page.locator('.lightink-reader[data-reader-state="ready"]').waitFor();
+    const reveal = async () => {
+      await page.mouse.move(width / 2, 400);
+      await page.mouse.move(width / 2, 22, { steps: 8 });
+      await page.waitForTimeout(350);
+    };
+    await reveal();
+    await page.locator('.lightink-reader-chrome-action--toc').click();
+    await page.locator('.lightink-reader-toc-item:visible').nth(1).click();
+    const back = page.locator('[data-history="back"]:visible');
+    await reveal();
+    await back.waitFor();
+    const obscured = await page.locator('.lightink-reader-chrome-badge:visible').evaluateAll((badges) =>
+      badges.some((badge) => {
+        const a = badge.getBoundingClientRect();
+        const button = badge.closest('button');
+        return [...button.querySelectorAll('.lightink-reader-chrome-action-icon, .lightink-reader-chrome-action-label')]
+          .some((node) => {
+            const b = node.getBoundingClientRect();
+            return b.width > 0 && b.left < a.right && a.left < b.right && b.top < a.bottom && a.top < b.bottom;
+          });
+      }));
+    if (obscured) throw new Error('Reader badge overlaps its action');
+    await shot('reader-back');
+    await back.click();
+    await reveal();
+    await page.locator('[data-history="forward"]:visible').waitFor();
+    await page.locator('.lightink-reader-chrome-action--search').click();
+    const panel = page.locator('.lightink-reader-sidebar:visible');
+    await panel.locator('[data-kind-filter="note"]').click();
+    await panel.locator('.lightink-reader-sidebar-export').click();
+    const output = page.locator('.lightink-annotation-output');
+    await output.locator('select').waitFor({ state: 'visible' });
+    const options = await output.locator('select option').allTextContents();
+    if (!options[0]?.includes('2') || !options[1]?.includes('5')) {
+      throw new Error('Unexpected output scopes: ' + JSON.stringify(options));
+    }
+    await shot('reader-output');
+    await output.locator('.lightink-annotation-destinations button').last().click();
+    const draft = page.locator('.ProseMirror:visible');
+    await draft.getByText('Excerpt 1', { exact: false }).first().waitFor();
+    const content = await draft.innerText();
+    if (!content.includes('Excerpt 2') || /Excerpt [3-6]/.test(content)) {
+      throw new Error('Excerpt contains the wrong annotations');
+    }
+    await shot('editor-excerpts');
+    await page.waitForTimeout(480);
+    if (await page.locator('.lightink-modal-overlay:visible').count()) throw new Error('Unexpected modal over new draft');
+    await draft.click();
+    await page.locator('#lightink-tabbar [role="tab"]').nth(1).click();
+    await panel.locator('[data-kind-filter="note"][aria-pressed="true"]').waitFor();
+    await shot('reader-after-draft');
+  } catch (error) {
+    await shot('workflow-failure').catch(() => {});
+    throw error;
+  } finally {
+    await page.close();
+  }
+}
+
 async function main() {
   const server = await ensureDevServer();
   let browser;
@@ -1656,8 +1794,13 @@ async function main() {
     for (const width of widths) {
       for (const theme of themes) {
         console.log(`--- ${width}px · ${theme} ---`);
-        await captureMatrix(browser, width, theme, fixtureArgs);
-        await captureOnboarding(browser, width, theme, fixtureArgs);
+        if (process.env.LIGHTINK_CAPTURE_WORKFLOW === '1') {
+          await attempt(`reading-and-writing:${theme}:${width}`, () =>
+            checkReadingAndWriting(browser, width, theme, fixtureArgs));
+        } else {
+          await captureMatrix(browser, width, theme, fixtureArgs);
+          await captureOnboarding(browser, width, theme, fixtureArgs);
+        }
       }
     }
   } catch (error) {

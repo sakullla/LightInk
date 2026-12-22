@@ -167,21 +167,25 @@
   white-space: nowrap;
 }
 
-/* T5 (R20)：桌面窄窗（<800px，非触屏）下隐藏 label，SVG 居中保留紧凑宽度。
+/* 桌面窄窗为助手、计数和窗口按钮留出空间。
    aria-label 仍可被屏幕阅读器宣告「目录 / 排版」等完整词。 */
-@media (max-width: 800px) {
+@media (max-width: 980px) {
   html:not([data-android]):not([data-touch-primary])
     .lightink-reader-chrome-tools
     .lightink-reader-chrome-action {
     justify-content: center;
-    width: 34px;
+    min-width: 34px;
     padding: 0.2rem;
-    gap: 0;
+    gap: 4px;
   }
   html:not([data-android]):not([data-touch-primary])
     .lightink-reader-chrome-tools
     .lightink-reader-chrome-action-label {
     display: none;
+  }
+  .lightink-reader-chrome-tools .lightink-reader-chrome-badge--dot {
+    top: 1px;
+    right: 1px;
   }
 }
 
@@ -246,8 +250,21 @@
   overflow: hidden;
 }
 
-/* 标注计数徽标（R20）：99+ 截断由 chrome API 控制；版式与配色复用
-   .lightink-reader-chrome-badge 基类。无额外规则。 */
+/* 计数占用自己的宽度，避免盖住搜索文字或窄窗、触屏上的图标。 */
+.lightink-reader-chrome-badge--count {
+  position: static;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-chrome-action--search:has(.lightink-reader-chrome-badge--count) {
+  width: auto;
+  gap: 4px;
+}
+
+@media (min-width: 981px) {
+  html:not([data-android]):not([data-touch-primary]) .lightink-reader-chrome-badge--dot {
+    position: static;
+  }
+}
 
 .lightink-reader-chrome-action.is-open {
   background: color-mix(in srgb, var(--lightink-fg) 10%, transparent);

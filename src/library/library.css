@@ -442,7 +442,8 @@ html:not([data-android]):not([data-touch-primary]) .lightink-library-header-acti
 }
 
 .lightink-library-search input::-webkit-search-decoration,
-.lightink-library-search input::-webkit-search-cancel-button {
+.lightink-library-search input::-webkit-search-cancel-button,
+input.lightink-library-manage-search::-webkit-search-cancel-button {
   -webkit-appearance: none;
 }
 
@@ -10190,6 +10191,22 @@ html:not([data-android]):not([data-touch-primary])
 
   .lightink-library-shelf-controls {
     justify-content: flex-start;
+  }
+
+  html:not([data-android]):not([data-touch-primary]) .lightink-library-shelf-controls {
+    gap: 4px;
+  }
+
+  .lightink-library button.lightink-library-view-mode-btn {
+    padding-inline: 5px;
+  }
+
+  .lightink-library button.lightink-library-select-toggle {
+    padding-inline: 7px;
+  }
+
+  .lightink-library select.lightink-library-sort-select {
+    padding-inline: 6px 24px;
   }
 
   .lightink-library-item--list {
