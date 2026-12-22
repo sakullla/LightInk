@@ -59,6 +59,28 @@ describe('source selection mapping', () => {
   } });
   const prose = (...blocks: string[]) => schema.node('doc', null,
     blocks.map((text) => schema.node('paragraph', null, schema.text(text))));
+  it.each([
+    ['a \\*b\\* end', 'a *b* end'],
+    ['a &amp; &lt;b&gt; end', 'a & <b> end'],
+    ['a &#x1F31F; &#42;', 'a 🌟 *'],
+  ])('maps escaped or decoded text at the end of its own block: %s', (raw, rendered) => {
+    const md = raw + '\n\nnext';
+    const doc = prose(rendered, 'next');
+    const rich = { anchor: rendered.length + 1, head: rendered.length + 1 };
+    const source = { anchor: raw.length, head: raw.length };
+    expect(mapSourceSelection(doc, md, rich, 'rich')).toEqual(source);
+    expect(mapSourceSelection(doc, md, source, 'source')).toEqual(rich);
+    const backwards = { anchor: rich.anchor, head: 3 };
+    const selected = mapSourceSelection(doc, md, backwards, 'rich');
+    expect(md.slice(selected.head, selected.anchor)).toBe(raw.slice(2));
+    expect(mapSourceSelection(doc, md, selected, 'source')).toEqual(backwards);
+  });
+  it('falls back inside an unmappable block in both directions', () => {
+    const doc = prose('unmatched text', 'next');
+    const md = 'different text\n\nnext';
+    expect(mapSourceSelection(doc, md, { anchor: 15, head: 15 }, 'rich')).toEqual({ anchor: 0, head: 0 });
+    expect(mapSourceSelection(doc, md, { anchor: 14, head: 14 }, 'source')).toEqual({ anchor: 1, head: 1 });
+  });
   it('keeps the caret after the intended heading, including repeated headings and front matter', () => {
     const md = '---\ntitle: sample\n---\n\n## 本周计划\n\n## 本周计划\n\n结尾';
     const doc = prose('本周计划', '本周计划', '结尾');
