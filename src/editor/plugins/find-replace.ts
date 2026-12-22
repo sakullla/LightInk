@@ -36,6 +36,7 @@ import {
   type Transaction,
 } from '@milkdown/prose/state';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/prose/view';
+import { isImeComposing } from '../../ui/shortcuts.js';
 
 export const FIND_REPLACE_PLUGIN_KEY = new PluginKey<FindReplaceState>('lightink-find-replace');
 
@@ -898,6 +899,7 @@ export function createFindReplacePanel(
     handlers.onQueryChange(findInput.value, matchCase);
   });
   findInput.addEventListener('keydown', (event) => {
+    if (isImeComposing(event)) return;
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'c') {
       event.preventDefault();
       toggleMatchCase();
@@ -916,6 +918,7 @@ export function createFindReplacePanel(
     }
   });
   replaceInput.addEventListener('keydown', (event) => {
+    if (isImeComposing(event)) return;
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'c') {
       event.preventDefault();
       toggleMatchCase();

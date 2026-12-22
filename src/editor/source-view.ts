@@ -16,7 +16,10 @@
  *     #lightink-editor-area（与正常模式同一条编辑区进度条）。
  */
 
+import { TextSelection } from '@milkdown/prose/state';
 import { ensureHighlightLanguage, highlightCode } from './plugins/code-highlight.js';
+import { findReplaceViewForHost } from './plugins/find-replace.js';
+import { mapSourceSelection } from './source-selection.js';
 import { convertHtmlToMarkdown } from './html-to-markdown.js';
 import {
   LIGHTINK_MARKDOWN_MIME,
@@ -66,13 +69,13 @@ export class SourceModeController {
 
   /** 退出源码模式：把源码文本写回编辑器（应用编辑）。 */
   exitSource(text: string): void {
-    this.roundtrip.setMarkdown(text);
+    this.syncSource(text);
     this.mode = 'wysiwyg';
   }
 
   /** 不退出模式下把当前源码文本同步回编辑器（供源码态保存/大纲读取）。 */
   syncSource(text: string): void {
-    if (this.mode !== 'source') return;
+    if (this.mode !== 'source' || text === this.snapshot) return;
     this.roundtrip.setMarkdown(text);
     this.snapshot = text;
   }
@@ -314,8 +317,6 @@ export class SourceView {
   private savedPmDisplay = '';
   /** 源码态视口尺寸跟随（enter 注册，exit 移除）。 */
   private onWindowResize: (() => void) | null = null;
-  /** 最近一次同步到编辑器的文本（用于跳过无变化的冗余 setMarkdown/解析）。 */
-  private lastSynced = '';
 
   constructor(private readonly host: HTMLElement, roundtrip: SourceRoundtrip) {
     this.controller = new SourceModeController(roundtrip);
@@ -396,7 +397,7 @@ export class SourceView {
     ms.padding = style?.padding ?? '0';
     ms.border = style?.border ?? 'none';
     ms.width = `${ta.clientWidth}px`;
-    const offset = Math.max(0, Math.min(ta.selectionEnd, ta.value.length));
+    const offset = ta.selectionDirection === 'backward' ? ta.selectionStart : ta.selectionEnd;
     mirror.textContent = ta.value.slice(0, offset);
     const marker = this.host.ownerDocument.createElement('span');
     marker.textContent = '​';
@@ -425,6 +426,14 @@ export class SourceView {
     if (this.controller.isSourceMode() || this.wrapper !== null) return;
     const text = this.controller.enterSource();
     const doc = this.host.ownerDocument;
+    const view = findReplaceViewForHost(this.host);
+    let selection;
+    try {
+      selection = view && mapSourceSelection(view.state.doc, text, view.state.selection, 'rich');
+    } catch (error) {
+      this.controller.exitSource(text);
+      throw error;
+    }
 
     const wrapper = doc.createElement('div');
     wrapper.className = 'lightink-source-overlay';
@@ -515,7 +524,7 @@ export class SourceView {
       this.ensureCaretVisible();
     };
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.isComposing) return;
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
         const patch = indentSourceSelection(
@@ -614,7 +623,6 @@ export class SourceView {
     this.wrapper = wrapper;
     this.textarea = textarea;
     this.codeEl = code;
-    this.lastSynced = text;
 
     // T5 切换过渡：CSS 初始 opacity: 0（.lightink-source-overlay），挂载后
     // 下一帧加 .is-visible 触发令牌驱动的淡入；reduced-motion 下全局媒体
@@ -641,7 +649,13 @@ export class SourceView {
     this.onWindowResize = onResize;
 
     this.syncSurfaceHeight();
-    textarea.focus();
+    if (selection) {
+      const { anchor, head } = selection;
+      textarea.setSelectionRange(Math.min(anchor, head), Math.max(anchor, head),
+        anchor > head ? 'backward' : 'forward');
+    }
+    textarea.focus({ preventScroll: true });
+    this.ensureCaretVisible();
   }
 
   /** 高亮层重绘 + 高度跟随 + 变更同步（textarea 内容变化的统一入口）。 */
@@ -652,7 +666,7 @@ export class SourceView {
     this.syncSurfaceHeight();
     // 即时同步到所属编辑器；实例级 onContentChanged 随事务更新脏标记、
     // 崩溃快照和大纲，所有读取 editor 的站点都能看到最新源码。
-    this.syncIfChanged();
+    this.syncToEditor();
   }
 
   /**
@@ -689,8 +703,17 @@ export class SourceView {
 
   /** 退出源码模式，把 textarea 文本写回编辑器。 */
   exit(): void {
-    if (!this.controller.isSourceMode() || this.wrapper === null) return;
-    this.controller.exitSource(this.currentText());
+    const ta = this.textarea;
+    if (!this.controller.isSourceMode() || this.wrapper === null || !ta) return;
+    const backward = ta.selectionDirection === 'backward';
+    const selection = {
+      anchor: backward ? ta.selectionEnd : ta.selectionStart,
+      head: backward ? ta.selectionStart : ta.selectionEnd,
+    };
+    this.syncToEditor();
+    const view = findReplaceViewForHost(this.host);
+    const restored = view && mapSourceSelection(view.state.doc, ta.value, selection, 'source');
+    this.controller.exitSource(ta.value);
     if (this.onWindowResize !== null) {
       window.removeEventListener('resize', this.onWindowResize);
       this.onWindowResize = null;
@@ -705,6 +728,13 @@ export class SourceView {
       this.savedPmDisplay = '';
     }
     this.host.classList.remove('is-source-mode');
+    if (view && restored) {
+      const { doc, tr } = view.state;
+      const anchor = doc.resolve(Math.min(restored.anchor, doc.content.size));
+      const head = doc.resolve(Math.min(restored.head, doc.content.size));
+      view.dispatch(tr.setSelection(TextSelection.between(anchor, head)).scrollIntoView());
+      view.focus();
+    }
   }
 
   /** 切换模式。 */
@@ -719,16 +749,6 @@ export class SourceView {
   /** 源码态下把当前 textarea 文本同步回编辑器（不退出）。 */
   syncToEditor(): void {
     this.controller.syncSource(this.currentText());
-    this.lastSynced = this.currentText();
-  }
-
-  /** 仅当 textarea 文本相对上次同步有变化时才 setMarkdown（跳过冗余解析）。 */
-  private syncIfChanged(): void {
-    const value = this.currentText();
-    if (value !== this.lastSynced) {
-      this.controller.syncSource(value);
-      this.lastSynced = value;
-    }
   }
 
   destroy(): void {

@@ -1849,6 +1849,23 @@ describe('Markdown editor quick affordances (+ new tab, Ctrl+H replace, source c
     );
   });
 
+  it('offers reversible focus writing only for desktop writers', () => {
+    let active = false;
+    const actions = {
+      ...stubActions(),
+      onToggleFocusWriting: () => { active = !active; },
+      isFocusWriting: () => active,
+    };
+    const entry = (source: AppShellActions) => buildMenus(source)
+      .find((m) => m.id === 'view')?.items.find((i) => i.id === 'view-focus-writing');
+    const item = entry(actions);
+    expect(typeof item?.label === 'function' && item.label()).toBe('view.focusWriting');
+    item?.action();
+    expect(typeof item?.label === 'function' && item.label()).toBe('view.exitFocusWriting');
+    expect(entry({ ...actions, activeTabKind: () => 'reader' })).toBeUndefined();
+    expect(entry({ ...actions, isEditorEntrySuppressed: () => true })).toBeUndefined();
+  });
+
   it('marks View → Source Mode with ✓ when isSourceModeActive returns true', () => {
     const menus = buildMenus({
       ...stubActions(),

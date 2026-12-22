@@ -12,6 +12,8 @@
  * 加载完成前浮层被关闭则丢弃结果。
  */
 
+import { isImeComposing } from './shortcuts.js';
+
 export interface MenuItem {
   id: string;
   /** Static label, or factory refreshed when the parent menu opens. */
@@ -65,6 +67,8 @@ export interface MenuBar {
   openMenu(menuId: string): void;
   /** 关闭所有下拉面板。 */
   closeAll(): void;
+  /** Keep the menu row inside its share of the title bar. */
+  watchSpace(drag: HTMLElement): () => void;
   /**
    * Replace menu definitions (e.g. after language switch) and re-render triggers
    * + panels in place. Keeps the same root element.
@@ -97,6 +101,29 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
   const panels = new Map<string, HTMLDivElement>();
   const itemButtons = new Map<string, HTMLButtonElement>();
   const triggers = new Map<string, HTMLButtonElement>();
+  let observer: ResizeObserver | undefined;
+  function fitMenus(drag: HTMLElement): void {
+    if (element.clientWidth === 0 && drag.clientWidth === 0) return;
+    const gap = parseFloat(getComputedStyle(element).columnGap) || 0;
+    const needed = menus.reduce((width, menu) =>
+      width + (triggers.get(menu.id)?.getBoundingClientRect().width ?? 0), 0)
+      + Math.max(0, menus.length - 1) * gap;
+    // The drag spacer grows by exactly the width released by collapsed menus.
+    // Measuring both together avoids oscillation at the collapse threshold.
+    const room = element.getBoundingClientRect().width + drag.getBoundingClientRect().width
+      - (parseFloat(getComputedStyle(drag).minWidth) || 0);
+    const next = needed > room ? 'compact' : 'full';
+    if (element.dataset.fit === next) return;
+    const restore = element.contains(doc.activeElement);
+    closeAll();
+    element.dataset.fit = next;
+    const target = triggers.get(next === 'compact' ? 'overflow' : menus[0]?.id ?? '');
+    if (restore && target) {
+      focusButton(target);
+    } else {
+      for (const trigger of triggers.values()) trigger.tabIndex = trigger === target ? 0 : -1;
+    }
+  }
   /** 当前打开的子菜单浮层（同时最多一个）。 */
   let openFlyout: {
     itemId: string;
@@ -110,10 +137,6 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
       for (const trigger of triggers.values()) {
         trigger.tabIndex = trigger === button ? 0 : -1;
       }
-      // The overflow trigger is the only visible menubar entry below the
-      // responsive breakpoint, so it must remain in the tab order.
-      const overflowTrigger = triggers.get('overflow');
-      if (overflowTrigger !== undefined) overflowTrigger.tabIndex = 0;
       button.focus();
       return;
     }
@@ -366,6 +389,11 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
     menu: Menu,
     trigger: HTMLButtonElement,
   ): void {
+    if (isImeComposing(event)) return;
+    if (menu.id === 'overflow' && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      return;
+    }
     const move = (delta: number): void => {
       const next = adjacentMenu(menu.id, delta);
       if (next === undefined) return;
@@ -409,6 +437,7 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
     button: HTMLButtonElement,
     panel: HTMLDivElement,
   ): void {
+    if (isImeComposing(event)) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       moveMenuFocus(panel, button, event.key === 'ArrowDown' ? 1 : -1);
@@ -445,6 +474,7 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
     flyout: HTMLDivElement,
     parentButton: HTMLButtonElement,
   ): void {
+    if (isImeComposing(event)) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       moveMenuFocus(flyout, button, event.key === 'ArrowDown' ? 1 : -1);
@@ -464,6 +494,7 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
   }
 
   function renderMenus(nextMenus: Menu[]): void {
+    for (const button of triggers.values()) observer?.unobserve(button);
     closeAll();
     panels.clear();
     itemButtons.clear();
@@ -494,7 +525,9 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
       trigger.setAttribute('role', 'menuitem');
       trigger.setAttribute('aria-haspopup', 'menu');
       trigger.setAttribute('aria-expanded', 'false');
-      trigger.tabIndex = element.children.length === 0 || isOverflow ? 0 : -1;
+      const fit = element.dataset.fit;
+      trigger.tabIndex = (isOverflow ? fit !== 'full' : fit !== 'compact' && !element.children.length)
+        ? 0 : -1;
       trigger.textContent = resolveMenuLabel(menu.label);
       if (isOverflow) {
         const label = resolveMenuLabel(overflowLabel);
@@ -561,6 +594,7 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
       }
       panels.set(menu.id, panel);
       triggers.set(menu.id, trigger);
+      if (!isOverflow) observer?.observe(trigger);
 
       const wrap = doc.createElement('div');
       wrap.className = 'lightink-menu';
@@ -582,8 +616,11 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
     closeAll();
   };
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !isImeComposing(event) && !event.defaultPrevented && openMenuId !== null) {
+      event.preventDefault();
+      const trigger = triggers.get(returnFocusTriggerId ?? openMenuId);
       closeAll();
+      if (trigger !== undefined) focusButton(trigger);
     }
   };
   doc.addEventListener('pointerdown', onPointerDown);
@@ -593,6 +630,19 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
     element,
     openMenu,
     closeAll,
+    watchSpace(drag) {
+      if (typeof ResizeObserver !== 'undefined') {
+        observer = new ResizeObserver(() => fitMenus(drag));
+        observer.observe(element);
+        observer.observe(drag);
+        for (const button of triggers.values()) observer.observe(button);
+      }
+      return () => {
+        observer?.disconnect();
+        doc.removeEventListener?.('pointerdown', onPointerDown);
+        doc.removeEventListener?.('keydown', onKeyDown);
+      };
+    },
     rebuild(
       nextMenus: Menu[],
       options?: {

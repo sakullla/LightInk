@@ -136,6 +136,8 @@ export interface StatusBar {
   readonly element: HTMLDivElement;
   isVisible(): boolean;
   setVisible(visible: boolean): void;
+  /** Keep save feedback available during a temporary writing session. */
+  setFocusWriting(active: boolean): void;
   toggle(): boolean;
   refresh(getSnapshot: () => StatusBarSnapshot): void;
   scheduleUpdate(getSnapshot: () => StatusBarSnapshot): void;
@@ -160,6 +162,7 @@ export function createStatusBar(
   const storage = resolveStorage(options.storage);
   const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   let visible = options.initiallyVisible ?? loadStatusBarVisible(storage);
+  let focusWriting = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let lastGetter: (() => StatusBarSnapshot) | null = null;
 
@@ -209,7 +212,7 @@ export function createStatusBar(
   element.append(persistence, details);
 
   function applyVisibility(): void {
-    if (visible) {
+    if (visible || focusWriting) {
       if (element.parentNode !== host) host.appendChild(element);
     } else {
       element.remove();
@@ -218,7 +221,7 @@ export function createStatusBar(
 
   function render(getter: () => StatusBarSnapshot): void {
     lastGetter = getter;
-    if (!visible) return;
+    if (!visible && !focusWriting) return;
     let snapshot: StatusBarSnapshot = null;
     try {
       snapshot = getter();
@@ -346,6 +349,12 @@ export function createStatusBar(
   return {
     element,
     isVisible: () => visible,
+    setFocusWriting(active) {
+      if (active === focusWriting) return;
+      focusWriting = active;
+      applyVisibility();
+      if (lastGetter) render(lastGetter);
+    },
     setVisible,
     toggle() {
       setVisible(!visible);
@@ -354,7 +363,7 @@ export function createStatusBar(
     refresh: render,
     scheduleUpdate(getter) {
       lastGetter = getter;
-      if (!visible) return;
+      if (!visible && !focusWriting) return;
       cancelTimer();
       timer = setTimeout(() => {
         timer = null;

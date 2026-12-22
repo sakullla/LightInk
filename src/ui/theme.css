@@ -2324,6 +2324,7 @@ html[data-reading-layout='scroll']:has(
 }
 
 .lightink-menu-trigger {
+  white-space: nowrap;
   min-height: 32px;
   border: 1px solid transparent;
   border-radius: var(--lightink-radius-control);
@@ -3720,25 +3721,6 @@ html[data-reading-layout='scroll']:has(
     min-height: 36px;
   }
 
-  .lightink-menu:not(.lightink-menu--overflow) > .lightink-menu-trigger {
-    display: none;
-  }
-
-  .lightink-menu:not(.lightink-menu--overflow) {
-    width: 0;
-  }
-
-  .lightink-menu--overflow {
-    display: inline-flex;
-  }
-
-  .lightink-menu--overflow > .lightink-menu-trigger {
-    width: 32px;
-    height: 28px;
-    padding: 0;
-    font-size: 18px;
-  }
-
   .lightink-modal-dialog {
     box-sizing: border-box;
     min-width: 0;
@@ -4470,6 +4452,66 @@ body {
 
 .lightink-menu-bar {
   gap: 1px;
+}
+
+/* Leave ordinary trigger widths measurable even while only More is visible. */
+.lightink-menu-bar[data-fit='compact'] {
+  position: relative;
+}
+
+.lightink-menu-bar[data-fit='compact'] .lightink-menu:not(.lightink-menu--overflow) {
+  position: static;
+  width: 0;
+}
+
+.lightink-menu-bar[data-fit='compact'] .lightink-menu:not(.lightink-menu--overflow) > .lightink-menu-trigger {
+  position: absolute;
+  visibility: hidden;
+  width: max-content;
+  pointer-events: none;
+}
+
+.lightink-menu-bar[data-fit='compact'] .lightink-menu--overflow {
+  display: inline-flex;
+}
+
+.lightink-menu-bar[data-fit='compact'] .lightink-menu--overflow > .lightink-menu-trigger {
+  width: 32px;
+  padding: 0;
+  font-size: 18px;
+}
+
+#lightink-toolbar .lightink-workspace-travel {
+  white-space: nowrap;
+}
+
+/* A temporary writing surface must not rewrite the user's outline, pinning
+ * or tab preferences. Keep save status, warnings and the way out reachable. */
+#app.is-workspace-editor.is-focus-writing :is(#lightink-outline-sidebar, #lightink-tabs-host, #lightink-editor-assistant, .lightink-chrome-trigger) {
+  display: none;
+}
+
+#app.is-workspace-editor.is-focus-writing #lightink-toolbar {
+  position: relative;
+  max-height: none;
+  opacity: 1;
+  overflow: visible;
+  pointer-events: auto;
+  transform: none;
+}
+
+#lightink-toolbar button:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: -2px;
+}
+
+@media (max-width: 700px) {
+  #lightink-toolbar .lightink-workspace-travel {
+    padding-inline: 6px;
+  }
+  #lightink-toolbar .lightink-chrome-drag {
+    min-width: 8px;
+  }
 }
 
 .lightink-menu-trigger {

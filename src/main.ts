@@ -640,6 +640,8 @@ async function selectCustomTheme(): Promise<void> {
 let manager: TabManager;
 // Shell is assigned after createAppShell returns; menu labels/actions use optional access.
 let shell: ReturnType<typeof createAppShell>;
+let focusWriting = false;
+let lastWritingTabId: string | null = null;
 // T7：大纲视图在 TabManager 之后创建（见下），回调触发时必然已赋值。
 let outline: OutlineView;
 // T5/R3：字数状态栏在 TabManager 之后创建（见下），菜单回调用 ?. 短路。
@@ -1578,7 +1580,8 @@ function revealEditorMarkdownTab(): void {
   if (manager === undefined) return;
   const active = manager.activeTab;
   if (active !== null && isMarkdownTab(active)) return;
-  const markdown = manager.tabList.find((tab) => tab.kind === 'markdown');
+  const markdown = manager.tabList.find((tab) => tab.kind === 'markdown' && tab.id === lastWritingTabId)
+    ?? manager.tabList.find((tab) => tab.kind === 'markdown');
   if (markdown !== undefined) {
     manager.switchTab(markdown.id);
   }
@@ -1768,6 +1771,7 @@ function applyWorkspaceState(state: WorkspaceSnapshot = workspace.snapshot()): v
     }
     syncEditorPanePaperTheme();
     shell?.applyWorkspace(state);
+    statusBar?.setFocusWriting(focusWriting && state.surface === 'editor');
     const vis = workspaceVisibility(state.surface, { markdownOpen });
     setLibraryVisibility(vis.outlineHidden);
     if (state.surface === 'shelf' && !startupShelfDeferred) {
@@ -1818,6 +1822,11 @@ function applyWorkspaceState(state: WorkspaceSnapshot = workspace.snapshot()): v
       // File→Open of a PDF in the editor must not bounce back to Markdown.
       if (appliedWorkspaceSurface !== 'editor') {
         revealEditorMarkdownTab();
+        const tab = activeMarkdownTab();
+        if (tab) {
+          shell.editorArea.scrollTop = manager.getScrollPosition(tab.id);
+          focusActiveEditor();
+        }
       }
     } else if (state.surface === 'reader' && activeMarkdownTab() === null) {
       // Leftover EPUB must not steal an immersive markdown session.
@@ -2568,6 +2577,21 @@ function focusActiveEditor(): void {
   tab.editor.focus();
 }
 
+function toggleFocusWriting(): void {
+  if (isAndroidApp || workspace.surface !== 'editor' || (!focusWriting && !activeMarkdownTab())) return;
+  focusWriting = !focusWriting;
+  if (focusWriting) editorAssistant?.close();
+  shell.setFocusWriting(focusWriting);
+  statusBar.setFocusWriting(focusWriting);
+  scheduleReadingColumnSync();
+  focusActiveEditor();
+}
+
+function toggleEditorOutline(): void {
+  if (focusWriting && workspace.surface === 'editor') toggleFocusWriting();
+  else outline.toggleCollapse();
+}
+
 /**
  * Run after the menu click stack unwinds so the editor can take focus away from
  * the just-clicked menu button (menus steal focus on open/click).
@@ -3002,7 +3026,9 @@ shell = createAppShell(
     canReloadCustomTheme: () => themeService.customThemePath !== null,
     canResetCustomTheme: () =>
       themeService.isCustomThemeActive || themeService.customThemePath !== null,
-    onToggleOutline: () => outline.toggleCollapse(),
+    onToggleOutline: toggleEditorOutline,
+    onToggleFocusWriting: toggleFocusWriting,
+    isFocusWriting: () => focusWriting,
     // T7/R10：整窗 WYSIWYG ↔ 源码模式切换。
     onToggleSourceMode: () => toggleActiveSourceMode(),
     getReadingLayout: () => readingLayout,
@@ -3614,6 +3640,12 @@ manager = new TabManager({
   // T3/R3：切换完成后恢复目标 markdown 标签的滚动位置（reader 自有分页跳过）。
   onTabSwitched: () => {
     const tab = manager?.activeTab ?? null;
+    if (tab?.kind === 'markdown') lastWritingTabId = tab.id;
+    if (focusWriting && !manager.tabList.some((item) => item.kind === 'markdown')) {
+      focusWriting = false;
+      shell.setFocusWriting(false);
+      statusBar?.setFocusWriting(false);
+    }
     // R3：文档身份变化即销毁编辑器助手会话（含流式中止，不跨文档写历史）。
     editorAssistant?.syncDocument();
     editorScroller.dataset.surface = tab?.kind === 'reader' ? 'reader' : 'markdown';
@@ -3736,7 +3768,7 @@ editorScroller.addEventListener(
       return;
     }
     const id = m.activeTabId;
-    if (id !== null) {
+    if (id !== null && workspace.surface !== 'shelf') {
       m.recordScrollPosition(id, editorScroller.scrollTop);
     }
     scheduleOutlineLocationSync();
@@ -3804,7 +3836,8 @@ outline = createOutlineView({
         'textarea.lightink-source-editor',
       );
       if (ta !== null) {
-        const cursor = cursorPositionFromOffset(ta.value, ta.selectionEnd);
+        const cursor = cursorPositionFromOffset(ta.value,
+          ta.selectionDirection === 'backward' ? ta.selectionStart : ta.selectionEnd);
         const anchor = resolveActiveHeadingAnchorByLine(ta.value, cursor.line);
         return anchor === undefined ? {} : { anchor };
       }
@@ -4606,7 +4639,16 @@ function buildCommandPaletteCommands(): CommandPaletteItem[] {
       shortcut: sc('Ctrl+Shift+L'),
       available: () => !isAndroidApp && surface === 'editor',
       priority: 58,
-      run: () => outline.toggleCollapse(),
+      run: toggleEditorOutline,
+    },
+    {
+      id: 'cmd:focus-writing',
+      category: 'commands',
+      title: i18n.t(focusWriting ? 'view.exitFocusWriting' : 'view.focusWriting'),
+      keywords: ['focus', 'writing', '专注', '写作'],
+      available: () => !isAndroidApp && surface === 'editor' && activeMarkdownTab() !== null,
+      priority: 57,
+      run: toggleFocusWriting,
     },
     {
       id: 'cmd:toggle-source-mode',
@@ -4907,7 +4949,8 @@ function getActiveStatusSnapshot(): StatusBarSnapshot {
     const cursor =
       textarea === null
         ? (tab.editor.getCursorPosition() ?? { line: 1, column: 1 })
-        : cursorPositionFromOffset(textarea.value, textarea.selectionEnd);
+        : cursorPositionFromOffset(textarea.value,
+            textarea.selectionDirection === 'backward' ? textarea.selectionStart : textarea.selectionEnd);
     const selectionMarkdown =
       textarea === null
         ? (tab.editor.getSelectedText?.() ?? '')
@@ -5082,7 +5125,13 @@ function toggleActiveSourceMode(): void {
     view = requireSourceView().createSourceView(tab.hostElement, tab.editor);
     sourceViews.set(tab.id, view);
   }
-  view.toggle();
+  try {
+    view.toggle();
+  } catch (error) {
+    appToast('error', i18n.t('view.sourceError'), String(error));
+    focusActiveEditor();
+    return;
+  }
   statusBar.refresh(getActiveStatusSnapshot);
   scheduleOutlineLocationSync();
 }
@@ -5634,7 +5683,7 @@ const shortcuts = new ShortcutRegistry({
         // R5：插入链接/图片、大纲显隐（源码模式 Ctrl+/ 由 T7 注册）。
         'insert-link': () => insertElement('link'),
         'insert-image': () => insertElement('image'),
-        'toggle-outline': () => outline.toggleCollapse(),
+        'toggle-outline': toggleEditorOutline,
         'toggle-source-mode': () => toggleActiveSourceMode(),
         'next-tab': () => cycleActiveTab(1),
         'prev-tab': () => cycleActiveTab(-1),
@@ -5685,6 +5734,15 @@ document.addEventListener('keydown', (event) => {
   if (consumeLayeredEscapeLeftover()) {
     event.preventDefault();
   }
+});
+
+// Let document-level menus, dialogs and selection tools consume Escape first.
+window.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)
+      || !focusWriting || workspace.surface !== 'editor' || hasActiveModalOverlay()) return;
+  if (findPanel?.isOpen()) findPanel.close();
+  else toggleFocusWriting();
+  event.preventDefault();
 });
 
 // R5：Android 系统返回键桥——注册 window.__lightinkAndroidBackPress，

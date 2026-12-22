@@ -272,6 +272,18 @@ describe('渲染与显隐', () => {
     expect(childByClass(root, 'lightink-status-position').hidden).toBe(true);
   });
 
+  it('保留专注写作中的保存反馈，退出后恢复原有隐藏偏好', () => {
+    const host = new FakeEl('div');
+    const bar = makeBar(host, { storage: null, initiallyVisible: false });
+    bar.refresh(() => snapshot('文本'));
+    bar.setFocusWriting(true);
+    expect(host.children).toHaveLength(1);
+    expect((bar.element as unknown as FakeEl).hidden).toBe(false);
+    bar.setFocusWriting(false);
+    expect(host.children).toHaveLength(0);
+    expect(bar.isVisible()).toBe(false);
+  });
+
   it('关闭后从 DOM 移除；重新打开立即按当前文档重绘（不等编辑）', () => {
     const host = new FakeEl('div');
     const bar = makeBar(host, { storage: null, initiallyVisible: true });

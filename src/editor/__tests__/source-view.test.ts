@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { Schema } from '@milkdown/prose/model';
+import { mapSourceSelection } from '../source-selection.js';
 
 import {
   indentSourceSelection,
@@ -17,6 +19,18 @@ function applyPatch(text: string, patch: SourceRangePatch): string {
 }
 
 describe('SourceModeController', () => {
+  it('does not replace the document on an unchanged toggle and remains editable after an error', () => {
+    const setMarkdown = vi.fn().mockImplementationOnce(() => { throw new Error('parse'); });
+    const controller = new SourceModeController({ getMarkdown: () => 'text', setMarkdown });
+    controller.exitSource(controller.enterSource());
+    expect(setMarkdown).not.toHaveBeenCalled();
+    controller.enterSource();
+    expect(() => controller.exitSource('new')).toThrow('parse');
+    expect(controller.isSourceMode()).toBe(true);
+    controller.syncSource('fixed');
+    controller.exitSource('fixed');
+    expect(setMarkdown).toHaveBeenCalledTimes(2);
+  });
   it('round-trips snapshot between wysiwyg and source mode', () => {
     let doc = '# Title\n\nBody';
     const ctrl = new SourceModeController({
@@ -34,6 +48,40 @@ describe('SourceModeController', () => {
     ctrl.exitSource('# Title\n\nFinal');
     expect(ctrl.isSourceMode()).toBe(false);
     expect(doc).toBe('# Title\n\nFinal');
+  });
+});
+
+describe('source selection mapping', () => {
+  const schema = new Schema({ nodes: {
+    doc: { content: 'paragraph+' },
+    paragraph: { content: 'text*' },
+    text: {},
+  } });
+  const prose = (...blocks: string[]) => schema.node('doc', null,
+    blocks.map((text) => schema.node('paragraph', null, schema.text(text))));
+  it('keeps the caret after the intended heading, including repeated headings and front matter', () => {
+    const md = '---\ntitle: sample\n---\n\n## 本周计划\n\n## 本周计划\n\n结尾';
+    const doc = prose('本周计划', '本周计划', '结尾');
+    for (const [pos, offset] of [[5, md.indexOf('本周计划') + 4], [11, md.lastIndexOf('本周计划') + 4]]) {
+      const source = mapSourceSelection(doc, md, { anchor: pos, head: pos }, 'rich');
+      expect(source).toEqual({ anchor: offset, head: offset });
+      expect(mapSourceSelection(doc, md, source, 'source')).toEqual({ anchor: pos, head: pos });
+    }
+  });
+  it('keeps a backward selection inside strong delimiters in a list with emoji', () => {
+    const md = '- 前**工作🌟**后';
+    const doc = prose('前工作🌟后');
+    const rich = { anchor: 6, head: 2 };
+    const source = mapSourceSelection(doc, md, rich, 'rich');
+    expect(md.slice(source.head, source.anchor)).toBe('工作🌟');
+    expect(mapSourceSelection(doc, md, source, 'source')).toEqual(rich);
+  });
+  it('pairs table cells and fenced code without including the fence', () => {
+    const md = '| Name |\n| --- |\n| John |\n\n```js\nalert(1)\n```';
+    const doc = prose('Name', 'John', 'alert(1)');
+    const source = mapSourceSelection(doc, md, { anchor: 13, head: 21 }, 'rich');
+    expect(md.slice(source.anchor, source.head)).toBe('alert(1)');
+    expect(mapSourceSelection(doc, md, source, 'source')).toEqual({ anchor: 13, head: 21 });
   });
 });
 

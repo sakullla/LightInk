@@ -333,6 +333,8 @@ export interface AppShellActions {
   canResetCustomTheme(): boolean;
   onToggleOutline(): void;
   onToggleSourceMode(): void;
+  onToggleFocusWriting?(): void;
+  isFocusWriting?(): boolean;
   /** 切换编辑器 Markdown 滚动 / 翻页（`lightink.reading.layout`，默认滚动）。 */
   onToggleReadingLayout?(): void;
   getReadingLayout?(): 'scroll' | 'paginated';
@@ -402,6 +404,7 @@ export interface AppShellOptions {
 
 export interface AppShell {
   readonly toolbar: HTMLDivElement;
+  setFocusWriting(active: boolean): void;
   readonly tabBar: HTMLDivElement;
   readonly editorArea: HTMLDivElement;
   /** 大纲侧栏槽位（主区左侧），由 outline 视图挂载内容。 */
@@ -1088,6 +1091,15 @@ export function buildMenus(actions: AppShellActions): Menu[] {
                 sc(actions, 'Ctrl+/'),
                 () => true,
               ),
+              ...(actions.onToggleFocusWriting && !actions.isEditorEntrySuppressed?.()
+                ? [menuItem(
+                    'view-focus-writing',
+                    () => t(actions.isFocusWriting?.() ? 'view.exitFocusWriting' : 'view.focusWriting'),
+                    actions.onToggleFocusWriting,
+                    undefined,
+                    () => actions.hasActiveDocument?.() !== false,
+                  )]
+                : []),
               // 纸墨工作室 §3.10：纸卡模式开关（勾选标记式，默认开；纯编辑器
               // 视觉，reader 态随源码模式一起隐藏）。
               menuItem(
@@ -1374,6 +1386,11 @@ export function createAppShell(
   //（工具栏右侧 caption 留白已经让开最小化、最大化、关闭）。
   enterReaderHomeBtn.hidden = true;
   enterReaderHomeBtn.addEventListener('click', () => enterReaderHomeWorkspace(actions));
+  const exitFocus = document.createElement('button');
+  exitFocus.type = 'button';
+  exitFocus.className = 'lightink-workspace-travel lightink-exit-focus';
+  exitFocus.hidden = true;
+  exitFocus.addEventListener('click', () => actions.onToggleFocusWriting?.());
 
   // R3：编辑器 chrome 助手入口。宿主未接线（Android/测试）时不渲染；有活动
   // Markdown 文档时显示（renderTabBar 随标签变化刷新）。
@@ -1432,6 +1449,7 @@ export function createAppShell(
   mobileBackToShelf.addEventListener('click', () => enterReaderHomeWorkspace(actions));
 
   function syncTravelLabels(): void {
+    exitFocus.textContent = actions.t('view.exitFocusWriting');
     const locale = actions.getLocale();
     const editorLabel = workspaceTravelLabel('editor', locale);
     const readerHomeLabel = workspaceTravelLabel('readerHome', locale);
@@ -1523,9 +1541,11 @@ export function createAppShell(
     toolbar.append(commandPaletteBtn);
   }
   toolbar.append(enterReaderHomeBtn);
+  if (actions.onToggleFocusWriting && !actions.isEditorEntrySuppressed?.()) toolbar.append(exitFocus);
   if (editorAssistantEnabled) {
     toolbar.append(editorAssistantBtn);
   }
+  const releaseMenuSpace = menuBar.watchSpace(chromeDrag);
 
   function rebuildMenus(): void {
     const next = buildMenus(menuActions);
@@ -1603,7 +1623,11 @@ export function createAppShell(
     closeThemeFlyout();
   }
   function onThemeFlyoutKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') closeThemeFlyout();
+    if (event.key === 'Escape' && !isImeComposing(event)) {
+      event.preventDefault();
+      closeThemeFlyout();
+      anchorThemeBtn.focus();
+    }
   }
   function openThemeFlyout(): void {
     closeThemeFlyout();
@@ -2020,6 +2044,10 @@ export function createAppShell(
 
   return {
     toolbar,
+    setFocusWriting(active) {
+      root.classList.toggle('is-focus-writing', active);
+      exitFocus.hidden = !active;
+    },
     tabBar,
     editorArea,
     outlineSidebar,
@@ -2043,6 +2071,7 @@ export function createAppShell(
     enterEditorButton: enterEditorBtn,
     renderTabBar,
     destroy: () => {
+      releaseMenuSpace();
       assistantConfigEpoch += 1;
       closeThemeFlyout();
       titlebar.dispose();
