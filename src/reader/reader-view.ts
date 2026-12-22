@@ -56,6 +56,7 @@ import { playReaderPageTurn } from './reader-progress-ui.js';
 import { createFlowRenderer, readerPagedScroller } from './flow-renderer.js';
 import { createReaderSessionLoad } from './session/session-load.js';
 import { createReaderSessionNavigation } from './session/session-navigation.js';
+import { setupReaderHistory } from './view/reader-history.js';
 import { createReaderSessionAnnotation } from './session/session-annotation.js';
 import {
   sessionAdapterKindForExtension,
@@ -203,10 +204,12 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
       ctx.pdfHandle !== null || ctx.cbzHandle !== null || PAGE_EXTS.has(ctx.loadedExt) ? 'paged' : 'flow',
     canPersistNow: () => ctx.readerState.phase === 'ready' || ctx.readerState.phase === 'loading',
     canRestoreNow: () => ctx.readerState.phase === 'ready',
+    onRestoreFallback: (position) => ctx.history.reportFallback(position.kind, position.index),
     isDestroyed: () => ctx.destroyed,
     onProgressBound: ctx.deps.onProgressBound,
   });
 
+  ctx.history = setupReaderHistory(ctx);
   ctx.dom.applyStateToDom(ctx.readerState);
   ctx.chrome = setupReaderChromeWiring(ctx);
 
@@ -276,13 +279,15 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
     hideSelectionToolbar: () => ctx.annotation.hideSelectionToolbar(),
   });
   ctx.advanceReading = (direction: 1 | -1, navKey?: string): boolean => {
+    ctx.history.cancel();
     const moved = ctx.sessionNavigation.advance(direction, navKey);
     if (moved && ctx.flowIsPaginated() && !ctx.chrome.isExternalOverlayOpen()) {
       ctx.readerChrome?.dismiss();
     }
     return moved;
   };
-  ctx.jumpToOutlineItem = (item): void => ctx.sessionNavigation.jumpToOutlineItem(item);
+  ctx.jumpToOutlineItem = (item): void =>
+    ctx.history.jump(item, () => ctx.sessionNavigation.jumpToOutlineItem(item));
 
   // —— ④ 监听注册（顺序与原壳一致） ——
   ctx.scrollHost.addEventListener('scroll', ctx.flow.scheduleFlowScroll, { passive: true });
@@ -478,6 +483,7 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
         ctx.annotation.hideSelectionToolbar();
         ctx.annotation.hideLookupPanel();
         ctx.chrome.destroyAssistantPanel(); // 换书不得残留旧书对话（触屏复用同一 view 实例）
+        ctx.history.reset();
         ctx.sessionProgress.beginSession();
         ctx.readerOutline = [];
         ctx.exportChapters = [];
@@ -547,6 +553,7 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
       if (ctx.destroyed) {
         return;
       }
+      ctx.history.reset();
       ctx.sessionProgress.dispose();
       ctx.destroyed = true;
       // 会话销毁（管线）：世代 +1、abort 在飞加载、恰一次作废活动会话

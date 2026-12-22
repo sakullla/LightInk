@@ -271,6 +271,32 @@ function createProgressHarness(
 
 const localBook = (path: string): ReaderTarget => normalizeReaderTarget(path);
 
+it('只在当前恢复目标就绪后细化文字落点，改换目标与手动取消均作废旧回调', () => {
+  const { progress } = createProgressHarness({
+    flowApply: (_, attempts) => attempts === 0
+      ? { applied: false, pending: 'flow-frame' }
+      : { applied: true },
+  });
+  const anchor = vi.fn();
+  progress.stage(flowRecord(2));
+  progress.onPendingApplied(anchor);
+  progress.stage(flowRecord(3));
+  expect(progress.applyPending()).toBe(false);
+  expect(progress.applyPending()).toBe(true);
+  expect(anchor).not.toHaveBeenCalled();
+  progress.stage(flowRecord(4));
+  progress.onPendingApplied(anchor);
+  progress.discardPending();
+  progress.applyPending();
+  expect(anchor).not.toHaveBeenCalled();
+  progress.stage(flowRecord(5));
+  expect(progress.applyPending()).toBe(false);
+  progress.onPendingApplied(anchor);
+  expect(progress.applyPending()).toBe(true);
+  progress.applyPending();
+  expect(anchor).toHaveBeenCalledTimes(1);
+});
+
 const remoteBook = (): ReaderTarget => ({
   kind: 'remote',
   itemId: 'item-1',

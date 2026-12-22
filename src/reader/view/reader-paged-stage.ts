@@ -96,12 +96,15 @@ export function setupReaderPagedStage(ctx: ReaderViewContext): ReaderPagedStageS
       );
     },
     apply: (saved) => {
+      const count = ctx.pdfHandle?.controller.totalPages ?? ctx.cbzHandle?.totalPages ?? 0;
+      const page = count > 0 ? Math.min(count, Math.max(1, saved.index)) : saved.index;
+      if (page !== saved.index) ctx.history.reportFallback('page', page);
       if (ctx.pdfHandle !== null) {
-        ctx.pdfHandle.scrollToPage(saved.index);
+        ctx.pdfHandle.scrollToPage(page);
         return { applied: true };
       }
       if (ctx.cbzHandle !== null) {
-        ctx.cbzHandle.scrollToPage(saved.index);
+        ctx.cbzHandle.scrollToPage(page);
         return { applied: true };
       }
       return { applied: false, pending: 'page-host' };
@@ -270,7 +273,7 @@ export function setupReaderPagedStage(ctx: ReaderViewContext): ReaderPagedStageS
         : selection.anchorNode.nodeType === 1
           ? (selection.anchorNode as Element)
           : selection.anchorNode.parentElement;
-    const existingMark = anchorElement?.closest('[data-annotation-id]') ?? null;
+    const existingMark = anchorElement?.closest('[data-annotation-id][data-annotation-kind="highlight"]') ?? null;
     const rect = selectionClientRect(range);
     ctx.pendingSelection = {
       locator,
@@ -372,6 +375,7 @@ export function setupReaderPagedStage(ctx: ReaderViewContext): ReaderPagedStageS
           locationKind: 'page',
           current: page,
         }) !== null,
+      onPageJump: (page, jump) => ctx.history.jump({ page }, jump),
       onPageChange: () => {
         if (ctx.cbzHandle !== null) {
           syncPageState();

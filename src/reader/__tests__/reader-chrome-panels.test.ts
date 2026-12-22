@@ -1118,6 +1118,7 @@ describe('reader chrome panels', () => {
     expect(onLayout).toHaveBeenCalledWith('scroll');
     expect(panel.querySelectorAll('.lightink-reader-type-glyph--spacing')).toHaveLength(4);
     expect(panel.querySelectorAll('.lightink-reader-type-glyph--measure')).toHaveLength(5);
+    expect(panel.querySelectorAll('.lightink-reader-type-value')).toHaveLength(2);
     expect(panel.textContent).not.toContain('✓');
     expect(panel.getAttribute('aria-modal')).toBe('true');
   });
@@ -1282,7 +1283,7 @@ describe('reader chrome panels', () => {
     expect(css).toMatch(
       /\.is-touch-sheet\s+\.lightink-reader-type-preview\s*\{[^}]*display:\s*none/,
     );
-    expect(css).toMatch(
+    expect(css).not.toMatch(
       /\.is-touch-sheet\s+\[data-type-section='measure'\]\s*\{[^}]*display:\s*none/,
     );
     expect(css).toMatch(

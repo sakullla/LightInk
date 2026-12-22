@@ -133,6 +133,27 @@ describe('selection-toolbar SVG 图标（T2 / R16）', () => {
     document.body.replaceChildren();
   });
 
+  it('keeps unavailable actions out of focus and dispatch, then responds to live configuration', () => {
+    const dispatched: string[] = [];
+    const toolbar = createSelectionToolbar({ t: (key) => key, onAction: (a) => dispatched.push(a) });
+    document.body.appendChild(toolbar.element);
+    const rect = { left: 100, top: 100, width: 80, height: 20 };
+    toolbar.showAt(rect, { canRemoveHighlight: false });
+    const hidden = toolbar.element.querySelectorAll<HTMLButtonElement>('button[hidden]');
+    expect(hidden).toHaveLength(4);
+    hidden.forEach((button) => {
+      expect(button.disabled).toBe(true);
+      button.click();
+    });
+    expect(dispatched).toEqual([]);
+    toolbar.setAiAssistEnabled(true);
+    toolbar.setAiTranslateEnabled(true);
+    expect(toolbar.element.querySelectorAll('button[hidden]')).toHaveLength(1);
+    toolbar.showAt(rect, { canRemoveHighlight: true });
+    expect(toolbar.element.querySelectorAll('button[hidden], button:disabled')).toHaveLength(0);
+    toolbar.destroy();
+  });
+
   it('每个动作按钮内嵌 24x24 svg 节点 + label span', () => {
     const toolbar = createSelectionToolbar({ t: (key) => key, onAction: () => undefined });
     document.body.appendChild(toolbar.element);

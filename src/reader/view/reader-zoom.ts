@@ -245,6 +245,7 @@ export function setupReaderZoom(ctx: ReaderViewContext): ReaderZoomSurface {
     }
     ctx.annotation.pinSidebarOverlay();
     if (ctx.chromePanel !== null) {
+      if (ctx.chromePanel === 'typography') ctx.chrome.syncTypographySummary();
       const panel = ctx.chromePanel === 'toc' ? ctx.tocPanel : ctx.typePanel;
       const action = ctx.chromePanel === 'toc' ? 'toc' : 'typography';
       positionReaderChromePanel(

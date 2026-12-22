@@ -1057,7 +1057,7 @@ describe('readerFlowSpreadFromTypography', () => {
     expect(page.columns).toBe(2);
     expect(page.columnWidth).toBeGreaterThanOrEqual(22 * 16);
     expect(page.columnWidth * 2 + page.gap).toBe(page.width);
-    expect(page.width).toBe(1000);
+    expect(page.width).toBeLessThan(readerPageSpread(1000, 16, 32).width);
   });
 
   it('lets a wide measure widen the facing columns up to the filling split', () => {
@@ -1110,19 +1110,21 @@ describe('readerPageSpread compact / narrow (R5)', () => {
     }
   });
 
-  it('forces a single full-width column on a compact/touch surface even when the pane is wide', () => {
+  it('uses the selected measure for a single page on a wide touch surface', () => {
     document.documentElement.setAttribute('data-touch-primary', '');
     expect(readerSurfaceIsCompact()).toBe(true);
-    expectSingleFullWidthColumn(readerPageSpread(1000, 16, 22), 1000);
+    expectSingleFullWidthColumn(readerPageSpread(1000, 16, 22), 672);
+    expectSingleFullWidthColumn(readerPageSpread(1000, 16, 16), 480);
+    expectSingleFullWidthColumn(readerPageSpread(1000, 16, 32), 992);
     expectSingleFullWidthColumn(
       readerFlowSpreadFromTypography(1000, 16, DEFAULT_READER_TYPOGRAPHY),
-      1000,
+      672,
     );
 
     document.documentElement.removeAttribute('data-touch-primary');
     document.documentElement.setAttribute('data-android', '');
     expect(readerSurfaceIsCompact()).toBe(true);
-    expectSingleFullWidthColumn(readerPageSpread(1000, 16, 22), 1000);
+    expectSingleFullWidthColumn(readerPageSpread(1000, 16, 22), 672);
   });
 
   it('treats a sub-600px window as compact and still fills one column', () => {
@@ -1158,7 +1160,7 @@ describe('readerPageSpread compact / narrow (R5)', () => {
     expect(flow).toMatch(/'padding-left',\s*\n\s*'padding-right',/);
     const css = readFileSync(resolve(process.cwd(), 'src/reader/reader.css'), 'utf-8');
     expect(css).toMatch(
-      /\.lightink-reader\[data-reading-layout='scroll'\] \.lightink-reader-chapter\s*\{[^}]*max-width:\s*max\(var\(--lightink-reader-measure,\s*22rem\),\s*min\(42rem,\s*100%\)\)[^}]*margin-inline:\s*auto/,
+      /\.lightink-reader\[data-reading-layout='scroll'\] \.lightink-reader-chapter\s*\{[^}]*max-width:\s*min\(100%,[^}]*--lightink-reader-measure[^}]*margin-inline:\s*auto/,
     );
     expect(css).toMatch(
       /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader:not\(\[data-reading-layout='scroll'\]\)\s+\.lightink-reader-scroll\s*\{[^}]*box-sizing:\s*border-box;[^}]*padding:\s*60px/,

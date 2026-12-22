@@ -924,6 +924,24 @@ describe('session-search 搜索会话核心（世代失效/命中上限/busy rev
     await vi.waitFor(() => expect(calls.revealed).toEqual([later.key]));
   });
 
+  it('cancels a pending hit when a new query or a history jump takes over', async () => {
+    const { host, calls } = createFlowHost({ chapterTexts: ['hit one', 'hit two'] });
+    let release!: () => void;
+    host.whenFlowFrameReady = () => new Promise((resolve) => { release = resolve; });
+    const session = createReaderSessionSearch(host);
+    session.run('hit');
+    await vi.waitFor(() => expect(session.hitsState()).toEqual(doneState));
+    session.activateKey(session.hitViews()[1]!.key);
+    session.run('one');
+    release();
+    await vi.waitFor(() => expect(session.hitsState()).toEqual(doneState));
+    session.activateKey(session.hitViews()[0]!.key);
+    session.cancelReveal();
+    release();
+    await Promise.resolve();
+    expect(calls.revealed).toEqual([]);
+  });
+
   it('等 whenFlowFrameReady 之后才 reveal，避免关搜索层把 rAF 预算耗尽', async () => {
     let releaseFrame: (() => void) | undefined;
     const { host, calls } = createFlowHost({

@@ -13,6 +13,7 @@ import { PAGED_SESSION_EXTENSIONS, type SessionInvalidation } from '../session/a
 import type { ReaderSessionAnnotation } from '../session/session-annotation.js';
 import type { ReaderSessionSearch } from '../session/session-search.js';
 import type { ReaderSessionProgress } from '../session/session-progress.js';
+import type { ReaderHistory } from './reader-history.js';
 import type { ReaderSessionNavigation } from '../session/session-navigation.js';
 import type { ReaderSessionLoad } from '../session/session-load.js';
 import type { ReaderState, ReaderStateListener } from '../types.js';
@@ -387,6 +388,7 @@ export class ReaderViewContext {
   sessionAnnotation!: ReaderSessionAnnotation;
   sessionSearch!: ReaderSessionSearch;
   sessionProgress!: ReaderSessionProgress;
+  history!: ReaderHistory;
   sessionNavigation!: ReaderSessionNavigation;
   sessionLoad!: ReaderSessionLoad;
   flowRenderer!: FlowRenderer;

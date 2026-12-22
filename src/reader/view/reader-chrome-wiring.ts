@@ -16,6 +16,7 @@ import {
   type ReaderChromeLabels,
 } from '../reader-chrome.js';
 import { hasActiveModalOverlay } from '../../ui/shortcuts.js';
+import { alignText, capturePosition } from './reader-position.js';
 import {
   ASSISTANT_AI_CONFIGURED_EVENT,
   invokeAiTranslateConfig,
@@ -46,6 +47,7 @@ import {
   stampReadingProgressTitle,
 } from '../reader-progress-ui.js';
 import {
+  DEFAULT_READER_TYPOGRAPHY,
   loadReaderTypography,
   nextReaderFontScaleStep,
   saveReaderTypography,
@@ -59,6 +61,8 @@ import {
 } from '../reader-theme.js';
 import {
   applyReaderDocumentLayout,
+  DEFAULT_READER_FLOW_LAYOUT,
+  readerTextMeasurePx,
   applyReaderLayout,
   loadReaderLayout,
   parseReaderLayout,
@@ -151,6 +155,7 @@ export interface ReaderChromeWiringSurface {
   applyTypographyPatch(patch: Partial<ReaderTypography>): void;
   applyFlowLayout(layout: ReaderFlowLayout): void;
   syncOpenOverlayThemes(): void;
+  syncTypographySummary(): void;
   applyPaperTheme(theme: ReaderThemeId): void;
   onThemeChange(): void;
   mountReaderChrome(): void;
@@ -412,15 +417,16 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     if (target === null) {
       return false;
     }
+    ctx.history.cancel();
     if (target.chapter !== undefined) {
-      ctx.jumpToOutlineItem({
+      ctx.sessionNavigation.jumpToOutlineItem({
         level: 1,
         text: '',
         anchor: target.chapter,
         chapter: target.chapter,
       });
     } else if (target.page !== undefined) {
-      ctx.jumpToOutlineItem({
+      ctx.sessionNavigation.jumpToOutlineItem({
         level: 1,
         text: '',
         anchor: target.page,
@@ -446,7 +452,9 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       kind === 'page' && total > 0 && current > 0
         ? ctx.t('reader.progress.pageOf', { current: String(current), total: String(total) })
         : kind === 'chapter' && total > 0 && current > 0
-          ? ctx.t('reader.progress.chapterOf', { current: String(current), total: String(total) })
+          ? (ctx.t('annotation.highlight') === '高亮'
+              ? `目录第 ${current} / ${total} 项`
+              : `Contents ${current} / ${total}`)
           : formatReaderLocation(current, total);
     const ticks = readerProgressTickFractions(ctx.readerOutline, total, kind, ctx.annotations);
     const bookmarkTickItems = readerBookmarkTickItems(
@@ -491,6 +499,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
   };
 
   const goToProgress = (progress: number): void => {
+    ctx.history.cancel();
     const clamped = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0;
     if (ctx.pdfHandle !== null) {
       const total = ctx.pdfHandle.controller.totalPages;
@@ -1103,6 +1112,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
   };
 
   const returnToShelf = (): void => {
+    ctx.history.cancel();
     ctx.sessionProgress.persistNow();
     ctx.annotation.hideLookupPanel();
     closeAssistantPanel();
@@ -1112,14 +1122,20 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     ctx.deps.onReturnToShelf?.();
   };
 
+  let undoTypography: { typography: ReaderTypography; layout: ReaderFlowLayout } | null = null;
   const applyTypographyPatch = (patch: Partial<ReaderTypography>): void => {
+    const position = capturePosition(ctx);
+    undoTypography = null;
     const next = saveReaderTypography(ctx.preferenceStorage, patch);
     dispatchReaderTypographyPref(next);
     ctx.zoom.refreshViewport();
+    alignText(ctx, position);
     renderTypographyPanel();
   };
 
-  const applyFlowLayout = (layout: ReaderFlowLayout): void => {
+  const applyFlowLayout = (layout: ReaderFlowLayout, restoring = false): void => {
+    const position = capturePosition(ctx);
+    if (!restoring) undoTypography = null;
     const next = parseReaderLayout(layout);
     saveReaderLayout(ctx.preferenceStorage, next);
     const pdfLive = ctx.pdfHandle !== null || ctx.loadedExt === 'pdf';
@@ -1144,6 +1160,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       });
     } finally {
       ctx.zoom.refreshViewport();
+      alignText(ctx, position);
       renderTypographyPanel();
       ctx.readerChrome?.syncStayRevealed();
       syncChromeRevealAttr();
@@ -1260,9 +1277,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
             preview: (page, canvas, cssEdge, dpr) => pdf.preview(page, canvas, cssEdge, dpr),
             cancelPreview: (canvas) => pdf.cancelPreview(canvas),
             onSelectPage: (page) => {
-              pdf.scrollToPage(page);
-              ctx.paged.syncPageState();
-              ctx.sessionProgress.schedulePersist();
+              ctx.jumpToOutlineItem({ level: 1, text: '', anchor: page, page });
               closeChromePanel();
             },
           };
@@ -1312,8 +1327,33 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     };
   };
 
+  const syncTypographySummary = (): void => {
+    const summary = ctx.typePanel.querySelector('.lightink-reader-type-actions [role="status"]');
+    if (!summary || readerFormatKind() !== 'flow') return;
+    const current = loadReaderTypography(ctx.preferenceStorage);
+    const size = ctx.typePanel.querySelector('.lightink-reader-type-step-mark')?.textContent ?? '';
+    const frame = ctx.dom.chapterFrame(ctx.dom.firstVisibleChapter());
+    const body = frame?.contentDocument?.body;
+    const box = body?.querySelector<HTMLElement>('.lightink-reader-spread');
+    const width = ctx.flowIsPaginated()
+      ? Number.parseFloat(box?.style.columnWidth ?? '')
+      : frame?.clientWidth;
+    const fontPx = body?.ownerDocument.defaultView
+      ? Number.parseFloat(body.ownerDocument.defaultView.getComputedStyle(body).fontSize)
+      : 0;
+    const constrained = width && width < readerTextMeasurePx(current.measureRem, fontPx) - 1;
+    const fit = ctx.t('annotation.highlight') === '高亮' ? '已适应窗口' : 'Fit to window';
+    summary.textContent = constrained ? `${size} · ${fit}` : size;
+  };
+
   const renderTypographyPanel = (): void => {
     const current = loadReaderTypography(ctx.preferenceStorage);
+    const panel = ctx.typePanel;
+    const focusIndex = Array.from(panel.querySelectorAll('button')).findIndex(
+      (button) => button === document.activeElement,
+    );
+    const scrollTop = panel.scrollTop;
+    const layout = loadReaderLayout(ctx.preferenceStorage);
     fillReaderTypographyPanel(
       ctx.typePanel,
       current,
@@ -1325,11 +1365,44 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
         applyTypographyPatch({
           fontScaleStep: nextReaderFontScaleStep(current.fontScaleStep, direction),
         }),
-      loadReaderLayout(ctx.preferenceStorage),
+      layout,
       applyFlowLayout,
       readerFormatKind(),
       comicTypographyControls(),
     );
+    if (readerFormatKind() === 'flow') {
+      const zh = ctx.t('annotation.highlight') === '高亮';
+      const actions = document.createElement('div');
+      actions.className = 'lightink-reader-type-actions';
+      const summary = document.createElement('span');
+      summary.setAttribute('role', 'status');
+      const reset = document.createElement('button');
+      reset.type = 'button';
+      reset.dataset.typeAction = 'reset';
+      reset.textContent = undoTypography
+        ? (zh ? '撤销重置' : 'Undo reset')
+        : (zh ? '恢复默认排版' : 'Reset typography');
+      reset.addEventListener('click', () => {
+        const previous = undoTypography;
+        undoTypography = previous ? null : { typography: current, layout };
+        const next = saveReaderTypography(ctx.preferenceStorage, {
+          ...(previous?.typography ?? DEFAULT_READER_TYPOGRAPHY),
+          hideStatusBar: current.hideStatusBar,
+        });
+        dispatchReaderTypographyPref(next);
+        applyFlowLayout(previous?.layout ?? DEFAULT_READER_FLOW_LAYOUT, true);
+      });
+      actions.append(summary, reset);
+      panel.appendChild(actions);
+      syncTypographySummary();
+    }
+    panel.scrollTop = scrollTop;
+    if (focusIndex >= 0) {
+      const buttons = panel.querySelectorAll('button');
+      const target = buttons[focusIndex];
+      (target?.disabled ? panel.querySelector<HTMLButtonElement>('[aria-pressed="true"]') : target)
+        ?.focus();
+    }
   };
 
   const openChromePanel = (next: 'toc' | 'typography'): void => {
@@ -1502,6 +1575,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     applyTypographyPatch,
     applyFlowLayout,
     syncOpenOverlayThemes,
+    syncTypographySummary,
     applyPaperTheme,
     onThemeChange,
     mountReaderChrome,

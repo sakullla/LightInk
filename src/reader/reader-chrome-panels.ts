@@ -1754,6 +1754,13 @@ function sliderRow(
 ): HTMLElement {
   const block = section(label, kind);
   block.classList.add('lightink-reader-type-slider');
+  const selected = choices.find((choice) => choice.selected);
+  if (selected !== undefined) {
+    const value = document.createElement('span');
+    value.className = 'lightink-reader-type-value';
+    value.textContent = selected.label;
+    block.querySelector('.lightink-reader-type-label')?.append(' · ', value);
+  }
   const track = document.createElement('div');
   track.className = 'lightink-reader-type-track';
   track.setAttribute('role', 'group');

@@ -180,18 +180,16 @@ export interface ReaderPageSpread {
 /**
  * Readium/Thorium page metrics.
  * A second column opens once each side can hold a readable line (~22rem).
- * On a wide window the stored 行长 is a floor, not a cap: leaving the rest of
- * the page as empty margin (a 22rem pair centered in 1280px) is the gutter
- * the reader sees as “边距太大”. Columns grow until the unused side slack is
- * modest, and stop at {@link READER_SPREAD_MAX_COLUMN_REM} so a line does not
- * run past the comfort ceiling (~42 CJK characters, ~80 Latin).
- * Compact / touch never uses that desktop pair threshold: an inflated
- * iframe width would paint two overlapping columns and skip a page.
- * Force one full-width column (`column-width: 100%`) and step by that width.
+ * Compact surfaces always use a single column. Page turns advance by the
+ * rendered spread width (plus the gutter for paired pages).
  */
 export const READER_SPREAD_MIN_COLUMN_REM = 22;
-/** Comfort ceiling for one facing column before leftover space may return as margin. */
+/** Preserve the previous default line width; stored values are relative presets. */
 export const READER_SPREAD_MAX_COLUMN_REM = 42;
+
+export function readerTextMeasurePx(measureRem: number, fontPx: number): number {
+  return Math.round((READER_SPREAD_MAX_COLUMN_REM + 2 * (measureRem - DEFAULT_READER_MEASURE_REM)) * fontPx);
+}
 
 function readerFacingGapPx(fontPx: number): number {
   return Math.max(32, Math.round(fontPx * 2));
@@ -206,7 +204,7 @@ export function readerPageSpread(
   const size = Number.isFinite(fontSizePx) && fontSizePx > 0 ? fontSizePx : 16;
   const measurePx = Math.max(1, Math.round(measureRem * size));
   const minColumnPx = Math.round(READER_SPREAD_MIN_COLUMN_REM * size);
-  const maxColumnPx = Math.round(READER_SPREAD_MAX_COLUMN_REM * size);
+  const maxColumnPx = Math.max(1, readerTextMeasurePx(measureRem, size));
   const pairGap = readerFacingGapPx(size);
   const pageWidth =
     Number.isFinite(containerWidth) && containerWidth > 0 ? Math.max(1, Math.round(containerWidth)) : 1;
@@ -214,13 +212,9 @@ export function readerPageSpread(
     compact === true || (compact !== false && readerSurfaceIsCompact());
   const pad = readerPageInnerPadPx(size, forceSingle);
   if (!forceSingle && pageWidth >= 2 * minColumnPx + pairGap) {
-    // 双栏等宽（步进公式依赖该不变量）。行长是下限；页宽有余时栏随之变宽，
-    // 直到舒适上限，避免短行长把半个窗口留成空白。
+    // 双栏等宽，步进公式依赖该不变量。
     const fillColumn = Math.max(1, Math.floor((pageWidth - pairGap) / 2));
-    const preferred = Math.min(fillColumn, Math.max(minColumnPx, measurePx));
-    const slack = Math.floor((pageWidth - (preferred * 2 + pairGap)) / 2);
-    const slackLimit = Math.round(Math.min(72, Math.max(36, pageWidth * 0.05)));
-    const columnWidth = slack > slackLimit ? Math.min(maxColumnPx, fillColumn) : preferred;
+    const columnWidth = Math.min(maxColumnPx, fillColumn);
     const width = columnWidth * 2 + pairGap;
     return {
       width,
@@ -234,14 +228,15 @@ export function readerPageSpread(
       step: pagedColumnStep(width, pairGap),
     };
   }
+  const width = Math.min(pageWidth, maxColumnPx);
   return {
-    width: pageWidth,
-    columnWidth: pageWidth,
+    width,
+    columnWidth: width,
     columns: 1,
     gap: 0,
     pad,
     measurePx,
-    step: pagedColumnStep(pageWidth, 0),
+    step: pagedColumnStep(width, 0),
   };
 }
 

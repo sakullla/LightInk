@@ -163,6 +163,7 @@ export interface SessionProgressHost {
   canPersistNow(): boolean;
   /** 是否处于可恢复阶段（公开恢复入口的 phase 门控）。 */
   canRestoreNow(): boolean;
+  onRestoreFallback?(position: ReadingProgress): void;
   /** 视图已销毁（重试帧与防抖写入的续行守卫）。 */
   isDestroyed(): boolean;
   /** 身份绑定完成通知（书库 `item.id → progressId` alias 写入）。 */
@@ -209,6 +210,8 @@ export interface ReaderSessionProgress {
   discardPending(): void;
   /** 暂存恢复目标并重置计数（apply 由调用方在重测后决定时机）。 */
   stage(saved: ReadingProgress): void;
+  /** 在当前恢复成功后细化文字落点，改换目标或放弃恢复时作废。 */
+  onPendingApplied(callback: () => void): void;
   /** 重排期捕获：pending → 最近快照 → 当前快照。 */
   captureForRelayout(): ReadingProgress | null;
   /** 直接写入一份快照（布局切换前保存当前位置，不经防抖与阶段判定）。 */
@@ -236,6 +239,7 @@ const RESTORE_PENDING_GIVE_UP_ATTEMPTS: Readonly<
 export function createReaderSessionProgress(host: SessionProgressHost): ReaderSessionProgress {
   let progressId = '';
   let pendingRestore: ReadingProgress | null = null;
+  let onApplied: (() => void) | null = null;
   let lastProgress: ReadingProgress | null = null;
   let restoreAttempts = 0;
   let restoreRetryFrame: number | null = null;
@@ -332,6 +336,7 @@ export function createReaderSessionProgress(host: SessionProgressHost): ReaderSe
 
   /** 新身份绑定：以命中记录为 base，重置会话累计并启动活跃计时。 */
   const beginBoundSession = (bound: ReadingProgress | null): void => {
+    onApplied = null;
     baseReadingMs = bound?.readingMs ?? 0;
     baseFinished = bound?.status === 'finished';
     sessionReadingMs = 0;
@@ -385,12 +390,18 @@ export function createReaderSessionProgress(host: SessionProgressHost): ReaderSe
         lastProgress = saved;
       }
       pendingRestore = null;
+      const callback = onApplied;
+      onApplied = null;
+      callback?.();
       return true;
     }
     restoreAttempts += 1;
     if (restoreAttempts >= RESTORE_PENDING_GIVE_UP_ATTEMPTS[result.pending]) {
-      // 恢复重试超过阈值：放弃并停在当时可读位置（不报错、不再循环）。
+      // 恢复重试超过阈值：停在当时可读位置并说明落点。
       pendingRestore = null;
+      onApplied = null;
+      const fallback = snapshot();
+      if (fallback) host.onRestoreFallback?.(fallback);
       return true;
     }
     return false;
@@ -427,6 +438,7 @@ export function createReaderSessionProgress(host: SessionProgressHost): ReaderSe
       persist();
       progressId = '';
       pendingRestore = null;
+      onApplied = null;
       restoreAttempts = 0;
       cancelRestoreRetry();
       // 最近快照随会话作废：跨书残留会把上一本的章节/比例恢复进新书。
@@ -505,11 +517,16 @@ export function createReaderSessionProgress(host: SessionProgressHost): ReaderSe
     cancelRestoreRetry,
     discardPending: () => {
       pendingRestore = null;
+      onApplied = null;
       cancelRestoreRetry();
     },
     stage: (saved) => {
+      if (pendingRestore !== saved) onApplied = null;
       pendingRestore = saved;
       restoreAttempts = 0;
+    },
+    onPendingApplied: (callback) => {
+      if (pendingRestore !== null) onApplied = callback;
     },
     captureForRelayout: () => pendingRestore ?? lastProgress ?? snapshot(),
     persistSnapshot: (saved) => {
@@ -520,6 +537,7 @@ export function createReaderSessionProgress(host: SessionProgressHost): ReaderSe
       }
     },
     dispose: () => {
+      onApplied = null;
       persist();
       if (saveTimer !== null) {
         clearTimeout(saveTimer);

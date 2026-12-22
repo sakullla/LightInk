@@ -762,7 +762,7 @@ describe('共享翻页布局应用器（T5：markdown 与流式同源）', () =>
     iframe.remove();
   });
 
-  it('lays a one-column chapter out as one full-width column without a blank facing page', () => {
+  it('centres a short chapter at the text measure without a blank facing page', () => {
     const hooks: FlowRendererHooks = {
       t: (key) => key,
       remoteImagePolicy: sessionRemoteImagePolicy,
@@ -835,8 +835,9 @@ describe('共享翻页布局应用器（T5：markdown 与流式同源）', () =>
     );
     const pageBox = doc.querySelector<HTMLElement>('.lightink-reader-spread')!;
     expect(pageBox.style.columnCount).toBe('1');
-    expect(pageBox.style.columnWidth).toBe(`${inner}px`);
-    expect(pageBox.style.width).toBe(`${inner}px`);
+    expect(pageBox.style.columnWidth).toBe('672px');
+    expect(pageBox.style.width).toBe('672px');
+    expect(pageBox.style.marginInline).toBe('auto');
     expect(pageBox.style.columnGap).toBe('0px');
     expect(doc.querySelector('.lightink-reader-column-pad')).toBeNull();
     expect(iframe.dataset.readerColumns).toBe('1');
@@ -3304,6 +3305,34 @@ describe('导航会话接线（session-navigation：翻页模式门面路径）'
     delete document.documentElement.dataset.readingLayout;
   });
 
+  it('navigates to a chapter and back without changing the shelf return action', async () => {
+    vi.useFakeTimers();
+    const { host, view, activeChapter } = await loadPaginatedBook([
+      { title: '第一章 原点', html: '<p>A</p>' },
+      { title: 'Aside', html: '<p>B</p>' },
+      { title: 'End', html: '<p>C</p>' },
+    ], 'nav.epub');
+    const go = (chapter: number) => view.jumpToOutlineItem({ level: 1, text: '', anchor: chapter, chapter });
+    const control = (key: string) => host.querySelector<HTMLButtonElement>(`[data-history="${key}"]`);
+    expect(control('back')).toBeNull();
+    go(1);
+    expect(control('back')?.title).toContain('第一章 原点');
+    go(2);
+    go(999);
+    expect(activeChapter()).toBe('2');
+    control('back')!.click();
+    expect(activeChapter()).toBe('1');
+    control('back')!.click();
+    expect(activeChapter()).toBe('0');
+    control('forward')!.click();
+    expect(activeChapter()).toBe('1');
+    go(0);
+    expect(control('forward')).toBeNull();
+    await view.load('other.epub');
+    expect(control('back')).toBeNull();
+    await view.destroy();
+  });
+
   it('窗口级翻页经策略表：翻页模式步进移动活动章并返回 true', async () => {
     vi.useFakeTimers();
     const { view, activeChapter } = await loadPaginatedBook([
@@ -3730,6 +3759,26 @@ describe('触屏 chrome 面板 pin 释放（touchSheetPins/键盘观察者对称
     await view.destroy();
   });
 
+  it('can reset and undo flow typography, preserving the current paper', async () => {
+    vi.useFakeTimers();
+    const { view } = await loadTouchBook();
+    chromeAction('typography').click();
+    const panel = document.querySelector<HTMLElement>('.lightink-reader-chrome-typography')!;
+    const first = () => panel.querySelector<HTMLButtonElement>('[data-type-section="measure"] button')!;
+    const reset = () => panel.querySelector<HTMLButtonElement>('[data-type-action="reset"]')!;
+    const theme = () => panel.querySelector<HTMLElement>('.lightink-reader-theme-swatch.is-active')?.dataset.readerTheme;
+    const before = theme();
+    first().click();
+    expect(first().getAttribute('aria-pressed')).toBe('true');
+    reset().click();
+    expect(first().getAttribute('aria-pressed')).toBe('false');
+    expect(theme()).toBe(before);
+    reset().click();
+    expect(first().getAttribute('aria-pressed')).toBe('true');
+    reset().click();
+    await view.destroy();
+  });
+
   it('closes typography and search overlays and releases the touch footer into immersion', async () => {
     vi.useFakeTimers();
     document.documentElement.setAttribute('data-touch-primary', '');
@@ -3940,6 +3989,11 @@ describe('T5 R4/R5: 章节直达与快捷键、PDF 进度预览、标注导出/�
     expect(page).toBe(9);
     expect(nextBtn.disabled).toBe(true);
     root.dispatchEvent(new KeyboardEvent('keydown', { key: '[', bubbles: true, cancelable: true }));
+    expect(page).toBe(5);
+    view.jumpToOutlineItem({ level: 1, text: '', anchor: 9, page: 9 });
+    const back = host.querySelector<HTMLButtonElement>('[data-history="back"]')!;
+    expect(back.title).toContain('第 5 页');
+    back.click();
     expect(page).toBe(5);
     await view.destroy();
   });

@@ -315,11 +315,12 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
     delete ctx.root.dataset.selectionToolbar;
   };
 
-  const hideSelectionToolbar = (): void => {
+  const hideSelectionToolbar = (preserveSource = false): void => {
     const pending = ctx.pendingSelection;
     ctx.pendingSelection = null;
     ctx.selectionToolbar?.hide();
     setSelectionToolbarOpen(false);
+    if (preserveSource) return;
     if (pending?.frame !== null && pending?.frame !== undefined) {
       pending.frame.contentWindow?.getSelection()?.removeAllRanges();
     } else if (typeof window !== 'undefined') {
@@ -643,7 +644,7 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
       onDismiss: () => hideSelectionToolbar(),
       onAction: (action, detail) => {
         const pending = ctx.pendingSelection;
-        hideSelectionToolbar();
+        hideSelectionToolbar(action === 'aiTranslate' || action === 'explain' || action === 'summarize');
         if (pending === null) {
           return;
         }
@@ -666,7 +667,6 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
         }
         if (action === 'explain' || action === 'summarize') {
           // R5：选区快捷动作——以选中文本为上下文在助手面板发起（不产生标注）。
-          clearSourceSelection();
           ctx.chrome.askAssistantWithSelection(action, pending.quote);
           return;
         }
@@ -825,6 +825,23 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
 
   /** 跳到标注位置（面板行跳转与进度轨书签刻度共用）：pdf/cbz 按页，flow/text 优先定位 mark。 */
   const jumpToAnnotation = (annotation: Annotation): void => {
+    const loc = annotation.locator;
+    const target = loc.format === 'pdf' || loc.format === 'cbz'
+      ? { page: loc.page }
+      : { chapter: loc.chapter };
+    ctx.history.jump(target, () => {
+      const chapter = target.chapter;
+      if (chapter !== undefined) {
+        ctx.flowRenderer.ensureChapter(chapter);
+        if (ctx.dom.chapterFrame(chapter)?.dataset.frameReady !== 'true') {
+          ctx.history.whenReady(chapter, () => revealAnnotation(annotation));
+        }
+      }
+      revealAnnotation(annotation);
+    });
+  };
+
+  const revealAnnotation = (annotation: Annotation): void => {
     const loc = annotation.locator;
     if (loc.format === 'pdf' && ctx.pdfHandle !== null) {
       ctx.pdfHandle.scrollToPage(loc.page);
@@ -1145,7 +1162,7 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
         : anchorNode.nodeType === 1
           ? (anchorNode as Element)
           : anchorNode.parentElement;
-    const existingMark = anchorElement?.closest('[data-annotation-id]') ?? null;
+    const existingMark = anchorElement?.closest('[data-annotation-id][data-annotation-kind="highlight"]') ?? null;
     const rect = mapFrameClientRect(frame, selectionClientRect(selection.getRangeAt(0)));
     ctx.pendingSelection = {
       locator,

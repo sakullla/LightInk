@@ -192,6 +192,7 @@ export interface CbzRenderOptions {
   readonly requestPassword?: ArchivePasswordProvider;
   readonly onArchiveProgress?: (progress: ArchiveReadProgress) => void;
   readonly onPageChange?: () => void;
+  readonly onPageJump?: (page: number, jump: () => void) => void;
   readonly onPageListChange?: (totalPages: number, metadata: ComicMetadata) => void;
   readonly cacheBudgetBytes?: number;
   readonly preferenceStorage?: ComicPreferenceStorage | null;
@@ -725,7 +726,12 @@ export async function renderCbzInto(
     };
     session.typographyButton.addEventListener('click', openTypography);
     const scrubNav = wireComicScrubNavigation(session, scrollToIndex);
-    const pageJump = wireComicPageJump(session, scrollToIndex);
+    const pageJump = wireComicPageJump(session, (index) => {
+      if (!session.options.onPageJump) return scrollToIndex(index);
+      let changed = false;
+      session.options.onPageJump(index + 1, () => { changed = scrollToIndex(index); });
+      return changed;
+    });
     /** G 键等价入口（CbzRenderHandle.openPageJump）：与 pageButton 点击同机械。 */
     const openPageJump = (): void => {
       setChromeVisible(session, true);

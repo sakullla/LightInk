@@ -503,6 +503,53 @@
   white-space: nowrap;
 }
 
+.lightink-reader-history {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  max-width: 32%;
+}
+
+.lightink-reader-history button {
+  min-width: 0;
+  min-height: 30px;
+  padding-inline: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+  background: var(--lightink-accent-soft);
+  font: inherit;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control);
+  cursor: pointer;
+}
+
+.lightink-reader-history button:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 1px;
+}
+
+.lightink-reader-comic-bottombar .lightink-reader-history {
+  max-width: 100%;
+}
+
+@media (max-width: 719px), (pointer: coarse) {
+  .lightink-reader-chrome-footer:has(.lightink-reader-history) {
+    flex-wrap: wrap;
+  }
+  .lightink-reader-history {
+    flex: 1 0 100%;
+    max-width: 100%;
+  }
+}
+
+@media (pointer: coarse) {
+  .lightink-reader-history button {
+    min-height: 44px;
+  }
+}
+
 .lightink-reader-chrome-chapter-nav {
   display: inline-grid;
   place-items: center;
@@ -1376,10 +1423,9 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   min-height: 0;
 }
 
-/* 滚动版心：行长是下限。窄偏好不再把宽窗收成一条细栏；上限 42rem，
-   约 42 个汉字 / 80 个拉丁字母，超过之后才把多余宽度留成边距。 */
+/* 滚动和单页共用行长档位，窗口缩小时保留偏好。 */
 .lightink-reader[data-reading-layout='scroll'] .lightink-reader-chapter {
-  max-width: max(var(--lightink-reader-measure, 22rem), min(42rem, 100%));
+  max-width: min(100%, calc((var(--lightink-reader-measure, 22rem) * 2 - 2rem) * var(--lightink-reader-font-scale, 1)));
   margin-inline: auto;
 }
 
@@ -1593,11 +1639,13 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
 }
 
 /* author 源 display 会压过 UA 级联的 [hidden]，需显式覆盖（同 theme.css 前例）。 */
-.lightink-reader-selection-toolbar[hidden] {
+.lightink-reader-selection-toolbar[hidden],
+.lightink-reader-selection-toolbar .lightink-reader-selection-action[hidden] {
   display: none;
 }
 
 .lightink-reader-selection-action {
+  white-space: nowrap;
   /* 触达 32×32（ui-redesign §3.7）；触屏在下方 touch 段进一步放大热区。 */
   min-width: 32px;
   min-height: 32px;

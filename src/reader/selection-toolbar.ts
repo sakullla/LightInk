@@ -282,6 +282,7 @@ export function createSelectionToolbar(deps: SelectionToolbarDeps): SelectionToo
     button.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
+      if (button.disabled || button.hidden) return;
       hide();
       deps.onAction(action);
     });
@@ -386,7 +387,22 @@ export function createSelectionToolbar(deps: SelectionToolbarDeps): SelectionToo
   };
   let listening = false;
 
+  let anchor: SelectionToolbarRect | null = null;
+  const reposition = (): void => {
+    if (anchor === null || root.hidden) return;
+    const box = root.getBoundingClientRect();
+    const viewport =
+      typeof window !== 'undefined' && window.innerWidth > 0
+        ? { width: window.innerWidth, height: window.innerHeight }
+        : { width: box.width, height: box.height };
+    const position = toolbarPosition(anchor, box, viewport, visibleChromeObstacles(root));
+    root.style.left = `${position.left}px`;
+    root.style.top = `${position.top}px`;
+  };
+
   const hide = (): void => {
+    anchor = null;
+    window.removeEventListener('resize', reposition);
     // 触屏退场（T3）：摘 data-open 走 180ms translateY+opacity 滑出，收尾
     // （transitionend/兜底 timeout）后才置 hidden、移除外部点击监听；
     // 桌面/jsdom 无过渡样式时同步落地，与既有瞬跳行为一致。
@@ -412,6 +428,7 @@ export function createSelectionToolbar(deps: SelectionToolbarDeps): SelectionToo
     element: root,
     showAt(rect, options) {
       removeButton.hidden = !options.canRemoveHighlight;
+      removeButton.disabled = !options.canRemoveHighlight;
       if (options.aiTranslateEnabled !== undefined) {
         applyAiTranslateEnabled(options.aiTranslateEnabled);
       }
@@ -426,25 +443,23 @@ export function createSelectionToolbar(deps: SelectionToolbarDeps): SelectionToo
         document.addEventListener('pointerdown', onPointerDownOutside, true);
         document.addEventListener('mousedown', onPointerDownOutside, true);
       }
-      const box = root.getBoundingClientRect();
-      const viewport =
-        typeof window !== 'undefined' && window.innerWidth > 0
-          ? { width: window.innerWidth, height: window.innerHeight }
-          : { width: box.width, height: box.height };
-      const position = toolbarPosition(
-        rect,
-        { width: box.width, height: box.height },
-        viewport,
-        visibleChromeObstacles(root),
-      );
-      root.style.left = `${position.left}px`;
-      root.style.top = `${position.top}px`;
+      anchor = rect;
+      reposition();
+      window.addEventListener('resize', reposition);
       // 进场过渡（T3）：定位落地后强制回流，再挂 data-open（触屏 CSS 滑入；
       // 桌面选择器不命中，class 无视觉效果）。
       revealSheet(root);
     },
-    setAiTranslateEnabled: applyAiTranslateEnabled,
-    setAiAssistEnabled: applyAiAssistEnabled,
+    setAiTranslateEnabled(enabled) {
+      if (aiTranslateButton.disabled === !enabled) return;
+      applyAiTranslateEnabled(enabled);
+      reposition();
+    },
+    setAiAssistEnabled(enabled) {
+      if (explainButton.disabled === !enabled) return;
+      applyAiAssistEnabled(enabled);
+      reposition();
+    },
     hide,
     isVisible() {
       return !root.hidden;

@@ -1189,10 +1189,43 @@
   width: 1.05rem;
 }
 
-/* Line length is a desktop/tablet concern (Readwise: web-only). On a phone
-   the measure is the screen; hiding it keeps the sheet one-handed. */
-.lightink-reader-chrome-panel.is-touch-sheet [data-type-section='measure'] {
-  display: none;
+.lightink-reader-type-value {
+  color: var(--lightink-fg);
+}
+
+.lightink-reader-type-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--lightink-border);
+  color: var(--lightink-muted);
+  font-size: 0.78rem;
+}
+
+.lightink-reader-type-actions button {
+  min-height: 32px;
+  font: inherit;
+  color: var(--lightink-fg);
+  padding-inline: 8px;
+  border-radius: var(--lightink-radius-control);
+  border: 1px solid var(--lightink-border);
+  background: transparent;
+  cursor: pointer;
+}
+
+.lightink-reader-type-actions button:hover {
+  background: var(--lightink-accent-soft);
+}
+
+.lightink-reader-type-actions button:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 1px;
+}
+
+.is-touch-sheet .lightink-reader-type-actions button {
+  min-height: 44px;
 }
 
 .lightink-reader-chrome-panel.is-touch-sheet.lightink-reader-chrome-popover::before {

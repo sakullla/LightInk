@@ -200,6 +200,8 @@ export interface SessionSearchHost {
    * 否则被取代章的 hold 永远没人收尾，分栏恢复/吸附会一直被压住。
    */
   releaseFlowHitHold(key: string): void;
+  onJumpStart?(): void;
+  onJumpFinish?(success: boolean): void;
 }
 
 /** 搜索会话句柄：reader-view 以 host 供数并消费其规则裁决。 */
@@ -208,6 +210,7 @@ export interface ReaderSessionSearch {
   query(): string | null;
   /** 活动命中下标（步进序列内；无活动 -1；重扫保序入参）。 */
   activeIndex(): number;
+  cancelReveal(): void;
   /** 活动命中 key（无活动 null）。 */
   activeKey(): string | null;
   /** 命中列表（按 displayLimit 封顶 + current 标记；原 collectSearchHitViews）。 */
@@ -274,6 +277,11 @@ export function createReaderSessionSearch(host: SessionSearchHost): ReaderSessio
   let revealGeneration = 0;
   /** 最新一跳的目标章：被取代的旧跳据此判断自己的 hold 该谁松。 */
   let revealChapter: number | null = null;
+  const cancelReveal = (): void => {
+    revealGeneration += 1;
+    pendingScrollKey = null;
+    revealChapter = null;
+  };
   const searchBusy = createSearchBusyReveal(() => {
     host.syncHits();
   });
@@ -325,6 +333,8 @@ export function createReaderSessionSearch(host: SessionSearchHost): ReaderSessio
 
   /** 执行 pdf 搜索：输入层已去抖；这里只换代取消过期 in-flight 结果（原 runPdfSearch）。 */
   const runPdfSearch = (query: string): void => {
+    cancelReveal();
+    host.onJumpFinish?.(false);
     const generation = ++searchGeneration;
     displayLimit = SEARCH_HIT_CAP;
     marksReleased = false;
@@ -388,6 +398,8 @@ export function createReaderSessionSearch(host: SessionSearchHost): ReaderSessio
    * SEARCH_TEXT_LOOKAHEAD 窗口并行预取。
    */
   const runFlowSearch = (query: string, options?: { readonly preserveActive?: number }): void => {
+    cancelReveal();
+    host.onJumpFinish?.(false);
     const trimmed = query.trim();
     if (trimmed === '' || !host.flowSearchable()) {
       state = null;
@@ -492,7 +504,9 @@ export function createReaderSessionSearch(host: SessionSearchHost): ReaderSessio
       pendingScrollKey = key;
       const hit = session.hits.find((candidate) => candidate.key === key);
       if (hit !== undefined && hit.payload.kind === 'pdf') {
+        host.onJumpStart?.();
         host.activatePdfHit(hit);
+        host.onJumpFinish?.(true);
       }
       host.renderPdfHits(session.hits, key);
     } else {
@@ -501,6 +515,7 @@ export function createReaderSessionSearch(host: SessionSearchHost): ReaderSessio
         // 序列里有 key 只说明 ±2 邻章隐藏帧上画过 mark。同步 reveal 会量到
         // 当前章（例如 1606）的几何，第二次点击目标章（1608）才就绪。
         // 先切章并重涂，落点等目标章 flowHitReady（Readium：先资源后文本）。
+        host.onJumpStart?.();
         host.ensureFlowChapter(hit.payload.chapter);
         host.renderFlowHits(flowGroupsOf(session), key);
         host.syncHits();
@@ -508,7 +523,9 @@ export function createReaderSessionSearch(host: SessionSearchHost): ReaderSessio
         return;
       }
       host.renderFlowHits(flowGroupsOf(session), key);
-      host.revealFlowHit(key);
+      host.onJumpStart?.();
+      const success = host.revealFlowHit(key);
+      host.onJumpFinish?.(success);
     }
     host.syncHits();
   };
@@ -517,6 +534,7 @@ export function createReaderSessionSearch(host: SessionSearchHost): ReaderSessio
   const ensureFlowHit = async (key: string, chapter: number): Promise<void> => {
     marksReleased = false;
     const generation = (revealGeneration += 1);
+    let success = false;
     revealChapter = chapter;
     host.ensureFlowChapter(chapter);
     try {
@@ -546,12 +564,14 @@ export function createReaderSessionSearch(host: SessionSearchHost): ReaderSessio
         if (!host.revealFlowHit(key)) {
           continue;
         }
+        success = true;
         host.syncHits();
         return;
       }
     } finally {
       if (generation === revealGeneration) {
         host.endFlowHitReveal(key);
+        host.onJumpFinish?.(success);
       } else if (revealChapter !== chapter) {
         // 被取代：同章由新一跳收尾（松了会打断它的分栏），异章这里就得松开。
         host.releaseFlowHitHold(key);
@@ -560,6 +580,7 @@ export function createReaderSessionSearch(host: SessionSearchHost): ReaderSessio
   };
 
   return {
+    cancelReveal,
     query: () => state?.query ?? null,
     activeIndex: () => state?.active ?? -1,
     activeKey: () => (state === null ? null : activeKeyOf(state)),
@@ -644,6 +665,7 @@ export function createReaderSessionSearch(host: SessionSearchHost): ReaderSessio
       if (hit === undefined || hit.payload.kind !== 'flow') {
         return;
       }
+      host.onJumpStart?.();
       void ensureFlowHit(key, hit.payload.chapter);
     },
     loadMore: () => {
@@ -674,6 +696,8 @@ export function createReaderSessionSearch(host: SessionSearchHost): ReaderSessio
       host.clearMarks();
     },
     clear: () => {
+      cancelReveal();
+      host.onJumpFinish?.(false);
       searchGeneration += 1;
       displayLimit = SEARCH_HIT_CAP;
       searchBusy.clear();

@@ -447,6 +447,8 @@ export function setupReaderSearchSurface(ctx: ReaderViewContext): ReaderSearchSu
    * （pdf 句柄 search / findTextHits 章匹配），命中 overlay 经共享幂等引擎渲染。
    */
   const createSessionHost = (): SessionSearchHost => ({
+    onJumpStart: () => ctx.history.startSearch(),
+    onJumpFinish: (success) => ctx.history.finishSearch(success),
     activeKind: () => (ctx.pdfHandle !== null ? 'pdf' : 'flow'),
     isDestroyed: () => ctx.destroyed,
     syncHits: () => syncSearchHits(),

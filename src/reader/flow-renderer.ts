@@ -70,6 +70,7 @@ import {
   loadReaderLayout,
   parseReaderLayout,
   readerFlowSpreadFromTypography,
+  readerTextMeasurePx,
 } from './reader-layout.js';
 import {
   READER_TYPOGRAPHY_VARS,
@@ -1314,6 +1315,8 @@ export interface FlowRendererHooks {
   ): void;
   /** iframe 内 Ctrl+F：打开搜索面板。 */
   openSearch(seed?: string): void;
+  /** Keep in-book links in the same history as outline/search jumps. */
+  onBookLink?(chapter: number, fragment: string): void;
   /** 键盘翻页导航（reader-view advanceReading）。 */
   advanceReading(direction: 1 | -1): boolean;
   /** 帧内快捷键 `[` / `]` 直达上一章 / 下一章。 */
@@ -2087,8 +2090,11 @@ export function createFlowRenderer(
       if (flowSpreadColumnsForContent(columns, measured) <= 1) {
         columns = 1;
         gap = 0;
-        columnWidth = innerWidth;
-        step = pagedColumnStep(innerWidth, 0);
+        columnWidth = Math.min(
+          innerWidth,
+          readerTextMeasurePx(resolveReaderTypography(root).measureRem, viewport.fontPx),
+        );
+        step = pagedColumnStep(columnWidth, 0);
         const singleWidthCss = `${columnWidth}px`;
         applyPagedSpreadVars(html, { columnWidth, columns, gap });
         applyPagedPageStep(html, step);
@@ -2374,6 +2380,10 @@ export function createFlowRenderer(
             if (!Number.isSafeInteger(chapter) || chapter < 0) {
               return;
             }
+            if (hooks.onBookLink) {
+              hooks.onBookLink(chapter, params.get('target') ?? '');
+              return;
+            }
             const targetArticle = scrollHost.querySelector<HTMLElement>(
               `.lightink-reader-chapter[data-chapter-index="${chapter}"]`,
             );
@@ -2405,7 +2415,8 @@ export function createFlowRenderer(
             } catch {
               return;
             }
-            frameDocument.getElementById(targetId)?.scrollIntoView({ block: 'center' });
+            if (hooks.onBookLink) hooks.onBookLink(frameChapter, targetId);
+            else frameDocument.getElementById(targetId)?.scrollIntoView({ block: 'center' });
           }
         };
         const notifySelection = (): void => {

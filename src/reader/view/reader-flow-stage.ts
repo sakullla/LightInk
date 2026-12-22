@@ -10,6 +10,7 @@
 import {
   type FlowRendererHooks,
   readerPagedScroller,
+  revealPagedElement,
 } from '../flow-renderer.js';
 import type { ReaderChapter, ReaderContent } from '../formats/types.js';
 import { parseReaderContent } from '../formats/index.js';
@@ -109,6 +110,7 @@ export function setupReaderFlowStage(ctx: ReaderViewContext): ReaderFlowStageSur
       ctx.sessionProgress.applyPendingWithRetry();
     },
     onUserScrollIntent: () => {
+      ctx.history.cancel();
       if (ctx.sessionProgress.hasPendingRestore()) {
         ctx.sessionProgress.discardPending();
       }
@@ -137,6 +139,19 @@ export function setupReaderFlowStage(ctx: ReaderViewContext): ReaderFlowStageSur
       ctx.annotation.onFlowSelectionMouseUp(selection, chapter, body, frame);
     },
     openSearch: (seed) => ctx.search.openSearch(seed),
+    onBookLink: (chapter, fragment) => {
+      ctx.history.jump({ chapter }, () => {
+        ctx.sessionNavigation.jumpToOutlineItem({ level: 1, text: '', anchor: chapter, chapter });
+        if (!fragment) return;
+        ctx.history.whenReady(chapter, (frame, doc) => {
+          const element = doc.getElementById(fragment);
+          if (!element) return;
+          if (ctx.flowIsPaginated()) revealPagedElement(frame, doc, element, ctx.flow.applyPaginatedDocument);
+          else element.scrollIntoView({ block: 'center' });
+          syncFlowState();
+        });
+      });
+    },
     advanceReading: (direction) => ctx.advanceReading(direction),
     goToPrevChapter: () => ctx.chrome.goToPrevChapter(),
     goToNextChapter: () => ctx.chrome.goToNextChapter(),
@@ -149,7 +164,10 @@ export function setupReaderFlowStage(ctx: ReaderViewContext): ReaderFlowStageSur
     },
     // R1：帧内直调 advanceFlowPage 的翻页补播统一样式动画（与
     // session-navigation 的 playPageTurn 同一 playReaderPageTurn 收口）。
-    playPageTurn: (direction) => playReaderPageTurn(ctx.root, direction),
+    playPageTurn: (direction) => {
+      ctx.history.cancel();
+      playReaderPageTurn(ctx.root, direction);
+    },
     dismissSelectionToolbar: () => ctx.chrome.dismissReaderOverlayStep(),
     isSelectionToolbarVisible: () => ctx.selectionToolbar?.isVisible() === true,
     isLayoutSwitching: () => ctx.layoutSwitching,
@@ -298,6 +316,7 @@ export function setupReaderFlowStage(ctx: ReaderViewContext): ReaderFlowStageSur
         const step = pagedFrameStep(scroller);
         applyPagedProgress(scroller, saved.ratio, step);
         snapPagedScroller(scroller, step);
+        if (saved.index !== restoreIndex) ctx.history.reportFallback('flow', restoreIndex);
         return { applied: true };
       }
       setActiveChapter(restoreIndex);
@@ -326,7 +345,8 @@ export function setupReaderFlowStage(ctx: ReaderViewContext): ReaderFlowStageSur
         scroller.scrollTop = Math.min(maxScroll, Math.round(saved.ratio * maxScroll));
       }
       // 滚动恢复成功后记录即最新已知位置（重排窗口按它恢复）。
-      return { applied: true, rememberAsSnapshot: true };
+      if (saved.index !== restoreIndex) ctx.history.reportFallback('flow', restoreIndex);
+      return { applied: true, rememberAsSnapshot: saved.index === restoreIndex };
     },
   };
 
