@@ -132,10 +132,12 @@ export function setupReaderHistory(ctx: ReaderViewContext) {
   return {
     cancel,
     reportFallback(kind: 'flow' | 'page', index: number): void {
+      // A hidden reader has no measurable pages while a new draft is mounting.
+      if (!ctx.sessionAnnotation.tabActive() || ctx.root.closest('[hidden]')) return;
       const at = kind === 'flow'
         ? ctx.t('reader.chapter', { n: String(index + 1) })
         : (zh() ? `第 ${index} 页` : `page ${index}`);
-      ctx.deps.notify?.(zh()
+      (ctx.deps.notifyPosition ?? ctx.deps.notify)?.(zh()
         ? `原阅读位置不可用，已打开${at}。`
         : `Previous location unavailable. Opened ${at}.`);
     },

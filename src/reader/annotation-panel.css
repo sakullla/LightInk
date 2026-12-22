@@ -141,6 +141,62 @@
   outline-offset: 2px;
 }
 
+.lightink-reader-sidebar-output-options {
+  background: transparent;
+  border: 0;
+  color: var(--lightink-fg);
+  padding: 0.35rem 0.55rem;
+  border-radius: var(--lightink-radius-control);
+  cursor: pointer;
+}
+
+.lightink-reader-sidebar-output-options:hover:not(:disabled) {
+  background: var(--lightink-accent-soft);
+}
+
+.lightink-reader-sidebar-output-options:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.lightink-annotation-output {
+  display: grid;
+  gap: 0.75rem;
+  width: min(23rem, 90vw);
+  overflow-wrap: anywhere;
+}
+
+.lightink-annotation-output :is(select, textarea) {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  font: inherit;
+  color: var(--lightink-fg);
+  background: var(--lightink-bg);
+  padding: 0.5rem;
+  border: 1px solid var(--lightink-border-strong);
+  border-radius: var(--lightink-radius-control);
+}
+
+.lightink-annotation-output textarea {
+  min-height: 35vh;
+}
+
+.lightink-annotation-destinations {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.lightink-annotation-output .lightink-modal-btn {
+  min-height: 2.25rem;
+  white-space: normal;
+}
+
+.lightink-annotation-output .lightink-modal-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* 导出按钮缺省（编辑器宿主）时关闭按钮仍靠右。 */
 .lightink-reader-sidebar-close:first-of-type,
 .lightink-reader-sidebar-header > span:last-of-type + .lightink-reader-sidebar-close {

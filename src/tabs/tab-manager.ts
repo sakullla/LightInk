@@ -342,17 +342,19 @@ export class TabManager {
   }
 
   /** 新建未命名标签。快照键含跨会话唯一 token，避免复用覆盖崩溃草稿。 */
-  async newTab(initialMarkdown = ''): Promise<MarkdownTabState> {
+  async newTab(initialMarkdown = '', options: { unsaved?: boolean } = {}): Promise<MarkdownTabState> {
     this.untitledCounter += 1;
     const format =
       this.deps.formatUntitledTitle ?? ((n: number) => `未命名-${n}`);
-    return this.createTab({
+    const tab = await this.createTab({
       filePath: null,
       title: format(this.untitledCounter),
       syntheticId: `untitled-${newUntitledToken()}`,
       initialMarkdown,
-      lastSavedMarkdown: initialMarkdown,
+      lastSavedMarkdown: options.unsaved ? '' : initialMarkdown,
     });
+    if (tab.dirty) this.scheduleSnapshot(tab, initialMarkdown);
+    return tab;
   }
 
   /**

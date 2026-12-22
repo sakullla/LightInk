@@ -141,3 +141,41 @@ export async function exportAnnotationsMarkdown(deps: AnnotationExportDeps): Pro
     return false;
   }
 }
+
+// Escape Markdown punctuation before opening untrusted book text in Milkdown.
+// Keep each logical line in its original role, including blank quote lines.
+function literalLine(text: string): string {
+  // GFM can turn an escaped URL back into an autolink. Keep such lines
+  // literal with a code span whose delimiter cannot occur in the excerpt.
+  if (/(?:https?:\/\/|www\.|@)/i.test(text)) {
+    const longest = text.match(/`+/g)?.reduce((n, run) => Math.max(n, run.length), 0) ?? 0;
+    const fence = '`'.repeat(longest + 1);
+    return fence + ' ' + text + ' ' + fence;
+  }
+  return text.trimStart().replace(/[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/g, '\\$&');
+}
+
+export function buildExcerptMarkdown(
+  title: string,
+  annotations: readonly Annotation[],
+  t: AnnotationExportTranslator,
+): string {
+  const lines = ['# ' + literalLine(title.replace(/[\r\n]+/g, ' ')), ''];
+  let previous: string | null = null;
+  for (const item of filterAnnotations(annotations).sort(byDocumentPosition)) {
+    const location = annotationLocationText(item, t);
+    if (location && previous !== location) lines.push('## ' + location, '');
+    previous = location;
+    if (item.quote?.trim()) {
+      for (const line of item.quote.split(/\r\n?|\n/)) lines.push('> ' + literalLine(line));
+      lines.push('');
+    } else if (item.kind !== 'note' || !item.note?.trim()) {
+      lines.push(t(`annotation.kind.${item.kind}`), '');
+    }
+    if (item.note?.trim() && item.note.trim() !== item.quote?.trim()) {
+      const note = item.note.split(/\r\n?|\n/).map(literalLine).join('\n');
+      lines.push(t('annotation.note') + ' — ' + note, '');
+    }
+  }
+  return lines.join('\n');
+}

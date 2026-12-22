@@ -930,11 +930,20 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
       onClose: () => setSidebarVisible(false),
       ...(ctx.deps.exportAnnotations !== undefined
         ? {
-            onExport: () =>
-              ctx.deps.exportAnnotations?.({
+            onExport: (select, options, clearFilters) => {
+              const generation = ctx.sessionLoad.generation();
+              const scope = select();
+              return ctx.deps.exportAnnotations?.({
                 title: ctx.loadedTitle,
-                annotations: ctx.annotations,
-              }),
+                annotations: scope.matches,
+                scope,
+                options,
+                clearFilters,
+                current: () => ctx.destroyed || ctx.sessionLoad.generation() !== generation
+                  ? null
+                  : select(ctx.annotations),
+              });
+            },
           }
         : {}),
       // 漫画等位图格式无文本层：正文搜索固定为「不支持」空态（能力矩阵声明）。

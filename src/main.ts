@@ -3504,6 +3504,7 @@ manager = new TabManager({
         invoke<void>('assistant_write_history', { contentHash, json }).catch(() => undefined),
       clearAssistantHistory: (contentHash) =>
         invoke<void>('assistant_clear_history', { contentHash }).catch(() => undefined),
+      notifyPosition: (message) => appToast('warning', message),
       notify: (message) => {
         void showAppAlert(message);
       },
@@ -3530,12 +3531,15 @@ manager = new TabManager({
       onReturnToShelf: () => workspace.returnToShelf(),
       // R5：标注导出——annotation-export 编排，save 对话框 + writeFile 原子写
       // （与 createExportDeps 同通道）；空态/成功走非阻断提示，失败走统一上报。
-      exportAnnotations: async ({ title, annotations }) => {
+      exportAnnotations: async (request) => {
         try {
-          const { exportAnnotationsMarkdown } = await import('./reader/annotation-export.js');
-          await exportAnnotationsMarkdown({
-            getTitle: () => title,
-            getAnnotations: () => annotations,
+          const { outputAnnotations } = await import('./reader/annotation-output.js');
+          await outputAnnotations(request, {
+            createDraft: isAndroidApp ? undefined : async (text) => {
+              const draft = await manager.newTab(text, { unsaved: true });
+              workspace.enterEditor();
+              draft.editor.focus();
+            },
             t: (key, vars) => i18n.t(key, vars),
             showSaveDialog: async (defaultPath) => {
               const selected = await save({
@@ -3548,9 +3552,7 @@ manager = new TabManager({
               return typeof selected === 'string' ? selected : null;
             },
             writeFile,
-            notify: (message) => {
-              void showAppAlert(message);
-            },
+            notify: (message) => appToast('success', message),
             reportError: reportExportError,
           });
         } catch (error) {

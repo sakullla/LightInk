@@ -36,7 +36,7 @@ import { CONCEAL_PAGE_BACKGROUND_EVENT } from '../conceal/conceal-controller.js'
 import { ParseError, type ReaderContent } from './formats/types.js';
 import { sanitizeReaderCss } from './sanitize-css.js';
 import { escapeHtml } from './html-escape.js';
-import type { Annotation } from './annotations.js';
+import type { AnnotationOutputRequest } from './annotation-output.js';
 import { createReaderSessionSearch } from './session/session-search.js';
 import type {
   ReaderInstance,
@@ -125,6 +125,8 @@ export interface ReaderViewDeps {
   writeAssistantHistory?: (contentHash: string, json: string) => Promise<void>;
   /** 非阻断提示（标注读失败/写失败时）。 */
   notify?: (message: string) => void;
+  /** Position changes must not interrupt typing in another tab. */
+  notifyPosition?: (message: string) => void;
   /** Session-only consent for remote images; injectable for focused tests. */
   remoteImagePolicy?: import('../media/remote-image-policy.js').RemoteImagePolicy;
   /** Injectable flow parser for lifecycle tests. */
@@ -167,10 +169,7 @@ export interface ReaderViewDeps {
    * save 对话框 + writeFile 原子写 + 空态/成败提示）。缺省时标注面板隐藏导出
    * 按钮（与 search deps 缺省同模式）。
    */
-  exportAnnotations?: (payload: {
-    title: string;
-    annotations: readonly Annotation[];
-  }) => void | Promise<void>;
+  exportAnnotations?: (payload: AnnotationOutputRequest) => void | Promise<void>;
 }
 
 /**

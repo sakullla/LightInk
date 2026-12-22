@@ -36,6 +36,7 @@ import {
   type AnnotationKind,
 } from './annotations.js';
 import type { MessageKey } from '../i18n/messages.js';
+import type { OutputScope } from './annotation-output.js';
 import { bindImeSafeQuery, observeLoadMore } from './search-panel.js';
 
 type AnnotationFilter = 'all' | AnnotationKind | 'document';
@@ -106,8 +107,12 @@ export interface AnnotationPanelDeps {
   onEditNote?: (annotation: Annotation) => void;
   /** Close the panel from its close button / Escape layering. */
   onClose?: () => void;
-  /** 可选：直达导出本书标注（缺省时不渲染导出按钮）。 */
-  onExport?: () => void | Promise<void>;
+  /** Re-evaluate the same panel filters against live data after a native dialog. */
+  onExport?: (
+    select: (annotations?: readonly Annotation[]) => OutputScope,
+    options: boolean,
+    clearFilters: () => void,
+  ) => void | Promise<void>;
   /** Reader-only document search. Markdown hosts and bitmap formats omit this. */
   search?: AnnotationPanelSearch;
   /**
@@ -305,6 +310,17 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
   title.className = 'lightink-reader-sidebar-title';
   title.textContent = deps.t('annotation.sidebar');
   let exportButton: HTMLButtonElement | null = null;
+  let optionsButton: HTMLButtonElement | null = null;
+  let exporting = false;
+  const startOutput = async (options: boolean): Promise<void> => {
+    if (exporting || !exportButton || exportButton.disabled) return;
+    exporting = true;
+    try {
+      await deps.onExport?.(selectOutput, options, resetAllFilters);
+    } finally {
+      exporting = false;
+    }
+  };
   if (deps.onExport !== undefined) {
     exportButton = document.createElement('button');
     exportButton.type = 'button';
@@ -313,12 +329,16 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
     exportButton.setAttribute('aria-label', deps.t('annotation.export.button'));
     exportButton.title = deps.t('annotation.export.button');
     exportButton.disabled = true;
-    exportButton.addEventListener('click', () => {
-      if (exportButton?.disabled === true) {
-        return;
-      }
-      void deps.onExport?.();
-    });
+    exportButton.addEventListener('click', () => void startOutput(false));
+    optionsButton = document.createElement('button');
+    optionsButton.type = 'button';
+    optionsButton.className = 'lightink-reader-sidebar-output-options';
+    optionsButton.textContent = '…';
+    optionsButton.title = deps.t('annotation.export.options');
+    optionsButton.setAttribute('aria-label', optionsButton.title);
+    optionsButton.setAttribute('aria-haspopup', 'dialog');
+    optionsButton.disabled = true;
+    optionsButton.addEventListener('click', () => void startOutput(true));
   }
   const close = document.createElement('button');
   close.type = 'button';
@@ -327,8 +347,8 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
   close.setAttribute('aria-label', deps.t('annotation.closeSidebar'));
   close.setAttribute('title', deps.t('annotation.closeSidebar'));
   close.addEventListener('click', () => deps.onClose?.());
-  if (exportButton !== null) {
-    header.append(title, exportButton, close);
+  if (exportButton !== null && optionsButton !== null) {
+    header.append(title, exportButton, optionsButton, close);
   } else {
     header.append(title, close);
   }
@@ -487,6 +507,15 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
   }
 
   let annotationQuery = '';
+  const selectOutput = (items: readonly Annotation[] = lastAnnotations): OutputScope => {
+    const all = filterAnnotations(items);
+    if (currentFilter === 'document') return { all, matches: [], filtered: true };
+    const kind = currentFilter === 'all' ? undefined : currentFilter;
+    const color = colorFiltersVisible(currentFilter) && currentColor !== 'all' ? currentColor : undefined;
+    const filtered = !!kind || !!color || annotationQuery.trim() !== '';
+    const matches = filtered ? filterAnnotations(all, { query: annotationQuery, kind, color }) : all;
+    return { all, matches, filtered };
+  };
   /** 正文检索命中：null 表示当前没有进行中的正文搜索。 */
   let lastHits: readonly SearchHitView[] | null = null;
   /** 最近一次发起正文检索的时刻（ms）；用于 30s 超时降级到 scanning 文案。 */
@@ -925,9 +954,16 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
     moreRelease?.();
     moreRelease = null;
     clearButton.hidden = noteSearchInput.value === '';
-    const liveCount = filterAnnotations(lastAnnotations).length;
-    if (exportButton !== null) {
+    const { all, matches: visible, filtered: hasLocalFilter } = selectOutput(lastAnnotations);
+    const liveCount = all.length;
+    if (exportButton !== null && optionsButton !== null) {
       exportButton.disabled = liveCount === 0;
+      optionsButton.disabled = liveCount === 0;
+      exportButton.textContent = deps.t('annotation.export.count', { n: String(visible.length) });
+      exportButton.title = deps.t(hasLocalFilter ? 'annotation.export.matches' : 'annotation.export.all', {
+        n: String(visible.length),
+      });
+      exportButton.setAttribute('aria-label', deps.t('annotation.export.button') + ' · ' + exportButton.title);
     }
     root.classList.toggle('is-searching', lastHits !== null);
     if (lastHits !== null) {
@@ -992,21 +1028,6 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
       }
       return;
     }
-    const kindFilter: AnnotationKind | undefined =
-      currentFilter === 'all' ? undefined : currentFilter;
-    // 列表必经 filterAnnotations：tombstone（已删除记录）永不出列。
-    const visible = filterAnnotations(lastAnnotations, {
-      query: annotationQuery,
-      kind: kindFilter,
-      color:
-        colorFiltersVisible(currentFilter) && currentColor !== 'all'
-          ? currentColor
-          : undefined,
-    });
-    const hasLocalFilter =
-      currentFilter !== 'all' ||
-      (colorFiltersVisible(currentFilter) && currentColor !== 'all') ||
-      annotationQuery.trim() !== '';
     if (lastHits === null) {
       if (hasLocalFilter) {
         noteStatus.textContent = `${visible.length}/${liveCount}`;
@@ -1016,7 +1037,6 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
         noteStatus.dataset.searchEmpty = 'false';
       }
     }
-    visible.sort(byDocumentPosition);
     for (const child of Array.from(list.children)) {
       if (!(child instanceof HTMLElement)) continue;
       if (child.classList.contains('lightink-reader-sidebar-hit')) continue;
@@ -1044,7 +1064,7 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
         }
       }
     } else {
-      for (const annotation of visible) {
+      for (const annotation of groups?.[0]?.items ?? [...visible].sort(byDocumentPosition)) {
         list.insertBefore(renderItem(annotation), firstHit);
       }
     }

@@ -91,6 +91,21 @@ afterEach(() => {
 });
 
 describe('新建与切换', () => {
+  it('opens excerpts as unsaved without changing the welcome or original tab', async () => {
+    const { manager, confirmClose } = makeHarness();
+    const welcome = await manager.newTab('Welcome');
+    const draft = await manager.newTab('# Book', { unsaved: true });
+    expect(welcome.dirty).toBe(false);
+    expect(draft.dirty).toBe(true);
+    expect(draft.filePath).toBeNull();
+    confirmClose.mockResolvedValueOnce('cancel');
+    await manager.closeTab(draft.id);
+    expect(confirmClose).toHaveBeenCalledOnce();
+    expect(manager.activeTab).toBe(draft);
+    await manager.closeTab(draft.id);
+    expect(manager.activeTab).toBe(welcome);
+  });
+
   it('newTab 创建未命名标签并置为活动', async () => {
     const { manager } = makeHarness();
     const tab = await manager.newTab();
