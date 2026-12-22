@@ -155,6 +155,10 @@ export function annotationLocationText(
       return t('annotation.location.page', { page: String(locator.page) });
     case 'flow':
       return t('reader.chapter', { n: String(locator.chapter + 1) });
+    case 'text':
+      return locator.chapter === undefined
+        ? null
+        : t('reader.chapter', { n: String(locator.chapter + 1) });
     default:
       return null;
   }
@@ -214,7 +218,7 @@ export function groupByDocumentPosition(
       // text 格式没有章节/页概念；其他格式 positionRank[0] 已经是 0-based，
       // +1 后正好是显示用的章节号 / 页码。
       const label =
-        annotation.locator.format === 'text'
+        annotation.locator.format === 'text' && annotation.locator.chapter === undefined
           ? GROUP_LABEL_FALLBACK
           : String(chapter + 1);
       // 保留 `t` 在签名上以便后续接入更明确的 locale；当前实现不消费。

@@ -52,6 +52,22 @@ afterEach(() => {
 });
 
 describe('annotation output', () => {
+  it('groups TXT bookmarks and notes by their stored chapter without inventing a legacy location', () => {
+    const txt = (n: number, chapter?: number): Annotation => ({
+      ...sample(n),
+      locator: { format: 'text', chapter, start: n, end: n, quote: '', prefix: '', suffix: '' },
+    });
+    const text = buildExcerptMarkdown('Book', [txt(4, 1), txt(1, 0), txt(3, 0), txt(2, 1)], t);
+    const chapters = text.split(/^## reader\.chapter/m);
+    expect(chapters).toHaveLength(3);
+    for (const index of [1, 2]) {
+      expect(chapters[index].startsWith(String(index))).toBe(true);
+      expect(chapters[index]).toContain('annotation.kind.bookmark');
+      expect(chapters[index]).toContain('annotation.note');
+    }
+    expect(buildExcerptMarkdown('Book', [txt(3)], t)).not.toContain('reader.chapter');
+  });
+
   it('shares the live filtered list, excludes tombstones and never exports document hits', async () => {
     const items = [...[1, 2, 3, 4, 5].map(sample), { ...sample(0), deletedAt: 12 }];
     const ranges: OutputScope[] = [];
