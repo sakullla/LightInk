@@ -111,6 +111,12 @@ export function createContextMenu(
     close();
   };
   const onKeyDown = (event: KeyboardEvent): void => {
+    // A host may replace the surface without calling close(). Its detached
+    // menu no longer owns keyboard input.
+    if (!doc.body.contains(element)) {
+      close();
+      return;
+    }
     if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)) return;
     // Focus stays in the editor. Consume Escape before removing the menu so
     // the same keystroke cannot also exit focus writing or return to the shelf.

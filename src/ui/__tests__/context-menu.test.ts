@@ -231,6 +231,23 @@ describe('createContextMenu onClose lifecycle', () => {
 
   const originalWindow = (globalThis as { window?: unknown }).window;
 
+  it('releases a detached menu without taking Escape from the next dialog', () => {
+    vi.stubGlobal('window', { innerWidth: 800, innerHeight: 600 });
+    try {
+      const doc = new FakeDoc();
+      const onClose = vi.fn();
+      const menu = createContextMenu([], { x: 1, y: 1 }, doc as unknown as Document, { onClose });
+      menu.element.remove();
+      const escape = { key: 'Escape', preventDefault: vi.fn(), stopPropagation: vi.fn() };
+      doc.fire('keydown', escape);
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(escape.preventDefault).not.toHaveBeenCalled();
+      expect(escape.stopPropagation).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('leaves composition alone and consumes only the Escape that closes the menu', () => {
     vi.stubGlobal('window', { innerWidth: 800, innerHeight: 600 });
     try {
