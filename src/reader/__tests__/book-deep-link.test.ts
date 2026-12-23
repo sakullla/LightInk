@@ -195,4 +195,66 @@ describe('book-deep-link (R10)', () => {
 
     await reader.destroy();
   });
+
+  it('aborts jumpToLocator when another book loads while waiting for the chapter frame', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    let bookNum = 0;
+    const reader = createReaderView(host, {
+      t,
+      readBytes: async () => new Uint8Array([1]),
+      parseContent: async () => {
+        bookNum += 1;
+        return bookNum === 1
+          ? {
+              title: 'Book One',
+              chapters: [
+                { title: 'Ch 1', html: '<p>Book One Ch 1</p>' },
+                { title: 'Ch 2', html: '<p>Book One Target</p>' },
+              ],
+            }
+          : {
+              title: 'Book Two',
+              chapters: [
+                { title: 'Ch 1', html: '<p>Book Two Ch 1</p>' },
+                { title: 'Ch 2', html: '<p>Book One Target</p>' },
+              ],
+            };
+      },
+    });
+
+    await reader.load('/books/one.epub');
+    // Start jumping to chapter 1 of Book One before its iframe fires load.
+    const jumpPromise = reader.jumpToLocator!(
+      {
+        format: 'flow',
+        chapter: 1,
+        start: 0,
+        end: 15,
+        quote: 'Book One Target',
+        prefix: '',
+        suffix: '',
+      },
+      { highlight: true },
+    );
+
+    // Switch to Book Two before Book One's frame finishes loading.
+    await reader.load('/books/two.epub');
+    const frames = host.querySelectorAll<HTMLIFrameElement>('.lightink-reader-chapter-frame');
+    for (const frame of frames) {
+      const idx = Number(frame.dataset.chapterIndex);
+      frame.contentDocument!.body.innerHTML =
+        idx === 0 ? '<p>Book Two Ch 1</p>' : '<p>Book One Target</p>';
+      frame.dispatchEvent(new Event('load'));
+    }
+
+    const jumped = await jumpPromise;
+    expect(jumped).toBe(false);
+    // Book Two must NOT receive any stale pulse highlight from Book One's jump.
+    for (const frame of frames) {
+      expect(frame.contentDocument!.querySelector('.lightink-reader-jump-pulse')).toBeNull();
+    }
+
+    await reader.destroy();
+  });
 });

@@ -19,7 +19,7 @@ export const READING_DAILY_STATS_MAX_DAYS = 365;
 
 export interface DailyReadingEntry {
   readonly totalMs: number;
-  readonly books: Readonly<Record<string, number>>;
+  readonly byBook: Readonly<Record<string, number>>;
 }
 
 export type ReadingDailyStats = Readonly<Record<string, DailyReadingEntry>>;
@@ -63,20 +63,25 @@ export function parseReadingDailyStats(raw: string | null | undefined): ReadingD
         continue;
       }
       const entry = value as Record<string, unknown>;
-      const books: Record<string, number> = {};
-      let bookSum = 0;
-      if (entry.books !== null && typeof entry.books === 'object' && !Array.isArray(entry.books)) {
-        for (const [bookId, ms] of Object.entries(entry.books as Record<string, unknown>)) {
+      const byBook: Record<string, number> = {};
+      const readBookMap = (rawMap: unknown): void => {
+        if (rawMap === null || typeof rawMap !== 'object' || Array.isArray(rawMap)) {
+          return;
+        }
+        for (const [bookId, ms] of Object.entries(rawMap as Record<string, unknown>)) {
           const clean = normalizeMs(ms);
           if (bookId !== '' && clean > 0) {
-            books[bookId] = clean;
-            bookSum += clean;
+            byBook[bookId] = clean;
           }
         }
-      }
+      };
+      // 兼容早期 books 字段，同时优先采纳跨模块标准字段 byBook。
+      readBookMap(entry.books);
+      readBookMap(entry.byBook);
+      const bookSum = Object.values(byBook).reduce((sum, ms) => sum + ms, 0);
       const totalMs = Math.max(normalizeMs(entry.totalMs), bookSum);
       if (totalMs > 0) {
-        result[day] = { totalMs, books };
+        result[day] = { totalMs, byBook };
       }
     }
     return result;
@@ -141,15 +146,15 @@ export function recordDailyReadingMs(
   const day = localReadingDateKey(now);
   const current = loadReadingDailyStats(storage);
   const existing = current[day];
-  const nextBooks: Record<string, number> = { ...(existing?.books ?? {}) };
+  const nextByBook: Record<string, number> = { ...(existing?.byBook ?? {}) };
   if (bookId !== '') {
-    nextBooks[bookId] = (nextBooks[bookId] ?? 0) + cleanDelta;
+    nextByBook[bookId] = (nextByBook[bookId] ?? 0) + cleanDelta;
   }
   const next: Record<string, DailyReadingEntry> = {
     ...current,
     [day]: {
       totalMs: (existing?.totalMs ?? 0) + cleanDelta,
-      books: nextBooks,
+      byBook: nextByBook,
     },
   };
   const pruned = pruneDailyStats(next);
@@ -179,7 +184,7 @@ export function getTodayReadingMs(
       continue;
     }
     seen.add(id);
-    total += entry.books[id] ?? 0;
+    total += entry.byBook[id] ?? 0;
   }
   return total;
 }

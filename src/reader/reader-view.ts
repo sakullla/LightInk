@@ -432,23 +432,44 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
     // 同样生效）。这里只保留 PDF 缩放键；流式章节 iframe 内翻页仍由 flow-renderer 转发。
     const handle = ctx.pdfHandle;
     if (handle !== null) {
+      if (
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.isComposing ||
+        pagingShouldIgnoreTarget(event.target)
+      ) {
+        return;
+      }
       if (event.key === '+' || event.key === '=') {
-        if (handle.controller.zoomIn()) {
+        const hasHandleZoom = typeof handle.zoomIn === 'function';
+        const changed = hasHandleZoom ? handle.zoomIn!() : handle.controller.zoomIn();
+        if (changed) {
           event.preventDefault();
           ctx.paged.syncPageState();
-          void handle.rerender();
+          if (!hasHandleZoom) {
+            void handle.rerender();
+          }
         }
       } else if (event.key === '-' || event.key === '_') {
-        if (handle.controller.zoomOut()) {
+        const hasHandleZoom = typeof handle.zoomOut === 'function';
+        const changed = hasHandleZoom ? handle.zoomOut!() : handle.controller.zoomOut();
+        if (changed) {
           event.preventDefault();
           ctx.paged.syncPageState();
-          void handle.rerender();
+          if (!hasHandleZoom) {
+            void handle.rerender();
+          }
         }
       } else if (event.key === '0') {
-        if (handle.controller.resetScale()) {
+        const hasHandleReset = typeof handle.resetScale === 'function';
+        const changed = hasHandleReset ? handle.resetScale!() : handle.controller.resetScale();
+        if (changed) {
           event.preventDefault();
           ctx.paged.syncPageState();
-          void handle.rerender();
+          if (!hasHandleReset) {
+            void handle.rerender();
+          }
         }
       }
       return;

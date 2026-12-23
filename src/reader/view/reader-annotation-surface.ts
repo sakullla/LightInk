@@ -1028,6 +1028,7 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
     if (ctx.destroyed) {
       return false;
     }
+    const generation = ctx.sessionLoad.generation();
     const highlight = options?.highlight !== false;
     if (locator.format === 'pdf') {
       if (ctx.pdfHandle === null) {
@@ -1086,7 +1087,7 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
       ctx.flow.setActiveChapter(chapter);
     }
     const frame = await waitForChapterFrameReady(chapter);
-    if (ctx.destroyed) {
+    if (ctx.destroyed || ctx.sessionLoad.generation() !== generation) {
       return false;
     }
     const body = frame?.contentDocument?.body ?? null;

@@ -1138,6 +1138,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
   const returnToShelf = (): void => {
     ctx.history.cancel();
     ctx.sessionProgress.pauseTiming();
+    ctx.sessionProgress.persistNow();
     ctx.annotation.hideLookupPanel();
     closeAssistantPanel();
     closeChromePanel();

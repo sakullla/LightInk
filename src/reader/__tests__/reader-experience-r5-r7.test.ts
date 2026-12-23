@@ -75,6 +75,19 @@ describe('R5 text reader typography, publisher normalization & TOC bar', () => {
     expect(flow).toContain('table, th, td');
     expect(flow).toContain('h1, h2, h3, h4, h5, h6');
   });
+
+  it('preserves R5 paper layering and scroll sheet page-margin variable without later overrides in reader.css', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/reader/reader.css'), 'utf-8');
+    expect(css).toMatch(
+      /\.lightink-reader\[data-reading-layout='scroll'\] \.lightink-reader-chapter\s*\{[^}]*padding:\s*1\.75rem var\(--lightink-reader-sheet-pad-x\) 2\.25rem;/,
+    );
+    expect(css).not.toMatch(
+      /\.lightink-reader\[data-reading-layout='scroll'\] \.lightink-reader-chapter\s*\{[^}]*(?:padding:\s*20px 12px 32px|background:\s*transparent|border:\s*0)/,
+    );
+    expect(css).not.toMatch(
+      /\.lightink-reader:not\(\[data-reading-layout='scroll'\]\) \.lightink-reader-chapter\.is-active\s*\{[^}]*(?:background:\s*transparent|border:\s*0|box-shadow:\s*none)/,
+    );
+  });
 });
 
 describe('R7 comic strip width/gap, panel controls & in-canvas solid decode progress', () => {
@@ -189,5 +202,50 @@ describe('R7 comic strip width/gap, panel controls & in-canvas solid decode prog
     expect(container.style.getPropertyValue('--lightink-comic-strip-gap')).toBe('18px');
 
     await handle.destroy();
+  });
+
+  it('clears the in-canvas loading progress banner when a slow comic page fails into showPageError', async () => {
+    let rejectPage2: ((err: Error) => void) | undefined;
+    const provider: ArchiveProvider = {
+      accessMode: 'random',
+      entries: [
+        { id: '1', filename: '01.jpg', uncompressedSize: 100, compressedSize: 100, directory: false },
+        { id: '2', filename: '02.jpg', uncompressedSize: 100, compressedSize: 100, directory: false },
+      ],
+      readEntry: (id) => {
+        if (id === '1') {
+          return Promise.resolve(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+        }
+        return new Promise<Uint8Array>((_resolve, reject) => {
+          rejectPage2 = reject;
+        });
+      },
+      close: async () => undefined,
+    };
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const handle = await renderCbzInto(provider, container, undefined, {
+      preferenceStorage: null,
+    });
+
+    vi.useFakeTimers();
+    try {
+      handle.scrollToPage(2);
+      const banner = container.querySelector<HTMLElement>('.lightink-reader-comic-progress')!;
+      // Advance past COMIC_LOADING_BANNER_DELAY_MS (120ms) so the loading banner becomes visible.
+      await vi.advanceTimersByTimeAsync(150);
+      expect(banner.hidden).toBe(false);
+
+      // Fail page 2: error card renders and loading banner must be hidden immediately.
+      expect(rejectPage2).toBeTypeOf('function');
+      rejectPage2!(new Error('corrupt page'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(container.querySelector('.lightink-reader-comic-error')).not.toBeNull();
+      expect(banner.hidden).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      await handle.destroy();
+    }
   });
 });

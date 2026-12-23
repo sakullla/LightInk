@@ -845,6 +845,9 @@ export async function renderPdfInto(
     scale: {
       getCurrentScale: () => pdfViewer.currentScale,
       setCurrentScale: (scale: number): void => {
+        if (prefs.fitMode === 'page') {
+          persistPrefs({ fitMode: 'custom' });
+        }
         gestureScaleHold = {
           viewerScale: scale,
           controllerScaleAtCommit: controller.scale,

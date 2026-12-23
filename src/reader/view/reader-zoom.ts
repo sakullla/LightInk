@@ -139,15 +139,29 @@ export function setupReaderZoom(ctx: ReaderViewContext): ReaderZoomSurface {
   const applyDisplayScale = (action: 'in' | 'out' | 'reset'): boolean => {
     const pdf = ctx.pdfHandle;
     if (pdf !== null) {
+      const hasHandleMethod =
+        action === 'in'
+          ? typeof pdf.zoomIn === 'function'
+          : action === 'out'
+            ? typeof pdf.zoomOut === 'function'
+            : typeof pdf.resetScale === 'function';
       const changed =
         action === 'in'
-          ? pdf.controller.zoomIn()
+          ? hasHandleMethod
+            ? pdf.zoomIn!()
+            : pdf.controller.zoomIn()
           : action === 'out'
-            ? pdf.controller.zoomOut()
-            : pdf.controller.resetScale();
+            ? hasHandleMethod
+              ? pdf.zoomOut!()
+              : pdf.controller.zoomOut()
+            : hasHandleMethod
+              ? pdf.resetScale!()
+              : pdf.controller.resetScale();
       if (changed) {
         ctx.paged.syncPageState();
-        void pdf.rerender();
+        if (!hasHandleMethod) {
+          void pdf.rerender();
+        }
       }
       return true;
     }

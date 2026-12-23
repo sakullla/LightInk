@@ -91,6 +91,7 @@ class MockPDFLinkService {
 
 interface MockPageView {
   width: number;
+  height?: number;
   scale: number;
   textLayer: { div: HTMLDivElement } | null;
 }
@@ -585,6 +586,39 @@ describe('viewer event wiring', () => {
     await handle.rerender();
     expect(viewer.currentScale).toBe(2.5);
     expect(viewer.update).toHaveBeenCalled();
+    await handle.destroy();
+  });
+
+  it('exits fitMode=page when calling handle.zoomIn/zoomOut/resetScale and updates viewer scale', async () => {
+    mockPdf();
+    const container = document.createElement('div');
+    defineClientSize(container, { clientWidth: 800, clientHeight: 600 });
+    document.body.appendChild(container);
+    const handle = await renderPdfInto(new Uint8Array([1]), container);
+
+    const viewer = lastViewer();
+    // 400x600 page in 800x600 host -> fitWidth=2.0, fitPage=1.0
+    viewer.pageViews = [{ width: 400, height: 600, scale: 1, textLayer: null }];
+    lastEventBus().dispatch('pagesinit', { source: viewer });
+    expect(viewer.currentScale).toBe(2);
+
+    handle.setFitMode!('page');
+    expect(handle.getFitMode!()).toBe('page');
+    expect(viewer.currentScale).toBe(1);
+
+    // Zoom in from fit-page exits fitMode='page' into 'custom' and increases scale.
+    expect(handle.zoomIn!()).toBe(true);
+    expect(handle.getFitMode!()).toBe('custom');
+    expect(viewer.currentScale).toBeGreaterThan(1);
+
+    // Returning to fit-page and calling resetScale exits fitMode='page' back to 'width'.
+    handle.setFitMode!('page');
+    expect(handle.getFitMode!()).toBe('page');
+    expect(viewer.currentScale).toBe(1);
+    expect(handle.resetScale!()).toBe(true);
+    expect(handle.getFitMode!()).toBe('width');
+    expect(viewer.currentScale).toBe(2);
+
     await handle.destroy();
   });
 

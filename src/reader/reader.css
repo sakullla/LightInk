@@ -1566,6 +1566,9 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  width: 100%;
+  max-width: none;
+  margin-inline: auto;
   overflow: hidden;
   background: var(--lightink-conceal-page-background, var(--lightink-bg));
   border: 1px solid color-mix(in srgb, var(--lightink-border) 58%, transparent);
@@ -1578,19 +1581,19 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   .lightink-reader-chapter.is-active[data-reader-columns='2']::after {
   content: '';
   position: absolute;
-  top: 1.25rem;
-  bottom: 1.25rem;
+  top: 6%;
+  bottom: 6%;
   left: 50%;
   width: 1px;
   pointer-events: none;
   background: linear-gradient(
     180deg,
     transparent 0%,
-    color-mix(in srgb, var(--lightink-border) 75%, transparent) 18%,
-    color-mix(in srgb, var(--lightink-border) 75%, transparent) 82%,
+    color-mix(in srgb, var(--lightink-fg) 9%, transparent) 18%,
+    color-mix(in srgb, var(--lightink-fg) 9%, transparent) 82%,
     transparent 100%
   );
-  transform: translateX(-0.5px);
+  transform: translateX(-50%);
 }
 
 .lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-chapter-title {
@@ -3874,9 +3877,9 @@ html[data-keyboard] .lightink-note-textarea {
   }
 }
 
-/* ---- 1. 整页无缝纸面（无桌面边框、无盒中盒阴影） ---- */
+/* ---- 1. 纸页与窗口画布分层（R5） ---- */
 .lightink-reader:not(:has(.lightink-reader-pages[data-comic-reader='true'][data-reader-active='true'])) {
-  background: var(--lightink-bg);
+  background: var(--lightink-conceal-page-background, var(--lightink-bg-sunken, var(--lightink-bg)));
 }
 
 html:not([data-android]):not([data-touch-primary])
@@ -3884,22 +3887,6 @@ html:not([data-android]):not([data-touch-primary])
   .lightink-reader-scroll {
   box-sizing: border-box;
   padding: 62px clamp(20px, 4vw, 56px) 84px;
-}
-
-.lightink-reader[data-reading-layout='scroll'] .lightink-reader-chapter {
-  box-sizing: border-box;
-  padding: 20px 12px 32px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.lightink-reader[data-reading-layout='scroll']
-  .lightink-reader-chapter
-  + .lightink-reader-chapter {
-  border-top: 1px solid color-mix(in srgb, var(--lightink-border) 42%, transparent);
-  padding-top: 32px;
 }
 
 .lightink-reader-chapter-title {
@@ -3918,46 +3905,6 @@ html:not([data-android]):not([data-touch-primary])
   .lightink-reader-scroll {
   box-sizing: border-box;
   padding: 60px clamp(24px, 3.2vw, 56px) 66px;
-}
-
-/* 章节激活容器占满可视页宽，由帧内 .lightink-reader-spread 的 margin-inline: auto 与
-   单栏/双栏最佳行宽上限统一居中。这样在 2K/4K/超宽屏等任意高分辨率下，iframe 绝不会被
-   外层 76rem 窄框截断，右栏文字不裁切，且 left: 50% 中缝线永远精确落在双栏中缝正中央。 */
-.lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-chapter.is-active {
-  position: relative;
-  width: 100%;
-  max-width: none;
-  margin-inline: auto;
-  overflow: hidden;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-chapter-frame {
-  border-radius: 0;
-  background: var(--lightink-bg);
-}
-
-/* 对开双栏中央中缝：克制的 1px 渐隐竖线，代替厚重灰带。 */
-.lightink-reader:not([data-reading-layout='scroll'])
-  .lightink-reader-chapter.is-active[data-reader-columns='2']::after {
-  content: '';
-  position: absolute;
-  top: 6%;
-  bottom: 6%;
-  left: 50%;
-  width: 1px;
-  transform: translateX(-50%);
-  background: linear-gradient(
-    180deg,
-    transparent 0%,
-    color-mix(in srgb, var(--lightink-fg) 9%, transparent) 18%,
-    color-mix(in srgb, var(--lightink-fg) 9%, transparent) 82%,
-    transparent 100%
-  );
-  pointer-events: none;
 }
 
 /* 加载/错误/空态卡片：与纸页语言一致。 */
@@ -4345,7 +4292,7 @@ html:not([data-android]):not([data-touch-primary])
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader[data-reading-layout='scroll'] .lightink-reader-chapter {
-  padding: 16px 8px 28px;
+  padding: 1rem clamp(0.5rem, calc(var(--lightink-reader-sheet-pad-x) * 0.55), 2rem) 1.5rem;
 }
 
 /* 翻页模式下纸页不描边，避免把满版绘本切成卡片。 */
@@ -4379,7 +4326,7 @@ html:not([data-android]):not([data-touch-primary])
   }
 
   .lightink-reader[data-reading-layout='scroll'] .lightink-reader-chapter {
-    padding: 16px 6px 26px;
+    padding: 1rem clamp(0.6rem, calc(var(--lightink-reader-sheet-pad-x) * 0.55), 2rem) 1.5rem;
   }
 }
 

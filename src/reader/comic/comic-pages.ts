@@ -211,6 +211,7 @@ export function showPageError(session: ComicSession, index: number): void {
     session.failed.delete(index);
     session.slots[index]!.replaceChildren();
     syncComicPageLoading(session, index);
+    syncComicLoadingBanner(session);
     void loadPage(session, index).catch((loadError: unknown) => {
       if (!isAbortError(loadError, session.signal) && !session.destroyed) {
         showPageError(session, index);
@@ -220,6 +221,7 @@ export function showPageError(session: ComicSession, index: number): void {
   error.append(text, retry);
   session.slots[index]!.replaceChildren(error);
   syncComicPageLoading(session, index);
+  syncComicLoadingBanner(session);
 }
 
 function updatePageList(

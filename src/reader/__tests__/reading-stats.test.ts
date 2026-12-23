@@ -35,9 +35,10 @@ describe('reading-stats (R8)', () => {
     document.body.replaceChildren();
   });
 
-  it('records daily reading durations per book and aggregates total/today summary', () => {
-    const { storage } = memoryStorage();
+  it('records daily reading durations per book using byBook contract and aggregates total/today summary', () => {
+    const { map, storage } = memoryStorage();
     const day = new Date(2026, 11, 23, 10, 0, 0).getTime();
+    const dayKey = localReadingDateKey(day);
     recordDailyReadingMs(storage, 'book-a', 120_000, day);
     recordDailyReadingMs(storage, 'book-a', 60_000, day);
     recordDailyReadingMs(storage, 'book-b', 300_000, day);
@@ -46,9 +47,23 @@ describe('reading-stats (R8)', () => {
     expect(getTodayReadingMs(storage, 'book-b', day)).toBe(300_000);
     expect(getTodayReadingMs(storage, null, day)).toBe(480_000);
 
+    // Must persist `byBook` to match src/library/library-view.ts consumer contract.
+    const raw = JSON.parse(map.get(READING_DAILY_STATS_STORAGE_KEY)!) as Record<
+      string,
+      { totalMs: number; byBook?: Record<string, number>; books?: Record<string, number> }
+    >;
+    expect(raw[dayKey]?.byBook).toEqual({ 'book-a': 180_000, 'book-b': 300_000 });
+    expect(raw[dayKey]?.books).toBeUndefined();
+
+    // Backward-compatible parsing of legacy `books` field.
+    const legacy = parseReadingDailyStats(
+      JSON.stringify({ [dayKey]: { totalMs: 60_000, books: { 'legacy-book': 60_000 } } }),
+    );
+    expect(legacy[dayKey]?.byBook['legacy-book']).toBe(60_000);
+
     const summary = getBookReadingSummary(storage, ['book-a'], day);
     expect(summary).toEqual({ totalMs: 180_000, todayMs: 180_000 });
-    expect(loadReadingDailyStats(storage)[localReadingDateKey(day)]?.totalMs).toBe(480_000);
+    expect(loadReadingDailyStats(storage)[dayKey]?.totalMs).toBe(480_000);
     expect(parseReadingDailyStats('{corrupt')).toEqual({});
   });
 
@@ -112,6 +127,54 @@ describe('reading-stats (R8)', () => {
     session.flush();
     expect(getTodayReadingMs(storage, 'hash-novel-1', Date.now())).toBe(120_000);
     expect(session.getReadingDurations().totalMs).toBe(120_000);
+    session.dispose();
+  });
+
+  it('still persists updated reading position via persistNow when already paused (e.g. wheel scroll while blurred then returnToShelf)', () => {
+    vi.useFakeTimers();
+    const start = new Date(2026, 11, 23, 15, 0, 0).getTime();
+    vi.setSystemTime(start);
+
+    let currentChapter = 1;
+    const { map, storage } = memoryStorage();
+    const session = createReaderSessionProgress({
+      storage,
+      flow: {
+        snapshot: () => ({
+          version: 2,
+          kind: 'flow',
+          index: currentChapter,
+          ratio: 0.5,
+          total: 5,
+          updatedAt: Date.now(),
+        }),
+        apply: () => ({ applied: true }),
+      },
+      paged: {
+        snapshot: () => null,
+        apply: () => ({ applied: true }),
+      },
+      activeKind: () => 'flow',
+      canPersistNow: () => true,
+      canRestoreNow: () => true,
+      isDestroyed: () => false,
+    });
+
+    session.bindDocumentIdentity(normalizeReaderTarget('/books/blurred.epub'), 'hash-blurred-1');
+    vi.advanceTimersByTime(60_000);
+    session.pauseTiming();
+    expect(getTodayReadingMs(storage, 'hash-blurred-1', Date.now())).toBe(60_000);
+
+    // User scrolls to chapter 3 while window is blurred (timingPaused === true), then returns to shelf.
+    vi.advanceTimersByTime(120_000);
+    currentChapter = 3;
+    session.pauseTiming();
+    session.persistNow();
+
+    const savedKey = [...map.keys()].find((k) => k.includes('hash-blurred-1'))!;
+    expect(JSON.parse(map.get(savedKey)!).index).toBe(3);
+    // Background blurred duration must still NOT be added.
+    expect(getTodayReadingMs(storage, 'hash-blurred-1', Date.now())).toBe(60_000);
     session.dispose();
   });
 

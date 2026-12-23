@@ -256,6 +256,61 @@ describe('reader root keydown: PDF and flow do not regress', () => {
     await view.destroy();
   });
 
+  it('PDF prefers handle.zoomIn/Out/resetScale over controller methods (so fitMode=page exits) and ignores input targets', async () => {
+    const handle = {
+      ...pdfHandle(),
+      zoomIn: vi.fn(() => true),
+      zoomOut: vi.fn(() => true),
+      resetScale: vi.fn(() => true),
+    };
+    pdfMock.renderPdfInto.mockResolvedValueOnce(handle);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createReaderView(host, {
+      t: (k) => k,
+      readBytes: async () => new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+    });
+    await view.load('/books/fit-page.pdf');
+    const root = host.querySelector<HTMLElement>('.lightink-reader')!;
+
+    // Bare keys call handle methods and do not bypass them via controller + rerender.
+    expect(keyDown(root, '=')).toBe(false);
+    expect(keyDown(root, '-')).toBe(false);
+    expect(keyDown(root, '0')).toBe(false);
+    expect(handle.zoomIn).toHaveBeenCalledTimes(1);
+    expect(handle.zoomOut).toHaveBeenCalledTimes(1);
+    expect(handle.resetScale).toHaveBeenCalledTimes(1);
+    expect(handle.controller.zoomIn).not.toHaveBeenCalled();
+    expect(handle.controller.zoomOut).not.toHaveBeenCalled();
+    expect(handle.controller.resetScale).not.toHaveBeenCalled();
+    expect(handle.rerender).not.toHaveBeenCalled();
+
+    // adjustDisplayScale (Ctrl+=/-/0 and Ctrl+wheel) also calls handle methods.
+    expect(view.adjustDisplayScale?.('in')).toBe(true);
+    expect(view.adjustDisplayScale?.('out')).toBe(true);
+    expect(view.adjustDisplayScale?.('reset')).toBe(true);
+    expect(handle.zoomIn).toHaveBeenCalledTimes(2);
+    expect(handle.zoomOut).toHaveBeenCalledTimes(2);
+    expect(handle.resetScale).toHaveBeenCalledTimes(2);
+    expect(handle.rerender).not.toHaveBeenCalled();
+
+    // Bare keys inside an input element inside the reader must NOT trigger PDF zoom.
+    const input = document.createElement('input');
+    root.appendChild(input);
+    expect(keyDown(input, '=')).toBe(true);
+    expect(keyDown(input, '-')).toBe(true);
+    expect(keyDown(input, '0')).toBe(true);
+    expect(handle.zoomIn).toHaveBeenCalledTimes(2);
+    expect(handle.zoomOut).toHaveBeenCalledTimes(2);
+    expect(handle.resetScale).toHaveBeenCalledTimes(2);
+
+    // Modifier combos (Ctrl+=) are ignored by bare-key handler so shortcuts.ts handles them once.
+    expect(keyDown(root, '=', { ctrlKey: true })).toBe(true);
+    expect(handle.zoomIn).toHaveBeenCalledTimes(2);
+
+    await view.destroy();
+  });
+
   it('flow (text book) keys pass through untouched', async () => {
     const { view, root } = await openFlow();
     expect(keyDown(root, '=')).toBe(true);
