@@ -408,7 +408,12 @@ export interface AppShell {
   readonly toolbar: HTMLDivElement;
   setFocusWriting(active: boolean): void;
   readonly tabBar: HTMLDivElement;
+  readonly mainRow: HTMLDivElement;
   readonly editorArea: HTMLDivElement;
+  /** R9：桌面分屏伴读拖拽分隔条（默认 hidden）。 */
+  readonly companionResizer: HTMLDivElement;
+  /** R9：桌面分屏伴读右侧独立编辑器容器（默认 hidden）。 */
+  readonly companionPane: HTMLElement;
   /** 大纲侧栏槽位（主区左侧），由 outline 视图挂载内容。 */
   readonly outlineSidebar: HTMLDivElement;
   /** T5/R3：状态栏挂载槽位（shell 根部最后一行），由 status-bar 挂载内容。 */
@@ -1516,11 +1521,21 @@ export function createAppShell(
 
   const editorArea = document.createElement('div');
   editorArea.id = 'lightink-editor-area';
+  const companionResizer = document.createElement('div');
+  companionResizer.id = 'lightink-companion-resizer';
+  companionResizer.className = 'lightink-companion-resizer';
+  companionResizer.setAttribute('role', 'separator');
+  companionResizer.setAttribute('aria-orientation', 'vertical');
+  companionResizer.hidden = true;
+  const companionPane = document.createElement('aside');
+  companionPane.id = 'lightink-companion-pane';
+  companionPane.className = 'lightink-companion-pane';
+  companionPane.hidden = true;
   const outlineSidebar = document.createElement('div');
   outlineSidebar.id = 'lightink-outline-sidebar';
   const mainRow = document.createElement('div');
   mainRow.id = 'lightink-main';
-  mainRow.replaceChildren(outlineSidebar, editorArea);
+  mainRow.replaceChildren(outlineSidebar, editorArea, companionResizer, companionPane);
 
   // T5/R3：状态栏槽位（根部最后一行，默认空——状态栏关闭时不渲染任何内容）。
   const statusBarHost = document.createElement('div');
@@ -2087,7 +2102,10 @@ export function createAppShell(
       exitFocus.hidden = !active;
     },
     tabBar,
+    mainRow,
     editorArea,
+    companionResizer,
+    companionPane,
     outlineSidebar,
     statusBarHost,
     chrome,

@@ -3997,11 +3997,21 @@ html:not([data-android]):not([data-touch-primary])
 }
 
 .lightink-reader-chrome-action.is-open,
-.lightink-reader-chrome-action[aria-expanded='true'] {
+.lightink-reader-chrome-action.is-active,
+.lightink-reader-chrome-action[aria-expanded='true'],
+.lightink-reader-chrome-action[aria-pressed='true'] {
   background: var(--lightink-accent-soft);
   color: var(--lightink-accent-ink, var(--lightink-fg-strong, var(--lightink-fg)));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lightink-accent) 26%, transparent);
   font-weight: 600;
+}
+
+.lightink-reader-chrome-action--assistant.is-unconfigured {
+  opacity: 0.72;
+}
+
+.lightink-reader-chrome-action--assistant.is-unconfigured:hover {
+  opacity: 1;
 }
 
 .lightink-reader-chrome-action:focus-visible {

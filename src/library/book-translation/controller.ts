@@ -192,6 +192,8 @@ export interface BookTranslationController {
   ): Promise<BookTranslationLaunchResult>;
   /** 暂停/取消（与取消同义实现：停编排、留缓存）。 */
   cancel(path: string): void;
+  /** R1：当前是否存在进行中的整本翻译任务（用于更新重启前保护）。 */
+  hasRunning(): boolean;
   statusFor(path: string): BookTranslationStatus | null;
   subscribe(listener: (path: string) => void): () => void;
   destroy(): void;
@@ -510,6 +512,9 @@ export function createBookTranslationController(
     launch,
     cancel(path) {
       aborters.get(path)?.abort();
+    },
+    hasRunning() {
+      return aborters.size > 0;
     },
     statusFor(path) {
       return statuses.get(path) ?? null;

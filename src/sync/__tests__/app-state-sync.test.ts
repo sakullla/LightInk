@@ -250,4 +250,30 @@ describe('ApplicationStateSync', () => {
     expect(onSettled).not.toHaveBeenCalled();
     coordinator.dispose();
   });
+
+  it('reports isRunning() true while syncNow() is in flight and false after completion (R1)', async () => {
+    const { storage } = makeStorage({ 'lightink.theme': 'dark' });
+    const fake = fakeRecords();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const coordinator = new ApplicationStateSync({
+      storage,
+      records: {
+        ...fake.client,
+        listRecords: async () => {
+          await gate;
+          return fake.client.listRecords();
+        },
+      },
+    });
+    expect(coordinator.isRunning()).toBe(false);
+    const pending = coordinator.syncNow();
+    expect(coordinator.isRunning()).toBe(true);
+    release();
+    await pending;
+    expect(coordinator.isRunning()).toBe(false);
+    coordinator.dispose();
+  });
 });

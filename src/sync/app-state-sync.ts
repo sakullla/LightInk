@@ -188,6 +188,10 @@ export class ApplicationStateSync {
     this.schedule(delay);
   }
 
+  isRunning(): boolean {
+    return this.running !== null;
+  }
+
   syncNow(): Promise<SyncStatus | null> {
     if (this.running !== null) return this.running;
     const task = this.performSync();

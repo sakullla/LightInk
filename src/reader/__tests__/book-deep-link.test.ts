@@ -8,6 +8,7 @@ import {
   formatCompanionQuoteMarkdown,
   isBookDeepLink,
   isPortableBookId,
+  navigateBookDeepLink,
 } from '../book-deep-link.js';
 import {
   buildAnnotationsMarkdown,
@@ -256,5 +257,84 @@ describe('book-deep-link (R10)', () => {
     }
 
     await reader.destroy();
+  });
+
+  it('routes lightink-book:// in-place when companion split matches active book, opens from library otherwise, and handles missing/corrupt links safely', async () => {
+    const locator: Locator = {
+      format: 'flow',
+      chapter: 3,
+      start: 0,
+      end: 10,
+      quote: 'hello',
+      prefix: '',
+      suffix: '',
+    };
+    const url = encodeBookDeepLink('managed:book-1', locator)!;
+
+    // 1. Companion open & active reader matches bookId -> jumps in place without touching library
+    const companionJump = vi.fn(async () => true);
+    const listItems = vi.fn(async () => []);
+    const openItem = vi.fn();
+    const notify = vi.fn();
+    const res1 = await navigateBookDeepLink(url, {
+      isCompanionOpen: () => true,
+      getActiveCompanionReader: () => ({
+        bookIds: ['managed:book-1'],
+        reader: { jumpToLocator: companionJump },
+      }),
+      listLibraryItems: listItems,
+      openLibraryItem: openItem,
+      notify,
+    });
+    expect(res1).toBe('jumped-in-place');
+    expect(companionJump).toHaveBeenCalledWith(locator, { highlight: true });
+    expect(listItems).not.toHaveBeenCalled();
+    expect(openItem).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+
+    // 2. Companion closed -> matches library item by blobHash or progressAlias, opens and jumps
+    const openedJump = vi.fn(async () => true);
+    const res2 = await navigateBookDeepLink(url, {
+      isCompanionOpen: () => false,
+      getActiveCompanionReader: () => null,
+      listLibraryItems: async () => [{ id: 'item-a', blobHash: 'book-1', title: 'Dune' }],
+      openLibraryItem: async () => ({ jumpToLocator: openedJump }),
+      notify,
+    });
+    expect(res2).toBe('jumped-after-open');
+    expect(openedJump).toHaveBeenCalledWith(locator, { highlight: true });
+
+    // 3. Missing book -> notifies book-missing without opening
+    const res3 = await navigateBookDeepLink(url, {
+      isCompanionOpen: () => false,
+      getActiveCompanionReader: () => null,
+      listLibraryItems: async () => [],
+      openLibraryItem: openItem,
+      notify,
+    });
+    expect(res3).toBe('book-missing');
+    expect(notify).toHaveBeenLastCalledWith('book-missing');
+
+    // 4. Unresolvable locator after open -> notifies locator-missing
+    const res4 = await navigateBookDeepLink(url, {
+      isCompanionOpen: () => false,
+      getActiveCompanionReader: () => null,
+      listLibraryItems: async () => [{ id: 'managed:book-1', title: 'Dune' }],
+      openLibraryItem: async () => ({ jumpToLocator: async () => false }),
+      notify,
+    });
+    expect(res4).toBe('locator-missing');
+    expect(notify).toHaveBeenLastCalledWith('locator-missing', 'Dune');
+
+    // 5. Invalid deep link -> notifies invalid
+    const res5 = await navigateBookDeepLink('lightink-book://bad?loc=!!!', {
+      isCompanionOpen: () => false,
+      getActiveCompanionReader: () => null,
+      listLibraryItems: listItems,
+      openLibraryItem: openItem,
+      notify,
+    });
+    expect(res5).toBe('invalid');
+    expect(notify).toHaveBeenLastCalledWith('invalid');
   });
 });

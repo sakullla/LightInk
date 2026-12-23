@@ -1056,6 +1056,64 @@ const en = {
   'bookDownload.error.sourceTocMissing': 'The source rule has no table-of-contents extractor.',
   'bookDownload.error.sourceTooLarge': 'The source response exceeds the size limit.',
   'bookDownload.error.sourceUrlInvalid': 'The source URL is invalid.',
+
+  // R1: Update restart guard & settings shortcuts
+  'update.restartGuard.title': 'Tasks in Progress',
+  'update.restartGuard.syncAndTranslation':
+    'WebDAV sync and book translation are currently running. Installing the update now will restart LightInk and interrupt them. Continue anyway?',
+  'update.restartGuard.sync':
+    'WebDAV sync is currently running. Installing the update now will restart LightInk and interrupt it. Continue anyway?',
+  'update.restartGuard.translation':
+    'Book translation is currently running. Installing the update now will restart LightInk and pause it. Continue anyway?',
+  'update.restartGuard.continue': 'Install & Restart',
+  'update.restartGuard.wait': 'Cancel & Wait',
+
+  // R2: Settings Center & Updates palette
+  'palette.cmd.openSettings': 'Open Settings Center',
+  'palette.cmd.checkUpdates': 'Check for Updates',
+
+  // R9: Desktop split-screen companion notes
+  'companion.title': 'Companion Notes',
+  'companion.toggle': 'Companion Notes',
+  'companion.narrowWindow':
+    'Window is too narrow for split-screen companion notes (requires ≥ 900px). Widen the window or switch to the full editor.',
+  'companion.autoCollapsed':
+    'Window narrowed below 900px; companion notes collapsed and your draft is safely kept in the editor.',
+  'companion.noteTitle': '{title} - Reading Notes',
+  'companion.newNote': 'New note for this book',
+  'companion.openExistingNote': 'Open existing Markdown file…',
+  'companion.selectNote': 'Select companion note',
+  'companion.openFullEditor': 'Open in Full Editor',
+  'companion.close': 'Close Companion Notes',
+  'companion.unsaved': 'Unsaved changes',
+  'companion.resize': 'Resize companion notes pane',
+
+  // R10: Excerpt deep-link navigation
+  'reader.deepLink.invalid': 'This book link is invalid or corrupted.',
+  'reader.deepLink.bookMissing':
+    'Could not find the referenced book in your library (it may have been removed).',
+  'reader.deepLink.openFailed':
+    'Could not open the referenced book (the file may be missing or unreadable).',
+  'reader.deepLink.locatorMissing':
+    'Opened the book, but the exact excerpt location could not be resolved.',
+
+  // R11: Export service, find/replace, and host bilingual cleanup
+  'export.untitledStem': 'Untitled',
+  'export.missingImages': '{count} image(s) could not be read: {paths}',
+  'export.htmlFailed': 'Failed to export HTML',
+  'export.pdfFailed': 'Failed to export PDF',
+  'export.noActiveTab': 'No active tab to export',
+  'export.pdfNativeFallback': 'Native PDF export failed; falling back to print dialog',
+  'export.pdfNativeUnconfigured': 'Failed to export PDF: native export is not configured',
+  'find.placeholder': 'Find',
+  'find.replacePlaceholder': 'Replace with',
+  'find.prev': 'Prev',
+  'find.next': 'Next',
+  'find.replace': 'Replace',
+  'find.replaceAll': 'Replace All',
+  'find.empty': 'No matches',
+  'library.error.noAcquisition': 'No supported acquisition link',
+  'file.externalUnreadable': 'The file is unreadable or was deleted externally:\n{path}',
 } as const satisfies Dict;
 
 export type MessageKey = keyof typeof en;
@@ -2070,6 +2128,61 @@ const zhCN = {
   'bookDownload.error.sourceTocMissing': '书源规则未配置目录提取。',
   'bookDownload.error.sourceTooLarge': '书源响应超过大小限制。',
   'bookDownload.error.sourceUrlInvalid': '书源地址无效。',
+
+  // R1：更新重启前保护与设置入口
+  'update.restartGuard.title': '存在进行中的任务',
+  'update.restartGuard.syncAndTranslation':
+    '当前有 WebDAV 同步与整本翻译正在进行。立即安装更新将重启轻墨并中断这些任务，是否仍要继续？',
+  'update.restartGuard.sync':
+    '当前有 WebDAV 同步正在进行。立即安装更新将重启轻墨并中断同步，是否仍要继续？',
+  'update.restartGuard.translation':
+    '当前有整本翻译任务正在进行。立即安装更新将重启轻墨并暂停翻译，是否仍要继续？',
+  'update.restartGuard.continue': '仍要安装并重启',
+  'update.restartGuard.wait': '取消并等待',
+
+  // R2：统一设置中心与更新命令
+  'palette.cmd.openSettings': '打开设置中心',
+  'palette.cmd.checkUpdates': '检查软件更新',
+
+  // R9：桌面分屏伴读笔记
+  'companion.title': '伴读笔记',
+  'companion.toggle': '伴读笔记',
+  'companion.narrowWindow':
+    '当前窗口宽度不足 900px，无法开启分屏伴读。请拉宽窗口或切换到完整编辑器。',
+  'companion.autoCollapsed':
+    '窗口宽度低于 900px，已自动收起伴读分栏，草稿已安全保留在编辑器标签中。',
+  'companion.noteTitle': '《{title}》- 读书笔记',
+  'companion.newNote': '为本书新建笔记',
+  'companion.openExistingNote': '打开已有 Markdown 文件…',
+  'companion.selectNote': '切换伴读笔记',
+  'companion.openFullEditor': '在完整编辑器中打开',
+  'companion.close': '关闭伴读分栏',
+  'companion.unsaved': '有未保存更改',
+  'companion.resize': '调整伴读分栏宽度',
+
+  // R10：摘录深链回跳
+  'reader.deepLink.invalid': '此书内定位链接无效或已损坏。',
+  'reader.deepLink.bookMissing': '未在书库中找到对应书籍（可能已被移出书库）。',
+  'reader.deepLink.openFailed': '无法打开对应书籍（原文件可能已丢失或不可读）。',
+  'reader.deepLink.locatorMissing': '已打开原书，但原摘录位置未能精确定位。',
+
+  // R11：导出、查找替换与宿主双语收口
+  'export.untitledStem': '未命名',
+  'export.missingImages': '有 {count} 张图片读取失败: {paths}',
+  'export.htmlFailed': '导出 HTML 失败',
+  'export.pdfFailed': '导出 PDF 失败',
+  'export.noActiveTab': '没有可导出的活动标签',
+  'export.pdfNativeFallback': '原生 PDF 导出失败，改用打印对话框',
+  'export.pdfNativeUnconfigured': '导出 PDF 失败：原生导出未配置',
+  'find.placeholder': '查找',
+  'find.replacePlaceholder': '替换为',
+  'find.prev': '上一处',
+  'find.next': '下一处',
+  'find.replace': '替换',
+  'find.replaceAll': '全部替换',
+  'find.empty': '无匹配',
+  'library.error.noAcquisition': '没有可用的获取链接',
+  'file.externalUnreadable': '文件不可读或已被外部删除：\n{path}',
 } as const satisfies Readonly<Record<MessageKey, string>>;
 
 const CATALOG: Readonly<Record<LocaleId, Readonly<Record<MessageKey, string>>>> = {

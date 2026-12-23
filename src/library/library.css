@@ -11033,6 +11033,9 @@ html:not([data-android]):not([data-touch-primary])
     flex: 0 0 auto;
     min-height: 32px;
     padding: 4px 12px;
+  }
+
+  .lightink-settings-sidebar button.lightink-library-manage-anchor:not(.is-active) {
     border: 1px solid var(--lightink-border);
     background: var(--lightink-surface-paper, var(--lightink-bg-elevated));
   }
@@ -11067,6 +11070,9 @@ html:not([data-android]):not([data-touch-primary])
 :is(html[data-android], html[data-touch-primary]) .lightink-settings-sidebar button.lightink-library-manage-anchor {
   width: auto;
   flex: 0 0 auto;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-settings-sidebar button.lightink-library-manage-anchor:not(.is-active) {
   border: 1px solid var(--lightink-border);
   background: var(--lightink-surface-paper, var(--lightink-bg-elevated));
 }

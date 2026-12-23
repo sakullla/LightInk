@@ -133,6 +133,10 @@ export interface ComicToolbarLabels {
   readonly bookmarks?: string;
   /** 顶栏排版/阅读设置入口（与文字/PDF 阅读器一致）。 */
   readonly typography?: string;
+  /** R9：桌面分屏伴读笔记入口。 */
+  readonly companion?: string;
+  /** R2：统一设置中心入口。 */
+  readonly settings?: string;
   readonly toggleChrome: string;
   readonly imageDecodeFailed: string;
   readonly nestedArchive: string;
@@ -219,6 +223,11 @@ export interface CbzRenderOptions {
    * 未注入时按钮为无操作。
    */
   readonly onOpenTypography?: () => void;
+  /** R9：桌面分屏伴读开关（缺省时不渲染按钮）。 */
+  readonly onToggleCompanion?: () => void;
+  readonly isCompanionOpen?: () => boolean;
+  /** R2：顶栏设置中心入口（缺省时不渲染按钮）。 */
+  readonly onOpenSettings?: () => void;
   /**
    * 宿主外部浮层（书签/标注侧栏、排版浮层等）是否处于打开态；返回 true 时
    * 漫画 chrome 自动隐藏暂停，防止浮层打开期间顶底栏突然收起。

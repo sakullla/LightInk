@@ -342,16 +342,21 @@ export class TabManager {
   }
 
   /** 新建未命名标签。快照键含跨会话唯一 token，避免复用覆盖崩溃草稿。 */
-  async newTab(initialMarkdown = '', options: { unsaved?: boolean } = {}): Promise<MarkdownTabState> {
+  async newTab(
+    initialMarkdown = '',
+    options: { unsaved?: boolean; title?: string; activate?: boolean } = {},
+  ): Promise<MarkdownTabState> {
     this.untitledCounter += 1;
     const format =
       this.deps.formatUntitledTitle ?? ((n: number) => `未命名-${n}`);
+    const customTitle = options.title?.trim() ?? '';
     const tab = await this.createTab({
       filePath: null,
-      title: format(this.untitledCounter),
+      title: customTitle !== '' ? customTitle : format(this.untitledCounter),
       syntheticId: `untitled-${newUntitledToken()}`,
       initialMarkdown,
       lastSavedMarkdown: options.unsaved ? '' : initialMarkdown,
+      activate: options.activate,
     });
     if (tab.dirty) this.scheduleSnapshot(tab, initialMarkdown);
     return tab;
@@ -399,7 +404,11 @@ export class TabManager {
    * 打开前检测崩溃快照：比磁盘新则询问是否恢复（恢复内容载入编辑器
    * 且保持脏标记，直到用户保存）。
    */
-  async openFile(path?: string): Promise<MarkdownTabState | null> {
+  async openFile(
+    path?: string,
+    options: { activate?: boolean } = {},
+  ): Promise<MarkdownTabState | null> {
+    const activate = options.activate !== false;
     const openedPromise =
       path !== undefined
         ? openPathFlow(this.deps.roundtrip, path)
@@ -418,7 +427,9 @@ export class TabManager {
       (t): t is MarkdownTabState => t.kind === 'markdown' && t.filePath === opened.path,
     );
     if (existing !== undefined) {
-      this.switchTab(existing.id);
+      if (activate) {
+        this.switchTab(existing.id);
+      }
       this.deps.onFileOpened?.(opened.path);
       return existing;
     }
@@ -446,6 +457,7 @@ export class TabManager {
       initialMarkdown: content,
       // 恢复的内容与磁盘不同 → 通过比较自然得到 dirty = true。
       lastSavedMarkdown: opened.content,
+      activate,
     });
     // R13：记录磁盘 stat 作为外部变更检测基线（失败则放弃检测，不阻塞打开）。
     await this.recordBaseline(tab);
@@ -1061,6 +1073,7 @@ export class TabManager {
     syntheticId: string;
     initialMarkdown: string;
     lastSavedMarkdown: string;
+    activate?: boolean;
   }): Promise<MarkdownTabState> {
     this.counter += 1;
     const id = `tab-${this.counter}`;
@@ -1128,6 +1141,11 @@ export class TabManager {
     };
     this.tabs.push(tab);
     this.setSaveStatus(id, tab.dirty ? 'dirty' : 'saved');
+    if (args.activate === false) {
+      host.style.display = 'none';
+      this.notifyChanged();
+      return tab;
+    }
     this.switchTab(id);
     // Immersive shell R4: after mount, place caret so typing can start without a click.
     tab.editor.focus();

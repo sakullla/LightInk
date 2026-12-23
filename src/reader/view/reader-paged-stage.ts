@@ -368,6 +368,9 @@ export function setupReaderPagedStage(ctx: ReaderViewContext): ReaderPagedStageS
       onOpenTypography: () => {
         ctx.chrome.openTypographyPanel();
       },
+      onToggleCompanion: ctx.deps.onToggleCompanion,
+      isCompanionOpen: () => ctx.companionActive || ctx.deps.isCompanionActive?.() === true,
+      onOpenSettings: ctx.deps.onOpenSettings,
       // ADR-5：书签/标注侧栏或排版/助手浮层打开期间暂停漫画顶底栏自动隐藏。
       isExternalOverlayOpen: () => ctx.chrome.isExternalOverlayOpen(),
       isPageBookmarked: (page) =>

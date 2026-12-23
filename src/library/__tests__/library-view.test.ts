@@ -4171,6 +4171,7 @@ describe('LibraryView whole-book translation entry (R3)', () => {
     const controller = {
       launch: vi.fn(async (): Promise<'completed'> => 'completed'),
       cancel: vi.fn(),
+      hasRunning: vi.fn(() => false),
       statusFor: vi.fn((): null => null),
       subscribe: vi.fn(() => (): void => undefined),
       destroy: vi.fn(),

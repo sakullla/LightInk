@@ -7,6 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { translate } from '../../i18n/messages.js';
 
 import {
   CONCEAL_PAGE_BACKGROUND_EVENT,
@@ -714,6 +715,29 @@ describe('conceal controller R2 boss key updates', () => {
     const same = await h.controller.updateBossKeys('Alt+Z', 'Alt+Z');
     expect(same.secondaryError).toBe('与老板键 1 相同');
     expect(h.client.calls.filter((c) => c.cmd === 'conceal_register_boss_keys')).toHaveLength(0);
+  });
+
+  it('uses localized English pre-validation messages when deps.t is injected (R11)', async () => {
+    const h = makeHarness();
+    const localized = createConcealController({
+      client: h.client,
+      prefs: defaultConcealPrefs(false),
+      persist: (next) => next,
+      doc: document,
+      getActiveReaderChrome: () => null,
+      measureTopZone: () => null,
+      measureBottomZone: () => null,
+      getViewportHeight: () => 800,
+      fallbackTopHeight: 48,
+      fallbackBottomHeight: 40,
+      onNotice: () => undefined,
+      t: (key) => translate('en', key),
+    });
+    const empty = await localized.updateBossKeys('', 'Alt+X');
+    expect(empty.primaryError).toBe(translate('en', 'conceal.bossKeyEmpty'));
+    const same = await localized.updateBossKeys('Alt+Z', 'Alt+Z');
+    expect(same.secondaryError).toBe(translate('en', 'conceal.bossKeySame'));
+    localized.dispose();
   });
 
   it('persists new combos only after a successful registration', async () => {

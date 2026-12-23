@@ -886,9 +886,6 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
   };
 
   const openAssistantPanel = (): void => {
-    if (!aiConfigured) {
-      return;
-    }
     closeChromePanel();
     if (ctx.sessionAnnotation.sidebarVisibility().visible) {
       ctx.annotation.setSidebarVisible(false);
@@ -1553,7 +1550,11 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       touchMode: readerChromeTouchMode(),
       locale: ctx.t('reader.chrome.bookmark') === 'Bookmark' ? 'en' : 'zh-CN',
       labels: readerChromeCopy(ctx.t),
-      assistantAvailable: () => aiConfigured,
+      // R3：未配置 AI 时阅读器顶栏入口保持温和可见（点击进入配置向导），与书架/编辑器一致。
+      assistantAvailable: () => true,
+      assistantConfigured: () => aiConfigured,
+      onToggleCompanion: ctx.deps.onToggleCompanion,
+      onOpenSettings: ctx.deps.onOpenSettings,
       onDestroy: () => {
         if (typeof document !== 'undefined') {
           document.removeEventListener(ASSISTANT_AI_CONFIGURED_EVENT, onAiConfigured);

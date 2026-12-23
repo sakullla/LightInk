@@ -416,17 +416,23 @@ describe('about 对话框', () => {
     expect(document.querySelector('.lightink-update-overlay')).not.toBeNull();
     expect(destroySpy).not.toHaveBeenCalled();
 
-    // 安装完成并关闭更新详情后，移交的 updateService 在 onClose 时统一销毁。
+    // 安装完成进入 restarting 阶段：顶部 × 按钮同样被禁用锁定，不会误关弹窗或销毁 updateService。
     finishInstall();
     await flushMicrotasks();
     expect(relaunchApp).toHaveBeenCalledTimes(1);
+    expect(ownedService.getState().installStage).toBe('restarting');
 
     const dismissBtn = updateOverlay?.querySelector<HTMLButtonElement>(
       '[data-update-action="dismiss"]',
     );
+    expect(dismissBtn?.disabled).toBe(true);
     dismissBtn?.click();
-    expect(document.querySelector('.lightink-update-overlay')).toBeNull();
-    expect(sibling.inert).toBeFalsy();
+    expect(document.querySelector('.lightink-update-overlay')).not.toBeNull();
+    expect(destroySpy).not.toHaveBeenCalled();
+
+    // 测试收尾：清理锁定中的测试覆盖层与所有权。
+    updateOverlay?.remove();
+    ownedService.destroy();
     expect(destroySpy).toHaveBeenCalledTimes(1);
   });
 

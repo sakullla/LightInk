@@ -94,8 +94,12 @@ export interface ReaderChromeLabels {
   readonly typography: string;
   readonly bookmark: string;
   readonly search: string;
-  /** AI 助手面板入口（R5；仅 AI 已配置时渲染）。 */
+  /** AI 助手面板入口（R3/R5）。 */
   readonly assistant: string;
+  /** R9 桌面分屏伴读笔记入口。 */
+  readonly companion: string;
+  /** R2 统一设置中心入口。 */
+  readonly settings: string;
   /** R8 沉浸式阅读显式切换入口。 */
   readonly immersive: string;
   /** Markdown immersive chrome: enter in-place edit (not desktop workspace). */
@@ -167,6 +171,8 @@ export const READER_CHROME_LABELS: Record<ReaderChromeLocale, ReaderChromeLabels
     bookmark: 'Bookmark',
     search: 'Search',
     assistant: 'Assistant',
+    companion: 'Companion Notes',
+    settings: 'Settings',
     immersive: 'Immersive',
     edit: 'Edit',
     done: 'Done',
@@ -184,6 +190,8 @@ export const READER_CHROME_LABELS: Record<ReaderChromeLocale, ReaderChromeLabels
     bookmark: '书签',
     search: '搜索',
     assistant: '助手',
+    companion: '伴读笔记',
+    settings: '设置',
     immersive: '沉浸',
     edit: '编辑',
     done: '完成',
@@ -267,11 +275,17 @@ export interface ReaderChromeDeps {
   onJumpToPage?: (page: number) => void;
   /** R8/R9：桌面分屏伴读开启时，中央单击不误触收起顶底栏。 */
   isCompanionOpen?: () => boolean;
+  /** R9：桌面端顶栏伴读笔记开关（缺省时不渲染按钮）。 */
+  onToggleCompanion?: () => void;
+  /** R2：顶栏统一设置中心入口（缺省时不渲染按钮）。 */
+  onOpenSettings?: () => void;
   /**
    * AI 助手入口：密钥未配置时为假，按钮自摘除。
    * 省略时保持显示，便于 chrome 单测。
    */
   assistantAvailable?: () => boolean;
+  /** R3：AI 助手是否已完成配置；false 时按钮保留温和可见态（.is-unconfigured）。 */
+  assistantConfigured?: () => boolean;
   /**
    * Markdown immersive chrome only. When set, a top-bar 编辑/完成 control
    * is added; EPUB/PDF/comic chrome omit these deps and stay unchanged.
@@ -636,6 +650,16 @@ export function createReaderChrome(
     assistant: [
       { kind: 'path', d: 'm12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z' },
     ],
+    companion: [
+      { kind: 'path', d: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm8 2v10' },
+    ],
+    settings: [
+      { kind: 'circle', cx: 12, cy: 12, r: 3 },
+      {
+        kind: 'path',
+        d: 'M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+      },
+    ],
     immersive: [
       { kind: 'path', d: 'M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4' },
     ],
@@ -688,8 +712,8 @@ export function createReaderChrome(
       button.setAttribute('aria-haspopup', 'dialog');
       button.setAttribute('aria-expanded', 'false');
     }
-    if (action === 'bookmark' || action === 'immersive') {
-      // 开关按钮：aria-pressed 承载两态（is-bookmarked 类只是视觉态）。
+    if (action === 'bookmark' || action === 'immersive' || action === 'companion') {
+      // 开关按钮：aria-pressed 承载两态（is-bookmarked / is-active 类只是视觉态）。
       button.setAttribute('aria-pressed', 'false');
     }
     applyButtonLayout(button, touchMode);
@@ -703,6 +727,10 @@ export function createReaderChrome(
   const bookmarkButton = makeButton('bookmark', labels.bookmark);
   const searchButton = makeButton('search', labels.search);
   const assistantButton = makeButton('assistant', labels.assistant);
+  const companionButton =
+    typeof deps.onToggleCompanion === 'function' ? makeButton('companion', labels.companion) : null;
+  const settingsButton =
+    typeof deps.onOpenSettings === 'function' ? makeButton('settings', labels.settings) : null;
   const immersiveButton = makeButton('immersive', labels.immersive);
   const drag = document.createElement('div');
   drag.className = 'lightink-reader-chrome-drag';
@@ -721,6 +749,8 @@ export function createReaderChrome(
     bookmarkButton,
     searchButton,
     assistantButton,
+    ...(companionButton !== null ? [companionButton] : []),
+    ...(settingsButton !== null ? [settingsButton] : []),
     immersiveButton,
   );
   if (touchMode) {
@@ -985,11 +1015,18 @@ export function createReaderChrome(
       bookmarkButton,
       searchButton,
       assistantButton,
+      ...(companionButton !== null ? [companionButton] : []),
+      ...(settingsButton !== null ? [settingsButton] : []),
       immersiveButton,
     ]) {
       button.hidden = !barShown;
     }
     immersiveButton.setAttribute('aria-pressed', barShown ? 'false' : 'true');
+    if (companionButton !== null) {
+      const companionActive = deps.isCompanionOpen?.() === true;
+      companionButton.setAttribute('aria-pressed', companionActive ? 'true' : 'false');
+      companionButton.classList.toggle('is-active', companionActive);
+    }
     barTitle.hidden = !barShown || barTitle.dataset.hasTitle === 'false';
     if (editButton !== null) {
       const editing = deps.markdownEditing?.() === true;
@@ -1013,13 +1050,18 @@ export function createReaderChrome(
     if (concealToggle !== null) {
       concealToggle.hidden = !barShown;
     }
-    // 助手未配置时自摘除，配置后挂回 tools（位于沉浸按钮之前）。
+    // 助手未配置时：当 assistantAvailable 返回 false 则自摘除；否则温和可见并用
+    // .is-unconfigured / data-ai-configured 标记未配置态（R3）。
     const assistantOn = deps.assistantAvailable?.() !== false;
+    const assistantReady = deps.assistantConfigured?.() !== false;
     assistantButton.hidden = !barShown || !assistantOn;
+    assistantButton.classList.toggle('is-unconfigured', !assistantReady);
+    assistantButton.dataset.aiConfigured = assistantReady ? 'true' : 'false';
     if (!assistantOn) {
       assistantButton.remove();
     } else if (!tools.contains(assistantButton)) {
-      tools.insertBefore(assistantButton, immersiveButton);
+      const anchorBefore = companionButton ?? settingsButton ?? immersiveButton;
+      tools.insertBefore(assistantButton, anchorBefore);
     }
   };
 
@@ -1347,6 +1389,17 @@ export function createReaderChrome(
     event.preventDefault();
     event.stopPropagation();
     deps.openAssistant?.();
+  });
+  companionButton?.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    deps.onToggleCompanion?.();
+    syncDom();
+  });
+  settingsButton?.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    deps.onOpenSettings?.();
   });
   immersiveButton.addEventListener('click', (event) => {
     event.preventDefault();

@@ -92,10 +92,21 @@ import {
 } from './ui/editor-empty-state.js';
 import type { MarkdownAnnotationHost } from './reader/markdown-annotations.js';
 import {
+  filterAnnotations,
   mergeAnnotations,
   parseAnnotations,
   serializeAnnotations,
 } from './reader/annotations.js';
+import {
+  isPortableBookId,
+  navigateBookDeepLink,
+} from './reader/book-deep-link.js';
+import { getTodayReadingMs } from './reader/reading-stats.js';
+import {
+  createCompanionNotesController,
+  isCompanionPaneTarget,
+  type CompanionNotesController,
+} from './reader/companion-notes.js';
 import { type RemoteOpenResult } from './reader/sources/remote-source.js';
 import type { ReaderTarget, RemoteReaderTarget } from './reader/sources/types.js';
 import { readerLoadErrorDetail } from './reader/error-message.js';
@@ -256,9 +267,14 @@ import { installWindowCloseProtection, type CloseToTrayDecision } from './ui/win
 import { libraryClient, type ManagedItemLocation } from './library/library-client.js';
 import {
   bindLibraryProgress,
+  loadLibraryProgressAlias,
   migrateLibraryProgressAliases,
   saveLibraryProgressAlias,
 } from './library/library-progress.js';
+import type {
+  SettingsSectionId,
+  SettingsUpdateCheckResult,
+} from './library/library-manage.js';
 import {
   createLibraryView,
   type LibraryOpenProgress,
@@ -306,10 +322,30 @@ import {
 } from './ui/help-guide.js';
 import {
   OPEN_ABOUT_EVENT,
+  PROJECT_REPOSITORY_URL,
   buildAboutDialogLabels,
   openAboutDialog,
+  resolveAppVersion,
   type AboutDialogHandle,
 } from './ui/about-dialog.js';
+import {
+  loadGeneralPrefs,
+  saveGeneralPrefs,
+  shouldCloseToTray,
+  shouldKeepTray,
+  type GeneralPrefs,
+} from './ui/general-prefs.js';
+import {
+  createUpdateService,
+  type UpdateAvailableInfo,
+} from './ui/update-service.js';
+import {
+  defaultUpdateDialogLabels,
+  mountUpdateBanner,
+  openUpdateDialog,
+  type UpdateBannerHandle,
+  type UpdateDialogHandle,
+} from './ui/update-dialog.js';
 import {
   createBoundVersionActions,
   showVersionsModal,
@@ -321,9 +357,11 @@ import './ui/theme.css';
 import './ui/toast.css';
 import './ui/tooltip.css';
 import './ui/help-guide.css';
+import './ui/update-dialog.css';
 import './ui/command-palette.css';
 import './ui/window-titlebar.css';
 import './ui/tabbar.css';
+import './reader/companion-notes.css';
 import './library/library.css';
 import './conceal/conceal.css';
 import './sync/sync-panel.css';
@@ -581,17 +619,29 @@ function applyLocaleChrome(): void {
     },
   });
 }
+function syncRustAppLocale(locale: 'en' | 'zh-CN'): void {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  void invoke<void>('set_app_locale', { locale }).catch(() => undefined);
+}
+
 applyLocaleChrome();
+syncRustAppLocale(i18n.locale);
 
 function refreshLocalizedSurfaces(revealMenu = false): void {
   applyLocaleChrome();
+  syncRustAppLocale(i18n.locale);
   shell?.rebuildMenus();
   if (revealMenu) shell?.revealMenu();
   outline?.retranslate();
   findPanel?.retranslate(findPanelLabels());
   editorEmptyState?.retranslate();
   libraryView?.retranslate();
-  // R2：帮助菜单打开中的指南/关于对话框随语言切换重渲染（已关闭则空操作）。
+  companionNotes?.retranslate();
+  // R1/R2：打开中的更新提示条、更新弹窗、指南/关于对话框随语言切换重渲染。
+  updateBanner?.retranslate();
+  updateDialog?.retranslate();
   helpGuideDialog?.retranslate();
   aboutDialog?.retranslate();
   syncOpenReaderConcealBars();
@@ -763,6 +813,149 @@ let markdownEditSaving = false;
 // Cold start is the reader cover wall, not the Markdown editor.
 workspace.enterReaderHome();
 
+// ── R2：通用偏好（启动表面 + 独立关闭到托盘，彻底解耦自摸鱼模块） ──────
+let generalPrefs: GeneralPrefs = loadGeneralPrefs(window.localStorage, { mobile: isAndroidApp });
+
+// ── R1：应用内更新服务、非阻塞提示条与详情弹窗 ────────────────────────────
+let updateDialog: UpdateDialogHandle | null = null;
+let updateBanner: UpdateBannerHandle | null = null;
+
+async function guardBeforeUpdateRestart(): Promise<'proceed' | 'cancel'> {
+  // 1. 先检查未保存的 Markdown 文稿（含伴读右栏已同步到 TabManager 的草稿）。
+  commitAllSourceModes();
+  const dirtyTabs = (manager?.tabList ?? []).filter(
+    (tab): tab is MarkdownTabState => tab.kind === 'markdown' && tab.dirty,
+  );
+  if (dirtyTabs.length > 0) {
+    const action = await showExitConfirmation(
+      document,
+      dirtyTabs.map((tab) => tab.title),
+      {
+        title: i18n.t('dialog.exit.title'),
+        message: (documents) => i18n.t('dialog.exit.message', { documents }),
+        saveAll: i18n.t('dialog.exit.saveAll'),
+        discardAll: i18n.t('dialog.exit.discardAll'),
+        cancel: i18n.t('dialog.cancel'),
+      },
+    );
+    if (action === 'cancel') {
+      return 'cancel';
+    }
+    if (action === 'save') {
+      for (const tab of dirtyTabs) {
+        const saved = await manager.saveTab(tab.id);
+        if (!saved || tab.dirty) {
+          return 'cancel';
+        }
+      }
+    }
+  }
+  // 2. 再检查进行中的 WebDAV 同步或整本翻译，避免静默中断写入。
+  const syncRunning = applicationStateSync?.isRunning() === true;
+  const translationRunning = bookTranslationController?.hasRunning() === true;
+  if (syncRunning || translationRunning) {
+    const messageKey =
+      syncRunning && translationRunning
+        ? 'update.restartGuard.syncAndTranslation'
+        : syncRunning
+          ? 'update.restartGuard.sync'
+          : 'update.restartGuard.translation';
+    const choice = await showConfirmDialog(document, {
+      title: i18n.t('update.restartGuard.title'),
+      message: i18n.t(messageKey),
+      buttons: [
+        { id: 'wait', label: i18n.t('update.restartGuard.wait'), kind: 'primary' },
+        { id: 'continue', label: i18n.t('update.restartGuard.continue'), kind: 'danger' },
+      ],
+      cancelId: 'wait',
+    });
+    if (choice !== 'continue') {
+      return 'cancel';
+    }
+  }
+  return 'proceed';
+}
+
+const updateService = createUpdateService({
+  storage: window.localStorage,
+  beforeRestart: guardBeforeUpdateRestart,
+});
+
+function openUpdateDetailsDialog(update?: UpdateAvailableInfo): void {
+  updateDialog?.destroy();
+  updateDialog = openUpdateDialog(document, {
+    service: updateService,
+    update,
+    labels: () => defaultUpdateDialogLabels(i18n.locale),
+    onClose: () => {
+      updateDialog = null;
+    },
+  });
+}
+
+updateBanner = mountUpdateBanner(document, {
+  service: updateService,
+  labels: () => defaultUpdateDialogLabels(i18n.locale),
+  onOpenDetails: (update) => openUpdateDetailsDialog(update),
+});
+
+// ── R2：统一设置中心来源表面记忆与原路返回 ────────────────────────────────
+let settingsReturnState: { readonly surface: 'shelf' | 'reader' | 'editor' } | null = null;
+
+async function openUnifiedSettings(sectionId?: SettingsSectionId): Promise<void> {
+  if (!libraryView?.isSettingsOpen()) {
+    settingsReturnState = { surface: workspace.snapshot().surface };
+  }
+  if (companionNotes?.isOpen()) {
+    await companionNotes.close();
+  }
+  workspace.returnToShelf();
+  const view = ensureLibraryView();
+  await view.openSettings(sectionId);
+}
+
+function returnFromUnifiedSettings(): void {
+  const origin = settingsReturnState;
+  settingsReturnState = null;
+  if (origin?.surface === 'editor' && !isAndroidApp) {
+    void libraryView?.closeSettings();
+    workspace.enterEditor();
+    return;
+  }
+  if (origin?.surface === 'reader' && activeReaderTab() !== null) {
+    void libraryView?.closeSettings();
+    workspace.openBook();
+    workspace.enterReader();
+    return;
+  }
+  void libraryView?.closeSettings();
+}
+
+// ── R9：桌面分屏伴读控制器（在 shell 创建后挂载） ─────────────────────────
+let companionNotes: CompanionNotesController | null = null;
+// 跟踪各 reader 标签当前打开书籍的可移植 ID 与标题（供 R9 伴读与 R10 深链使用）。
+const readerBookMetaByTabId = new Map<
+  string,
+  { readonly bookId: string | null; readonly bookTitle: string; readonly progressId?: string | null }
+>();
+// 缓存按 contentHash 统计的标注/书签数（供 R4/R8 作品详情抽屉展示）。
+const bookAnnotationCounts = new Map<string, { readonly annotations: number; readonly bookmarks: number }>();
+
+function recordAnnotationCounts(contentHash: string, json: string): void {
+  if (contentHash === '') return;
+  const live = filterAnnotations(parseAnnotations(json));
+  let annotations = 0;
+  let bookmarks = 0;
+  for (const entry of live) {
+    if (entry.kind === 'bookmark') {
+      bookmarks += 1;
+    } else {
+      annotations += 1;
+    }
+  }
+  bookAnnotationCounts.set(contentHash, { annotations, bookmarks });
+}
+
 // ── 摸鱼（书架与阅读器隐蔽阅读，R1–R10/R13/R14）前端接线 ────────────────
 // 位置说明：conceal 控制器在 workspace 创建后、任何表面应用/书架创建之前
 // 初始化——applyWorkspaceState 与 ensureLibraryView 经下面的可空句柄安全引用。
@@ -773,6 +966,31 @@ const concealPrefsInitial: ConcealPrefs = loadConcealPrefs(window.localStorage, 
 const concealClient = createConcealClient({ isAndroid: () => isAndroidApp });
 let concealController: ConcealController | null = null;
 let concealTrayAvailable = false;
+
+/** R2：统一托盘生命周期同步（通用关闭到托盘与摸鱼总开关完全解耦）。 */
+async function syncTrayLifecycle(): Promise<void> {
+  if (!concealClient.isEnabled()) {
+    return;
+  }
+  const keepTray = shouldKeepTray(generalPrefs, concealPrefsCurrent().enabled);
+  if (keepTray) {
+    try {
+      await concealClient.ensureTray();
+      concealTrayAvailable = true;
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.warn('[lightink/tray] ensure tray failed', error);
+    }
+    return;
+  }
+  try {
+    await concealClient.removeTray();
+    concealTrayAvailable = false;
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.warn('[lightink/tray] remove tray failed', error);
+  }
+}
 
 /** 活动 reader 标签的 chrome（R7 接管通道 + zones 测量；多标签取当前活动者）。 */
 function getActiveReaderChrome() {
@@ -1159,30 +1377,18 @@ async function applyConcealEnabled(enabled: boolean): Promise<void> {
       // eslint-disable-next-line no-console
       console.warn('[lightink/conceal] boss keys not re-registered', registered);
     }
-    try {
-      await concealClient.ensureTray();
-      concealTrayAvailable = true;
-    } catch (error) {
-      // eslint-disable-next-line no-console
-      console.warn('[lightink/conceal] ensure tray failed', error);
-    }
+    await syncTrayLifecycle();
     return;
   }
-  // 关闭路径：先停输入层，再撤窗口效果已由控制器完成；这里注销老板键、
-  // 摘托盘，失败只记日志（开关已关，下次启动不再回摆）。
+  // 关闭路径：注销老板键；托盘生命周期走统一 syncTrayLifecycle（若通用
+  // 「关闭到托盘」开启，关闭摸鱼总开关绝不摘除托盘）。
   try {
     await concealClient.unregisterBossKeys();
   } catch (error) {
     // eslint-disable-next-line no-console
     console.warn('[lightink/conceal] unregister boss keys failed', error);
   }
-  try {
-    await concealClient.removeTray();
-    concealTrayAvailable = false;
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.warn('[lightink/conceal] remove tray failed', error);
-  }
+  await syncTrayLifecycle();
 }
 
 /** 只补阅读器顶栏。书架摸鱼设置仍走 concealManageDeps，文案不在这里改写。 */
@@ -1242,6 +1448,7 @@ async function initConceal(): Promise<void> {
     getViewportHeight: () => window.innerHeight,
     fallbackTopHeight: 48,
     fallbackBottomHeight: 40,
+    t: (key) => i18n.t(key),
     onNotice: (kind: ConcealNoticeKind, reason?: string) => {
       const text = i18n.t(CONCEAL_NOTICE_KEYS[kind], { reason: reason ?? '' });
       void showAppAlert(text);
@@ -1270,21 +1477,21 @@ async function initConceal(): Promise<void> {
   }
   const status = await concealClient.getStatus();
   concealTrayAvailable = status.trayAvailable;
-  // R15：启动时沿用已存总开关——上次关闭后本次启动不注册老板键、摘除
-  // setup 期已建的托盘，DOM 与窗口效果也不重放（已存偏好原样保留）。
+  // R2/R15：托盘由 shouldKeepTray(generalPrefs, conceal.enabled) 统一管控；
+  // 摸鱼总开关关闭时仅注销老板键，不强行摘除通用托盘。
   concealClient.setConcealActive(concealPrefsInitial.enabled);
   if (!concealPrefsInitial.enabled) {
     try {
       await concealClient.unregisterBossKeys();
-      await concealClient.removeTray();
-      concealTrayAvailable = false;
     } catch (error) {
       // eslint-disable-next-line no-console
       console.warn('[lightink/conceal] startup disable cleanup failed', error);
     }
+    await syncTrayLifecycle();
     concealController.init();
     return;
   }
+  await syncTrayLifecycle();
   const registered = await concealClient.registerBossKeys({
     primary: concealPrefsInitial.bossPrimary,
     secondary: concealPrefsInitial.bossSecondary,
@@ -1878,6 +2085,9 @@ function onLibraryVisibilityChange(visible: boolean): void {
 }
 
 workspace.subscribe((state) => {
+  if (state.surface !== 'reader' && companionNotes?.isOpen()) {
+    void companionNotes.close();
+  }
   applyWorkspaceState(state);
   shell?.rebuildMenus();
   // R1：效果只在 shelf/reader 生效；表面应用完成后再同步（DOM 就绪可测 zones）。
@@ -1885,6 +2095,8 @@ workspace.subscribe((state) => {
   if (state.surface === 'reader') {
     syncOpenReaderConcealBars();
   }
+  // R11：非编辑态暂停外部文件变更轮询；切回编辑器时立即补检一次。
+  syncExternalChangePolling(state.surface === 'editor');
 });
 
 function syncNativeWindowChrome(state: WorkspaceSnapshot = workspace.snapshot()): void {
@@ -1955,7 +2167,30 @@ function libraryItemIdForTarget(target: ReaderTarget): string {
 const managedItemIdsByPath = new Map<string, string>();
 
 function bindOpenedBookProgress(progressId: string, target: ReaderTarget): void {
-  saveLibraryProgressAlias(syncableStorage, libraryItemIdForTarget(target), progressId);
+  const itemId = libraryItemIdForTarget(target);
+  saveLibraryProgressAlias(syncableStorage, itemId, progressId);
+  const tab = manager?.tabList.find(
+    (candidate): candidate is ReaderTabState =>
+      candidate.kind === 'reader' &&
+      ((target.kind === 'remote' &&
+        candidate.target.kind === 'remote' &&
+        candidate.target.itemId === target.itemId) ||
+        (target.kind === 'local' &&
+          candidate.target.kind === 'local' &&
+          candidate.target.path === target.path)),
+  );
+  if (tab !== undefined) {
+    const existing = readerBookMetaByTabId.get(tab.id);
+    const portableId =
+      (isPortableBookId(existing?.bookId) ? existing?.bookId : null) ??
+      (isPortableBookId(itemId) ? itemId : null) ??
+      (isPortableBookId(progressId) ? progressId : null);
+    readerBookMetaByTabId.set(tab.id, {
+      bookId: portableId,
+      bookTitle: existing?.bookTitle ?? tab.title,
+      progressId,
+    });
+  }
 }
 
 function rememberManagedRecent(documentId: string): void {
@@ -2120,6 +2355,15 @@ async function openLibraryItem(
       throw new Error(i18n.t('reader.loadFailed', { detail: item.title }));
     }
     if (tab.kind === 'reader') {
+      const portableId =
+        (isPortableBookId(item.id) ? item.id : null) ??
+        (isPortableBookId(item.blobHash) ? item.blobHash : null) ??
+        loadLibraryProgressAlias(syncableStorage, item.id);
+      readerBookMetaByTabId.set(tab.id, {
+        bookId: isPortableBookId(portableId) ? portableId : null,
+        bookTitle: cleanBookTitle || item.title,
+        progressId: loadLibraryProgressAlias(syncableStorage, item.id),
+      });
       workspace.openBook();
     } else if (isMarkdownTab(tab)) {
       applyMarkdownOpenSurface(workspace, isImmersiveMarkdownPlatform());
@@ -2127,7 +2371,7 @@ async function openLibraryItem(
     return;
   }
   const acquisition = request.acquisition;
-  if (acquisition === undefined) throw new Error('没有可用的获取链接');
+  if (acquisition === undefined) throw new Error(i18n.t('library.error.noAcquisition'));
   if (!isTauriRuntime()) {
     const filename = acquisitionFileName(item, acquisition);
     const onDownloadProgress = (loaded: number, total?: number): void => {
@@ -2190,6 +2434,11 @@ async function openLibraryItem(
       mimeType: opened.mimeType ?? acquisition.mediaType ?? 'application/octet-stream',
     };
     const tab = await manager.openReader(target);
+    readerBookMetaByTabId.set(tab.id, {
+      bookId: isPortableBookId(item.id) ? item.id : null,
+      bookTitle: cleanBookTitle || item.title,
+      progressId: loadLibraryProgressAlias(syncableStorage, item.id),
+    });
     // openReader switches to an existing identity. The newly opened backend
     // handle is redundant in that case and must be released immediately.
     if (tab.target.kind !== 'remote' || tab.target.resourceId !== opened.resourceId) {
@@ -2838,6 +3087,7 @@ function createExportDeps(
     // R1/T6：macOS 平台判断——原生 createPDF 失败时不回退 window.print。
     isMacOS: () => isMac,
     getUnsafeCssErrorMessage: () => i18n.t('error.exportUnsafeCss'),
+    t: (key, vars) => i18n.t(key, vars),
     reportError: reportExportError,
   };
 }
@@ -2914,6 +3164,9 @@ shell = createAppShell(
       fetchAssistantConfigured: async () => (await invokeAiTranslateConfig()).configured,
     }),
     onOpenCommandPalette: () => openCommandPalette('commands'),
+    onOpenSettings: () => {
+      void openUnifiedSettings();
+    },
     onEnterReaderHome: () => {
       workspace.enterReaderHome();
       if (isAndroidApp || isTouchPrimary) {
@@ -3039,19 +3292,10 @@ shell = createAppShell(
     onToggleStatusBar: () => {
       statusBar?.toggle();
     },
-    // 纸墨工作室 §3.10：纸卡模式开关（视图菜单勾选项；默认开）。切换即改写
-    // 全部已挂载的 Markdown 版心宿主（reader 版心带 --reader 修饰，排除）；
-    // 此后新挂载的编辑器由 mountEditor 的 applyPaperCardPreference 读同一偏好。
-    isPaperCardEnabled: () => resolvePaperCardEnabled(window.localStorage),
+    // 纸墨工作室 §3.10 + R11：纸卡模式偏好迁移至 syncableStorage（纳入跨设备白名单同步）。
+    isPaperCardEnabled: () => resolvePaperCardEnabled(syncableStorage),
     onTogglePaperCard: () => {
-      const next = !resolvePaperCardEnabled(window.localStorage);
-      savePaperCardEnabled(window.localStorage, next);
-      const hosts = document.querySelectorAll<HTMLElement>(
-        '.lightink-tab-host:not(.lightink-tab-host--reader)',
-      );
-      for (const host of Array.from(hosts)) {
-        applyPaperCardClass(host, next);
-      }
+      setPaperCardEnabled(!resolvePaperCardEnabled(syncableStorage));
     },
     onToggleFullscreen: () => {
       void enterOrExitFullscreen();
@@ -3100,6 +3344,178 @@ shell = createAppShell(
 );
 syncNativeWindowChrome();
 
+function applyPaperCardToOpenHosts(enabled: boolean): void {
+  const hosts = document.querySelectorAll<HTMLElement>(
+    '.lightink-tab-host:not(.lightink-tab-host--reader)',
+  );
+  for (const host of Array.from(hosts)) {
+    applyPaperCardClass(host, enabled);
+  }
+}
+
+function setPaperCardEnabled(enabled: boolean): void {
+  savePaperCardEnabled(syncableStorage, enabled);
+  applyPaperCardToOpenHosts(enabled);
+}
+
+function resolvePortableBookIdForTab(tab: ReaderTabState | null): string | null {
+  if (tab === null) return null;
+  const meta = readerBookMetaByTabId.get(tab.id);
+  if (isPortableBookId(meta?.bookId)) {
+    return meta.bookId;
+  }
+  const targetId = libraryItemIdForTarget(tab.target);
+  if (isPortableBookId(targetId)) {
+    return targetId;
+  }
+  const alias = loadLibraryProgressAlias(syncableStorage, targetId);
+  if (isPortableBookId(alias)) {
+    return alias;
+  }
+  if (isPortableBookId(meta?.progressId)) {
+    return meta.progressId;
+  }
+  return null;
+}
+
+function resolveCompanionBookContext(): { bookId: string; bookTitle: string } | null {
+  const tab = activeReaderTab();
+  if (tab === null) return null;
+  const meta = readerBookMetaByTabId.get(tab.id);
+  const bookTitle = meta?.bookTitle || tab.title;
+  const bookId =
+    resolvePortableBookIdForTab(tab) ??
+    `reader-session:${tab.target.kind === 'remote' ? tab.target.itemId : tab.title}`;
+  return { bookId, bookTitle };
+}
+
+companionNotes = createCompanionNotesController({
+  mainRow: shell.mainRow,
+  resizer: shell.companionResizer,
+  pane: shell.companionPane,
+  storage: window.localStorage,
+  isAndroid: () => isAndroidApp,
+  labels: () => ({
+    title: i18n.t('companion.title'),
+    narrowWindow: i18n.t('companion.narrowWindow'),
+    autoCollapsed: i18n.t('companion.autoCollapsed'),
+    noteTitle: (title) => i18n.t('companion.noteTitle', { title }),
+    newNote: i18n.t('companion.newNote'),
+    openExistingNote: i18n.t('companion.openExistingNote'),
+    selectNote: i18n.t('companion.selectNote'),
+    openFullEditor: i18n.t('companion.openFullEditor'),
+    close: i18n.t('companion.close'),
+    unsaved: i18n.t('companion.unsaved'),
+    resize: i18n.t('companion.resize'),
+  }),
+  listMarkdownTabs: () =>
+    (manager?.tabList ?? [])
+      .filter((t): t is MarkdownTabState => t.kind === 'markdown')
+      .map((t) => ({
+        id: t.id,
+        title: t.title,
+        filePath: t.filePath,
+        dirty: t.dirty,
+        markdown: (() => {
+          try {
+            return t.editor.getMarkdown();
+          } catch {
+            return '';
+          }
+        })(),
+      })),
+  createNoteTab: async (title) => {
+    const tab = await manager.newTab('', { title, activate: false });
+    return {
+      id: tab.id,
+      title: tab.title,
+      filePath: tab.filePath,
+      dirty: tab.dirty,
+      markdown: tab.editor.getMarkdown(),
+    };
+  },
+  openNotePath: async (path) => {
+    const tab = await manager.openFile(path, { activate: false });
+    if (tab === null) return null;
+    return {
+      id: tab.id,
+      title: tab.title,
+      filePath: tab.filePath,
+      dirty: tab.dirty,
+      markdown: tab.editor.getMarkdown(),
+    };
+  },
+  pickExistingNote: async () => {
+    const tab = await manager.openFile(undefined, { activate: false });
+    if (tab === null) return null;
+    return {
+      id: tab.id,
+      title: tab.title,
+      filePath: tab.filePath,
+      dirty: tab.dirty,
+      markdown: tab.editor.getMarkdown(),
+    };
+  },
+  syncTabMarkdown: (tabId, markdown) => {
+    const tab = manager?.tabList.find(
+      (candidate): candidate is MarkdownTabState =>
+        candidate.kind === 'markdown' && candidate.id === tabId,
+    );
+    if (tab === undefined) return;
+    if (tab.editor.getMarkdown() !== markdown) {
+      tab.editor.setMarkdown(markdown);
+    }
+    manager.handleContentChanged(tabId);
+  },
+  mountEditor: async (container, options) => {
+    const [engine] = await Promise.all([
+      import('./editor/index.js'),
+      warmEditorCompanionModules(),
+    ]);
+    return engine.mountEditor(container, {
+      initialMarkdown: options.initialMarkdown,
+      onContentChanged: options.onContentChanged,
+      onLinkNavigate: options.onLinkNavigate,
+      confirmLinkOpen: (href) =>
+        showOpenLinkConfirm(document, href, {
+          title: i18n.t('dialog.link.openTitle'),
+          message: i18n.t('dialog.link.openMessage'),
+          openLabel: i18n.t('dialog.open'),
+          cancelLabel: i18n.t('dialog.cancel'),
+        }),
+    });
+  },
+  onLinkNavigate: (href) => handleLinkNavigation(href),
+  onOpenInFullEditor: (tabId) => {
+    const target = manager?.tabList.find((t) => t.id === tabId);
+    if (target !== undefined) {
+      manager.switchTab(tabId);
+    }
+    workspace.enterEditor();
+  },
+  onStateChange: (isOpen) => {
+    for (const tab of manager?.tabList ?? []) {
+      if (tab.kind === 'reader') {
+        tab.reader.setCompanionActive?.(isOpen);
+      }
+    }
+    syncExternalChangePolling(isOpen);
+  },
+  onViewportRefresh: () => {
+    activeReaderTab()?.reader.refreshViewport?.();
+  },
+  notify: (message, kind) => appToast(kind ?? 'info', message),
+});
+
+function toggleCompanionForActiveBook(): void {
+  if (companionNotes === null || !companionNotes.isSupported()) {
+    return;
+  }
+  const ctx = resolveCompanionBookContext();
+  if (ctx === null) return;
+  void companionNotes.toggleForBook(ctx);
+}
+
 /**
  * Immersive chrome: unpinning hides menu + tabs; also fully hides the outline
  * so the writing surface is unobstructed. Pinning restores outline if we hid it.
@@ -3145,6 +3561,10 @@ function applySynchronizedPreferences(): void {
   autosave?.setEnabled(loadAutosaveEnabled(syncableStorage));
   statusBar?.setVisible(loadStatusBarVisible(syncableStorage));
   outline?.setWidth(readStoredOutlineWidth(syncableStorage) ?? OUTLINE_WIDTH_DEFAULT);
+
+  // R11：远端偏好合并后同步刷新编辑器纸卡模式与书架已保存筛选。
+  applyPaperCardToOpenHosts(resolvePaperCardEnabled(syncableStorage));
+  libraryView?.refreshSavedFilters();
 
   applyReaderPrefs(document.documentElement, loadReaderPrefs(syncableStorage));
 
@@ -3210,6 +3630,7 @@ async function confirmClose(tab: { title: string }): Promise<CloseChoice> {
 function renderTabBar(): void {
   pruneSourceViews();
   pruneMarkdownAnnotations();
+  companionNotes?.refreshTabs();
   for (const tab of manager.tabList) {
     if (tab.kind === 'markdown') {
       annotationHostFor(tab);
@@ -3290,6 +3711,7 @@ function pruneSourceViews(): void {
 }
 
 async function writeSyncedAnnotations(contentHash: string, json: string): Promise<void> {
+  recordAnnotationCounts(contentHash, json);
   await invoke<void>('write_annotations', { contentHash, json });
   // Annotation records are independent fields. A failed sync-record write must
   // never make the local annotation save appear to fail.
@@ -3493,8 +3915,11 @@ manager = new TabManager({
       readSize: readReaderFileSize,
       t: (key, vars) => i18n.t(key, vars),
       getContentHash: (path) => invoke<string>('content_hash', { path }),
-      readAnnotations: (contentHash) =>
-        invoke<string>('read_annotations', { contentHash }).catch(() => ''),
+      readAnnotations: async (contentHash) => {
+        const raw = await invoke<string>('read_annotations', { contentHash }).catch(() => '');
+        if (raw !== '') recordAnnotationCounts(contentHash, raw);
+        return raw;
+      },
       writeAnnotations: (contentHash, json) =>
         writeSyncedAnnotations(contentHash, json),
       // R5：AI 助手按书对话历史（app_data_dir/assistant/<hash>.json，不同步）。
@@ -3529,6 +3954,25 @@ manager = new TabManager({
       progressStorage: syncableStorage,
       preferenceStorage: syncableStorage,
       onReturnToShelf: () => workspace.returnToShelf(),
+      bookId: () => {
+        const owner = manager?.tabList.find(
+          (candidate): candidate is ReaderTabState =>
+            candidate.kind === 'reader' && candidate.reader === reader,
+        ) ?? activeReaderTab();
+        return resolvePortableBookIdForTab(owner);
+      },
+      isCompanionActive: () => companionNotes?.isOpen() === true,
+      ...(isAndroidApp
+        ? {}
+        : {
+            onToggleCompanion: () => toggleCompanionForActiveBook(),
+          }),
+      onOpenSettings: () => {
+        void openUnifiedSettings();
+      },
+      onInsertCompanionQuote: (payload) => {
+        companionNotes?.insertQuote(payload.markdown);
+      },
       // R5：标注导出——annotation-export 编排，save 对话框 + writeFile 原子写
       // （与 createExportDeps 同通道）；空态/成功走非阻断提示，失败走统一上报。
       exportAnnotations: async (request) => {
@@ -3735,11 +4179,9 @@ manager = new TabManager({
   onLinkNavigate: (href) => handleLinkNavigation(href),
   // R13：轮询发现活动文件被删/不可读时的一次性可见提示（TabManager 按不可读期去重）。
   notifyExternalUnreadable: (tab) => {
-    const message =
-      i18n.locale === 'en'
-        ? `The file is unreadable or was deleted externally:\n${tab.filePath ?? tab.title}`
-        : `文件不可读或已被外部删除：\n${tab.filePath ?? tab.title}`;
-    void showAppAlert(message);
+    void showAppAlert(
+      i18n.t('file.externalUnreadable', { path: tab.filePath ?? tab.title }),
+    );
   },
   confirmLinkOpen: (href) =>
     showOpenLinkConfirm(document, href, {
@@ -4124,6 +4566,114 @@ function ensureLibraryView(): LibraryView {
     get bookTranslation() {
       return bookTranslationController ?? undefined;
     },
+    // R2：统一设置中心全部回调（通用/外观/编辑/更新与关于/原路返回/Android 裁剪）。
+    isAndroid: () => isAndroidApp,
+    onSettingsBack: () => returnFromUnifiedSettings(),
+    settingsGeneral: {
+      getLocale: () => i18n.locale,
+      setLocale: (locale) => {
+        i18n.setLocale(locale);
+        refreshLocalizedSurfaces(false);
+      },
+      getStartupSurface: () => generalPrefs.startupSurface,
+      setStartupSurface: (surface) => {
+        generalPrefs = saveGeneralPrefs(
+          window.localStorage,
+          { ...generalPrefs, startupSurface: surface },
+          { mobile: isAndroidApp },
+        );
+      },
+      getCloseToTray: () => generalPrefs.closeToTray,
+      setCloseToTray: (enabled) => {
+        generalPrefs = saveGeneralPrefs(
+          window.localStorage,
+          { ...generalPrefs, closeToTray: enabled },
+          { mobile: isAndroidApp },
+        );
+        void syncTrayLifecycle();
+      },
+    },
+    settingsAppearance: {
+      getEditorTheme: () => themeService.currentThemeId,
+      setEditorTheme: (themeId) => themeService.apply(themeId),
+      getReaderTheme: () => loadReaderTheme(syncableStorage),
+      setReaderTheme: (themeId) => applyReaderPaperTheme(themeId),
+    },
+    settingsEditor: {
+      getPaperCard: () => resolvePaperCardEnabled(syncableStorage),
+      setPaperCard: (enabled) => setPaperCardEnabled(enabled),
+      getAutosave: () => autosave?.isEnabled() === true,
+      setAutosave: (enabled) => autosave?.setEnabled(enabled),
+      getDefaultOutline: () => outline?.visibility === 'expanded',
+      setDefaultOutline: (enabled) => outline?.setVisibility(enabled ? 'expanded' : 'hidden'),
+    },
+    settingsUpdates: {
+      getVersion: () => resolveAppVersion(),
+      getAutoCheck: () => updateService.getState().autoCheck,
+      setAutoCheck: (enabled) => updateService.setAutoCheck(enabled),
+      onCheckUpdates: async (): Promise<SettingsUpdateCheckResult> => {
+        const res = await updateService.checkForUpdates({ source: 'manual' });
+        if (res.kind === 'available') {
+          return {
+            status: 'available',
+            latestVersion: res.update.version,
+            onOpenUpdate: () => openUpdateDetailsDialog(res.update),
+          };
+        }
+        if (res.kind === 'error') {
+          return { status: 'error', message: res.message };
+        }
+        return {
+          status: 'up-to-date',
+          latestVersion: res.kind === 'up-to-date' ? res.latestVersion : undefined,
+        };
+      },
+      onOpenHomepage: () => {
+        void invoke('open_in_browser', { url: PROJECT_REPOSITORY_URL }).catch(() => undefined);
+      },
+      onOpenAbout: () => {
+        document.dispatchEvent(new CustomEvent(OPEN_ABOUT_EVENT));
+      },
+      onOpenCheatsheet: () => shell.openCheatsheet(),
+      onOpenHelpGuide: () => {
+        document.dispatchEvent(new CustomEvent(OPEN_HELP_GUIDE_EVENT));
+      },
+      onOpenOnboarding: () => {
+        document.dispatchEvent(new CustomEvent(OPEN_ONBOARDING_EVENT));
+      },
+    },
+    // R4/R8：今日阅读时长、标注/书签汇总与作品详情直达标注面板。
+    getBookTodayReadingMs: (item) => {
+      const alias = loadLibraryProgressAlias(syncableStorage, item.id);
+      const ids = [item.id, alias ?? '', item.blobHash ?? '', item.localPath ?? ''].filter(
+        (id) => id !== '',
+      );
+      return getTodayReadingMs(syncableStorage, ids);
+    },
+    getBookAnnotationSummary: (item) => {
+      const alias = loadLibraryProgressAlias(syncableStorage, item.id);
+      for (const candidate of [alias, item.blobHash, item.id]) {
+        if (candidate != null && candidate !== '') {
+          const hit = bookAnnotationCounts.get(candidate);
+          if (hit !== undefined) {
+            return hit;
+          }
+        }
+      }
+      return null;
+    },
+    onOpenBookAnnotations: (item) => {
+      void openLibraryItem({ item })
+        .then(() => {
+          const tab = activeReaderTab();
+          if (tab !== null && !tab.reader.isSidebarVisible()) {
+            tab.reader.toggleSidebar();
+          }
+        })
+        .catch((error: unknown) => {
+          appToast('error', localizedReaderError(error));
+        });
+    },
   });
   // 入口可用性依赖编排器；创建完成后刷新一次详情让入口出现。
   void ensureBookTranslationController().then(() => {
@@ -4341,14 +4891,9 @@ function openEditorAssistant(): void {
   ensureEditorAssistant().open();
 }
 
-// R5：阅读器助手面板「前往配置」——回合架并打开 Manage 页的 AI 分组。
-// 事件由 assistant-panel 的 openSettings 派发（阅读器内无 Manage 直达通道）。
+// R2/R5：AI 助手「前往配置」→ 进入统一设置中心 AI 分类并记住来源表面以便原路返回。
 document.addEventListener('lightink:open-manage', () => {
-  workspace.returnToShelf();
-  const view = ensureLibraryView();
-  view.element
-    .querySelector<HTMLButtonElement>('.lightink-library-manage-entry')
-    ?.click();
+  void openUnifiedSettings('ai');
 });
 
 // R1：帮助菜单「上手引导」——回书架重开首次运行引导（不检查 done 标记；
@@ -4374,6 +4919,8 @@ document.addEventListener(OPEN_ABOUT_EVENT, () => {
   aboutDialog?.destroy();
   aboutDialog = openAboutDialog(document, {
     labels: () => buildAboutDialogLabels((key, vars) => i18n.t(key, vars)),
+    updateService,
+    onOpenUpdateDialog: (update) => openUpdateDetailsDialog(update),
   });
 });
 
@@ -4412,6 +4959,22 @@ function applyReaderPaperTheme(next: ReaderThemeId): void {
     if (tab.kind === 'reader') tab.reader.refreshPreferences?.();
   }
   document.dispatchEvent(new CustomEvent('lightink:reader-theme', { detail: applied }));
+}
+
+function toggleActiveSurfaceTheme(): void {
+  const surface = workspace.snapshot().surface;
+  if (surface === 'shelf' || (isAndroidApp && surface !== 'reader')) {
+    applyShelfTheme(nextToggledShelfTheme(loadLibraryTheme(syncableStorage)));
+    return;
+  }
+  if (surface === 'reader') {
+    if (hostShowsComicReader(activeReaderTab()?.hostElement)) {
+      return;
+    }
+    applyReaderPaperTheme(nextToggledReaderTheme(loadReaderTheme(syncableStorage)));
+    return;
+  }
+  themeService.toggle();
 }
 
 function buildCommandPaletteCommands(): CommandPaletteItem[] {
@@ -4460,17 +5023,32 @@ function buildCommandPaletteCommands(): CommandPaletteItem[] {
     {
       id: 'cmd:open-manage',
       category: 'commands',
-      title: i18n.t('palette.cmd.openManage'),
-      keywords: ['manage', 'settings', 'preferences', '管理', '设置'],
+      title: i18n.t('palette.cmd.openSettings'),
+      keywords: ['manage', 'settings', 'preferences', '管理', '设置', '设置中心'],
       priority: 86,
       run: () => {
-        workspace.enterReaderHome();
-        const view = ensureLibraryView();
-        void view.show().then(() => {
-          view.element
-            .querySelector<HTMLButtonElement>('.lightink-library-manage-entry')
-            ?.click();
-        });
+        void openUnifiedSettings();
+      },
+    },
+    {
+      id: 'cmd:check-updates',
+      category: 'commands',
+      title: i18n.t('palette.cmd.checkUpdates'),
+      keywords: ['update', 'version', 'upgrade', '更新', '检查更新', '版本'],
+      priority: 85,
+      run: () => {
+        void openUnifiedSettings('updates');
+      },
+    },
+    {
+      id: 'cmd:toggle-companion',
+      category: 'commands',
+      title: i18n.t('companion.toggle'),
+      keywords: ['companion', 'split', 'notes', '伴读', '分屏', '笔记'],
+      available: () => !isAndroidApp && surface === 'reader' && activeReaderTab() !== null,
+      priority: 83,
+      run: () => {
+        toggleCompanionForActiveBook();
       },
     },
     {
@@ -4547,19 +5125,11 @@ function buildCommandPaletteCommands(): CommandPaletteItem[] {
       category: 'commands',
       title: i18n.t('palette.cmd.toggleTheme'),
       keywords: ['theme', 'dark', 'light', 'shelf theme', '主题', '书架主题', '浅色', '深色'],
-      shortcut: surface === 'editor' ? sc('Ctrl+J') : undefined,
+      shortcut: sc('Ctrl+J'),
       available: () => canTogglePaletteTheme(availabilityCtx),
       priority: 70,
       run: () => {
-        if (surface === 'shelf' || (isAndroidApp && surface !== 'reader')) {
-          applyShelfTheme(nextToggledShelfTheme(loadLibraryTheme(syncableStorage)));
-          return;
-        }
-        if (surface === 'reader') {
-          applyReaderPaperTheme(nextToggledReaderTheme(loadReaderTheme(syncableStorage)));
-          return;
-        }
-        themeService.toggle();
+        toggleActiveSurfaceTheme();
       },
     },
     ...LIBRARY_THEME_IDS.map((themeId) => ({
@@ -5090,12 +5660,53 @@ function dirOf(path: string): string {
   return parts.join('/');
 }
 
-/** R14：点击文档链接 → 分类跳转（外链浏览器 / 本地 .md 新标签 / 其他本地文件系统默认）。 */
+/** R10：点击 `lightink-book://` 深链 → 伴读原地回跳或打开目标书定位高亮。 */
+async function handleBookDeepLink(url: string): Promise<void> {
+  await navigateBookDeepLink(url, {
+    isCompanionOpen: () => companionNotes?.isOpen() === true,
+    getActiveCompanionReader: () => {
+      const tab = activeReaderTab();
+      if (tab === null) return null;
+      const meta = readerBookMetaByTabId.get(tab.id);
+      const targetId = libraryItemIdForTarget(tab.target);
+      const alias = loadLibraryProgressAlias(syncableStorage, targetId);
+      const bookIds = [
+        meta?.bookId ?? '',
+        meta?.progressId ?? '',
+        targetId,
+        alias ?? '',
+      ].filter((id) => id !== '');
+      return { bookIds, reader: tab.reader };
+    },
+    listLibraryItems: () => libraryClient.listItems(),
+    getProgressAlias: (itemId) => loadLibraryProgressAlias(syncableStorage, itemId),
+    openLibraryItem: async (item) => {
+      await openLibraryItem({ item });
+      return activeReaderTab()?.reader ?? null;
+    },
+    notify: (kind) => {
+      if (kind === 'invalid') {
+        appToast('warning', i18n.t('reader.deepLink.invalid'));
+      } else if (kind === 'book-missing') {
+        appToast('warning', i18n.t('reader.deepLink.bookMissing'));
+      } else if (kind === 'open-failed') {
+        appToast('error', i18n.t('reader.deepLink.openFailed'));
+      } else {
+        appToast('warning', i18n.t('reader.deepLink.locatorMissing'));
+      }
+    },
+  });
+}
+
+/** R10/R14：点击文档链接 → 分类跳转（书内深链 / 外链浏览器 / 本地 .md 新标签 / 其他本地文件）。 */
 function handleLinkNavigation(href: string): void {
   const docPath = manager.activeTab?.filePath ?? '';
   const currentDocDir = docPath !== '' ? dirOf(docPath) : '';
   const link = classifyLink(href, currentDocDir);
   switch (link.kind) {
+    case 'book-link':
+      void handleBookDeepLink(link.target);
+      return;
     case 'external':
       void invoke('open_in_browser', { url: link.target }).catch(() => undefined);
       return;
@@ -5187,17 +5798,16 @@ let findPanel: FindReplacePanel | null = null;
 let sourceFindActive = -1;
 
 function findPanelLabels(): FindReplaceLabels {
-  const zh = i18n.locale !== 'en';
   return {
-    findPlaceholder: zh ? '查找' : 'Find',
-    replacePlaceholder: zh ? '替换为' : 'Replace with',
-    prev: zh ? '上一处' : 'Prev',
-    next: zh ? '下一处' : 'Next',
-    replace: zh ? '替换' : 'Replace',
-    replaceAll: zh ? '全部替换' : 'Replace All',
-    close: zh ? '关闭' : 'Close',
+    findPlaceholder: i18n.t('find.placeholder'),
+    replacePlaceholder: i18n.t('find.replacePlaceholder'),
+    prev: i18n.t('find.prev'),
+    next: i18n.t('find.next'),
+    replace: i18n.t('find.replace'),
+    replaceAll: i18n.t('find.replaceAll'),
+    close: i18n.t('dialog.close'),
     matchCase: i18n.t('find.matchCase'),
-    empty: zh ? '无匹配' : 'No matches',
+    empty: i18n.t('find.empty'),
     count: (active, total) => `${String(active + 1)}/${String(total)}`,
   };
 }
@@ -5650,7 +6260,7 @@ const shortcuts = new ShortcutRegistry({
     }
   },
   'toggle-theme': () => {
-    themeService.toggle();
+    toggleActiveSurfaceTheme();
   },
   'toggle-menu-chrome': () => shell.toggleMenuChrome(),
   'toggle-tabs-chrome': () => shell.toggleTabsChrome(),
@@ -5704,6 +6314,11 @@ shortcuts.attach(document);
  * Android 返回经 ui/back-navigation.ts 的合成 Escape 走同一监听链。
  */
 function consumeLayeredEscapeLeftover(): boolean {
+  // R2：统一设置中心打开时按 Esc 原路返回来源表面（书架/阅读器/编辑器）。
+  if (workspace.surface === 'shelf' && libraryView?.isSettingsOpen() === true) {
+    returnFromUnifiedSettings();
+    return true;
+  }
   const action = decideLayeredEscapeLeftover({
     chromeConsumed: markdownReaderChrome?.handleEscape() === true,
     markdownEditing,
@@ -5780,9 +6395,8 @@ if (!isTouchPrimary) {
         return;
       }
       // 打开应用模态，或焦点在输入框/可编辑内容（正文 contenteditable、源码 textarea、
-      // 输入框）时不劫持翻页键：isReadingNavKey 含 Space 与方向键，放进翻页链会让
-      // 正文输入/光标移动被劫持成翻页。
-      if (pagingShouldIgnoreTarget(event.target)) {
+      // 输入框）或伴读右栏内时不劫持翻页键。
+      if (pagingShouldIgnoreTarget(event.target) || isCompanionPaneTarget(event.target)) {
         return;
       }
       const direction = readingNavDirection(event.key, event.shiftKey);
@@ -5818,7 +6432,7 @@ window.addEventListener(
     if (event.ctrlKey || event.metaKey || readingLayout !== 'paginated') {
       return;
     }
-    if (wheelPagingShouldIgnoreEvent(event)) {
+    if (wheelPagingShouldIgnoreEvent(event) || isCompanionPaneTarget(event.target)) {
       return;
     }
     if (wheelHitsPinnedReaderOverlay(event.clientX, event.clientY)) {
@@ -5903,8 +6517,13 @@ function showEditorContextMenu(x: number, y: number): void {
         })();
       },
       openLink: () => {
-        // Right-click open: still confirm, then same classify path as Ctrl+click.
         if (link === null) return;
+        const docPath = manager.activeTab?.filePath ?? '';
+        if (classifyLink(link.href, docPath !== '' ? dirOf(docPath) : '').kind === 'book-link') {
+          handleLinkNavigation(link.href);
+          return;
+        }
+        // Right-click open external/local link: confirm, then same classify path as Ctrl+click.
         void showOpenLinkConfirm(document, link.href, {
           title: i18n.t('dialog.link.openTitle'),
           message: i18n.t('dialog.link.openMessage'),
@@ -6047,18 +6666,21 @@ function installApplicationCloseProtection(): void {
     },
     closeAllTabs: (action) => manager.closeAllTabs(action),
     flushDirtySnapshots: () => manager.flushDirtySnapshots(),
-    // R14：后台运行为摸鱼配置项（默认关闭）——开启后点关闭收起到托盘（脏文档
-    // 也不弹确认），托盘不可用时只提示不收起不退出；未开启（null）走原有
-    // 退出确认。浏览器回退路径（isNative=false）不受影响。
+    // R2/R14：关闭到托盘已从摸鱼解耦为通用偏好；通用关闭到托盘开启，或旧摸鱼
+    // 后台运行开启时均收起到托盘。托盘不可用时提示不退出；未开启走退出确认。
     ...(isTauriRuntime() && !isAndroidApp
       ? {
           closeToTray: (): CloseToTrayDecision => {
-            if (!concealPrefsCurrent().runInBackground || !concealClient.isConcealActive()) {
+            if (!shouldCloseToTray(generalPrefs, concealPrefsCurrent())) {
               return null;
             }
             return concealTrayAvailable ? 'tray' : 'tray-unavailable';
           },
-          hideToTray: () => concealClient.hideToTray().then(() => undefined),
+          hideToTray: () => {
+            windowHiddenToTray = true;
+            syncExternalChangePolling(false);
+            return concealClient.hideToTray().then(() => undefined);
+          },
           trayUnavailableNotice: () => {
             void showAppAlert(i18n.t('conceal.trayUnavailable'));
           },
@@ -6072,15 +6694,27 @@ function installApplicationCloseProtection(): void {
   });
 }
 
-/** 关闭窗口前释放 app 生命周期资源（外部变更轮询、自动保存、启动监听器）。 */
+/** 关闭窗口前释放 app 生命周期资源（阅读统计落盘、外部变更轮询、更新器、伴读等）。 */
 let didShutdown = false;
 function shutdown(): void {
   if (didShutdown) return;
   didShutdown = true;
+  // R8：退出前显式落盘全部打开书籍的累计与今日阅读时长。
+  for (const tab of manager?.tabList ?? []) {
+    if (tab.kind === 'reader') {
+      tab.reader.flushReadingStats?.();
+    }
+  }
   if (externalChangeTimer !== null) {
     clearInterval(externalChangeTimer);
     externalChangeTimer = null;
   }
+  updateBanner?.destroy();
+  updateBanner = null;
+  updateDialog?.destroy();
+  updateDialog = null;
+  updateService.destroy();
+  void companionNotes?.destroy();
   autosave?.dispose();
   applicationStateSync?.dispose();
   displayScale.dispose();
@@ -6090,9 +6724,21 @@ function shutdown(): void {
 
 installApplicationCloseProtection();
 
-// R13：外部文件变更检测——窗口聚焦 + 定时（秒级）轮询活动文件 stat/指纹。
-// 检测逻辑与冲突/重载分派在 TabManager（可注入测试），这里只做时机触发。
+// R11/R13：状态感知的外部文件变更检测——仅当编辑器或伴读可见且窗口未隐藏/未
+// 收起到托盘时启动 3 秒周期轮询；切回编辑器/伴读或窗口恢复可见时立即补检一次。
+let windowHiddenToTray = false;
+
+function shouldPollExternalChanges(): boolean {
+  if (didShutdown || document.hidden || windowHiddenToTray) {
+    return false;
+  }
+  return workspace.surface === 'editor' || companionNotes?.isOpen() === true;
+}
+
 async function pollExternalChange(): Promise<void> {
+  if (!shouldPollExternalChanges()) {
+    return;
+  }
   try {
     await manager.checkActiveExternalChange();
   } catch (error) {
@@ -6100,22 +6746,53 @@ async function pollExternalChange(): Promise<void> {
     console.error('[lightink/external-change] check failed', error);
   }
 }
-window.addEventListener('focus', () => {
-  void pollExternalChange();
+
+function syncExternalChangePolling(triggerImmediate = false): void {
+  if (!shouldPollExternalChanges()) {
+    if (externalChangeTimer !== null) {
+      clearInterval(externalChangeTimer);
+      externalChangeTimer = null;
+    }
+    return;
+  }
+  if (externalChangeTimer === null) {
+    externalChangeTimer = window.setInterval(() => {
+      void pollExternalChange();
+    }, 3000);
+  }
+  if (triggerImmediate) {
+    void pollExternalChange();
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    windowHiddenToTray = false;
+    syncExternalChangePolling(true);
+  } else {
+    syncExternalChangePolling(false);
+  }
 });
-// 秒级轮询兜底（聚焦间隙的外部修改）；弹窗进行中由 TabManager 自身守卫跳过。
-externalChangeTimer = window.setInterval(() => {
-  void pollExternalChange();
-}, 3000);
-// Tauri 窗口聚焦事件比 DOM focus 更可靠地覆盖「从其它应用切回」的场景。
+
+window.addEventListener('focus', () => {
+  windowHiddenToTray = false;
+  syncExternalChangePolling(true);
+});
+
+syncExternalChangePolling(false);
+
+// Tauri 窗口聚焦事件比 DOM focus 更可靠地覆盖「从其它应用切回 / 托盘恢复」场景。
 void (async () => {
   try {
     const { getCurrentWindow } = await import('@tauri-apps/api/window');
     await getCurrentWindow().onFocusChanged(({ payload: focused }) => {
-      if (focused) void pollExternalChange();
+      if (focused) {
+        windowHiddenToTray = false;
+        syncExternalChangePolling(true);
+      }
     });
   } catch {
-    // 非 Tauri（纯前端 dev）：仅依赖 DOM focus + 定时轮询。
+    // 非 Tauri（纯前端 dev）：仅依赖 DOM focus + visibilitychange。
   }
 })();
 
@@ -6166,7 +6843,15 @@ async function bootstrap(): Promise<void> {
     isReaderPath,
     immersive: isImmersiveMarkdownPlatform(),
   });
-  if (startupPlan === 'editor') {
+  // R2：无关联文件冷启动时遵守通用偏好 startupSurface（Android 恒为 shelf）。
+  if (
+    startupPlan === 'editor' ||
+    (androidViewPending === null &&
+      pendingFile === null &&
+      !isAndroidApp &&
+      !isImmersiveMarkdownPlatform() &&
+      generalPrefs.startupSurface === 'editor')
+  ) {
     workspace.enterEditor();
   }
   // 打开用户主动请求的文件，早于崩溃草稿恢复：遗留草稿的恢复询问绝不能挡住
@@ -6190,6 +6875,8 @@ async function bootstrap(): Promise<void> {
   if (manager.tabList.length === 0) {
     await manager.newTab(i18n.t('welcome.body'));
   }
+  // R1：冷启动后延迟 4s 异步静默检测更新；autoCheck=false 时零 IPC 与零外网请求。
+  updateService.scheduleAutoCheck();
 }
 
 bootstrap().catch((err: unknown) => {

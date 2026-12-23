@@ -101,6 +101,10 @@ export interface ComicChromeDom {
   readonly bookmarksButton: HTMLButtonElement;
   /** 顶栏排版/阅读设置入口（与文字/PDF 阅读器一致，位于书签列表之后）。 */
   readonly typographyButton: HTMLButtonElement;
+  /** R9：桌面伴读笔记开关（可选）。 */
+  readonly companionButton: HTMLButtonElement | null;
+  /** R2：设置中心入口（可选）。 */
+  readonly settingsButton: HTMLButtonElement | null;
   /** R8 顶栏显式沉浸模式按钮。 */
   readonly immersiveButton: HTMLButtonElement;
   /** R7 画布内轻量加载/固实解码进度条。 */
@@ -215,6 +219,45 @@ export function buildComicChrome(
     labels.typography ?? (chineseChrome ? '排版' : 'Typography'),
     'lightink-reader-comic-typography',
   );
+  const companionButton =
+    typeof options.onToggleCompanion === 'function'
+      ? toolbarButton(
+          chineseChrome ? '伴读' : 'Notes',
+          labels.companion ?? (chineseChrome ? '伴读笔记' : 'Companion Notes'),
+          'lightink-reader-comic-companion',
+        )
+      : null;
+  if (companionButton !== null) {
+    companionButton.dataset.readerChromeAction = 'companion';
+    companionButton.setAttribute(
+      'aria-pressed',
+      options.isCompanionOpen?.() === true ? 'true' : 'false',
+    );
+    companionButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      options.onToggleCompanion?.();
+      const active = options.isCompanionOpen?.() === true;
+      companionButton.setAttribute('aria-pressed', active ? 'true' : 'false');
+      companionButton.classList.toggle('is-active', active);
+    });
+  }
+  const settingsButton =
+    typeof options.onOpenSettings === 'function'
+      ? toolbarButton(
+          chineseChrome ? '设置' : 'Settings',
+          labels.settings ?? (chineseChrome ? '设置' : 'Settings'),
+          'lightink-reader-comic-settings',
+        )
+      : null;
+  if (settingsButton !== null) {
+    settingsButton.dataset.readerChromeAction = 'settings';
+    settingsButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      options.onOpenSettings?.();
+    });
+  }
   // R8 显式沉浸开关：桌面不强行自动隐栏，点击进入/退出纯净暗室观图态。
   const immersiveButton = toolbarButton(
     '',
@@ -259,6 +302,8 @@ export function buildComicChrome(
     bookmarkButton,
     bookmarksButton,
     typographyButton,
+    ...(companionButton !== null ? [companionButton] : []),
+    ...(settingsButton !== null ? [settingsButton] : []),
     immersiveButton,
   );
   bottombar.append(scrub, modes);
@@ -322,6 +367,8 @@ export function buildComicChrome(
     bookmarkButton,
     bookmarksButton,
     typographyButton,
+    companionButton,
+    settingsButton,
     immersiveButton,
     progressBanner,
     progressLabel,

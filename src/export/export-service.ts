@@ -8,6 +8,7 @@
  * 对象测）。
  */
 
+import { translate, type MessageKey } from '../i18n/messages.js';
 import {
   buildHtmlDocument,
   embedImages,
@@ -16,6 +17,13 @@ import {
   type HtmlExportOptions,
 } from './html-export.js';
 import { buildPrintHtml, runPrint } from './pdf-export.js';
+
+export type ExportTranslator = (
+  key: MessageKey,
+  vars?: Readonly<Record<string, string>>,
+) => string;
+
+const defaultExportT: ExportTranslator = (key, vars) => translate('zh-CN', key, vars);
 
 /** 活动标签的导出快照（由调用方从 TabManager/DOM 现取）。 */
 export interface ExportTabSnapshot {
@@ -67,6 +75,8 @@ export interface ExportServiceDeps {
   readonly isMacOS?: () => boolean;
   /** Localized explanation used when custom CSS crosses the HTML style boundary. */
   readonly getUnsafeCssErrorMessage?: () => string;
+  /** R11：本地化翻译函数（缺省回退 zh-CN 以兼容既有无 i18n 单测）。 */
+  readonly t?: ExportTranslator;
   readonly reportError: (message: string, error: unknown) => void;
 }
 
@@ -86,9 +96,12 @@ export function serializeEditorContent(host: HostLike): string {
 }
 
 /** 默认导出文件名：标签标题去掉扩展名后加 .html。 */
-export function defaultExportFileName(title: string): string {
+export function defaultExportFileName(
+  title: string,
+  t: ExportTranslator = defaultExportT,
+): string {
   const stem = title.replace(/\.[^./\\]+$/, '').trim();
-  return `${stem === '' ? '未命名' : stem}.html`;
+  return `${stem === '' ? t('export.untitledStem') : stem}.html`;
 }
 
 interface AssembledExport {
@@ -127,9 +140,13 @@ async function assembleActiveTab(
       relPath,
     ),
   );
+  const t = deps.t ?? defaultExportT;
   if (embedded.missing.length > 0) {
     throw new Error(
-      `有 ${embedded.missing.length} 张图片读取失败: ${embedded.missing.join(', ')}`,
+      t('export.missingImages', {
+        count: String(embedded.missing.length),
+        paths: embedded.missing.join(', '),
+      }),
     );
   }
   const outlined = outlineFromHeadingHtml(embedded.html);
@@ -150,25 +167,28 @@ async function assembleActiveTab(
  * 或失败返回 null（失败经 reportError 上报）。
  */
 export async function exportActiveTabHtml(deps: ExportServiceDeps): Promise<string | null> {
+  const t = deps.t ?? defaultExportT;
   let assembled: AssembledExport | null;
   try {
     assembled = await assembleActiveTab(deps);
   } catch (error) {
-    deps.reportError('导出 HTML 失败', error);
+    deps.reportError(t('export.htmlFailed'), error);
     return null;
   }
   if (assembled === null) {
-    deps.reportError('没有可导出的活动标签', null);
+    deps.reportError(t('export.noActiveTab'), null);
     return null;
   }
   let html: string;
   try {
     html = buildHtmlDocument(assembled.options);
   } catch (error) {
-    reportDocumentBuildError(deps, '导出 HTML 失败', error);
+    reportDocumentBuildError(deps, t('export.htmlFailed'), error);
     return null;
   }
-  const target = await deps.showHtmlSaveDialog(defaultExportFileName(assembled.options.title));
+  const target = await deps.showHtmlSaveDialog(
+    defaultExportFileName(assembled.options.title, t),
+  );
   if (target === null) {
     return null;
   }
@@ -176,7 +196,7 @@ export async function exportActiveTabHtml(deps: ExportServiceDeps): Promise<stri
     await deps.writeFile(target, html);
     return target;
   } catch (error) {
-    deps.reportError('导出 HTML 失败', error);
+    deps.reportError(t('export.htmlFailed'), error);
     return null;
   }
 }
@@ -190,22 +210,23 @@ export async function exportActiveTabHtml(deps: ExportServiceDeps): Promise<stri
  * 完成，此处无路径可报。
  */
 export async function exportActiveTabPdf(deps: ExportServiceDeps): Promise<string | null> {
+  const t = deps.t ?? defaultExportT;
   let assembled: AssembledExport | null;
   try {
     assembled = await assembleActiveTab(deps);
   } catch (error) {
-    deps.reportError('导出 PDF 失败', error);
+    deps.reportError(t('export.pdfFailed'), error);
     return null;
   }
   if (assembled === null) {
-    deps.reportError('没有可导出的活动标签', null);
+    deps.reportError(t('export.noActiveTab'), null);
     return null;
   }
   let html: string;
   try {
     html = buildPrintHtml(assembled.options);
   } catch (error) {
-    reportDocumentBuildError(deps, '导出 PDF 失败', error);
+    reportDocumentBuildError(deps, t('export.pdfFailed'), error);
     return null;
   }
   const isMac = deps.isMacOS?.() === true;
@@ -214,7 +235,7 @@ export async function exportActiveTabPdf(deps: ExportServiceDeps): Promise<strin
   // 含可选文字、保真度最高。
   if (deps.showPdfSaveDialog !== undefined && deps.printPdfNative !== undefined) {
     const target = await deps.showPdfSaveDialog(
-      defaultExportFileName(assembled.options.title).replace(/\.html$/i, '.pdf'),
+      defaultExportFileName(assembled.options.title, t).replace(/\.html$/i, '.pdf'),
     );
     if (target === null) {
       return null; // 用户取消
@@ -226,15 +247,15 @@ export async function exportActiveTabPdf(deps: ExportServiceDeps): Promise<strin
       if (isMac) {
         // R1/T6：macOS 原生 createPDF 是唯一可靠路径（window.print 在 WKWebView
         // 因 Apple 打印 bug 不可靠，且会弹系统打印对话框）。失败只上报一次，不回退。
-        deps.reportError('导出 PDF 失败', error);
+        deps.reportError(t('export.pdfFailed'), error);
         return null;
       }
       // 非 macOS：原生失败（平台不支持 / 运行时缺接口）→ 回退到打印对话框。
-      deps.reportError('原生 PDF 导出失败，改用打印对话框', error);
+      deps.reportError(t('export.pdfNativeFallback'), error);
     }
   } else if (isMac) {
     // macOS 但原生导出未注入（不应发生，main.ts 总注入）：防御性上报，不回退 window.print。
-    deps.reportError('导出 PDF 失败：原生导出未配置', null);
+    deps.reportError(t('export.pdfNativeUnconfigured'), null);
     return null;
   }
 

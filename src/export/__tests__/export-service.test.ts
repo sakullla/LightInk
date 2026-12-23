@@ -4,6 +4,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { translate } from '../../i18n/messages.js';
 
 import {
   defaultExportFileName,
@@ -239,5 +240,27 @@ describe('exportActiveTabPdf', () => {
     await expect(exportActiveTabPdf(deps)).resolves.toBeNull();
     expect(deps.printHtml).not.toHaveBeenCalled();
     expect(deps.reportError).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses English messages when English translator is injected (R11)', async () => {
+    const enT = (key: Parameters<typeof translate>[1], vars?: Readonly<Record<string, string>>) =>
+      translate('en', key, vars);
+    expect(defaultExportFileName('.md', enT)).toBe('Untitled.html');
+
+    const deps = makeDeps({
+      getActiveSnapshot: () => null,
+      t: enT,
+    });
+    await expect(exportActiveTabHtml(deps)).resolves.toBeNull();
+    expect(deps.reportError).toHaveBeenCalledWith('No active tab to export', null);
+
+    const failDeps = makeDeps({
+      writeFile: vi.fn(async () => {
+        throw new Error('disk full');
+      }),
+      t: enT,
+    });
+    await expect(exportActiveTabHtml(failDeps)).resolves.toBeNull();
+    expect(failDeps.reportError).toHaveBeenCalledWith('Failed to export HTML', expect.any(Error));
   });
 });

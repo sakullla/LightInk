@@ -94,7 +94,7 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
   element.className = 'lightink-menu-bar';
   element.setAttribute('role', 'menubar');
   let menus = [...spec.menus];
-  let loadingLabel: string | (() => string) = spec.loadingLabel ?? '加载中…';
+  let loadingLabel: string | (() => string) = spec.loadingLabel ?? 'Loading…';
   let overflowLabel: string | (() => string) = spec.overflowLabel ?? 'More';
   let openMenuId: string | null = null;
   let returnFocusTriggerId: string | null = null;

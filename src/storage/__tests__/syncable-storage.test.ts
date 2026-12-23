@@ -42,6 +42,8 @@ describe('SyncableStorage', () => {
     expect(isSyncableStorageKey('lightink.theme')).toBe(true);
     expect(isSyncableStorageKey('lightink.reader.prefs')).toBe(true);
     expect(isSyncableStorageKey('lightink.theme.customCss')).toBe(true);
+    expect(isSyncableStorageKey('lightink.editorPaperCard')).toBe(true);
+    expect(isSyncableStorageKey('lightink.library.savedFilters.v1')).toBe(true);
     expect(isSyncableStorageKey('lightink.opds.sources')).toBe(true);
     expect(isSyncableStorageKey('lightink.opds.credentials')).toBe(false);
     expect(isSyncableStorageKey(PROGRESS_KEY)).toBe(true);

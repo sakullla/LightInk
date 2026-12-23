@@ -346,6 +346,7 @@ export function openUpdateDialog(
     primaryBtn.disabled = isInstalling || update === null;
     skipBtn.disabled = isDownloading || isInstalling || update === null;
     laterBtn.disabled = isInstalling;
+    dismiss.disabled = isInstalling;
 
     if (inApp) {
       primaryBtn.textContent = stage === 'error' ? l.retry : l.downloadAndInstall;
@@ -369,8 +370,18 @@ export function openUpdateDialog(
     options.onClose?.();
   };
 
-  dismiss.addEventListener('click', close);
+  const isInstallLocked = (): boolean => {
+    const stage = options.service.getState().installStage;
+    return stage === 'installing' || stage === 'restarting';
+  };
+
+  dismiss.addEventListener('click', () => {
+    if (!isInstallLocked()) {
+      close();
+    }
+  });
   laterBtn.addEventListener('click', () => {
+    if (isInstallLocked()) return;
     options.service.dismissAutoPrompt();
     close();
   });
@@ -397,10 +408,6 @@ export function openUpdateDialog(
       void options.service.openDownloadPage(update.releaseUrl);
     }
   });
-  const isInstallLocked = (): boolean => {
-    const stage = options.service.getState().installStage;
-    return stage === 'installing' || stage === 'restarting';
-  };
 
   overlay.addEventListener('pointerdown', (event) => {
     if (event.target === overlay && !isInstallLocked()) {

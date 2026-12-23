@@ -30,6 +30,8 @@ const EXACT_SYNC_KEYS = new Set([
   'lightink.reader.prefs',
   'lightink.library.theme',
   'lightink.library.navCollapsed',
+  'lightink.library.savedFilters.v1',
+  'lightink.editorPaperCard',
   'lightink.reader.comic.preferences.v2',
   'lightink.autosave.enabled',
   'lightink.chrome.pinned',

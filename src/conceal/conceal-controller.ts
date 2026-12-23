@@ -28,6 +28,7 @@
  * 不可见 resize 边框造成的 outer/inner 偏移由后端统一用 inner 原点消除）。
  */
 
+import type { MessageKey } from '../i18n/messages.js';
 import type {
   ConcealBossKeysStatus,
   ConcealClient,
@@ -65,7 +66,7 @@ export type ConcealNoticeKind =
   | 'clickThroughFailed'
   | 'baselineFailed';
 
-/** R2 客户端预校验的失败原因（与后端 conceal_register_boss_keys 文案一致）。 */
+/** R2 客户端预校验的失败原因（默认常量保持既有单测契约；运行期经 deps.t 本地化）。 */
 export const BOSS_KEY_EMPTY_ERROR = '组合不能为空';
 export const BOSS_KEY_INVALID_ERROR = '无效组合或仅修饰键';
 export const BOSS_KEY_SAME_ERROR = '与老板键 1 相同';
@@ -100,6 +101,8 @@ export interface ConcealControllerDeps {
   readonly fallbackBottomHeight: number;
   /** 命令失败提示（kind + 后端原因文本；i18n 在 main.ts）。 */
   readonly onNotice: (kind: ConcealNoticeKind, reason?: string) => void;
+  /** R11：本地化翻译函数（用于老板键预校验错误信息，缺省回退 zh-CN 常量）。 */
+  readonly t?: (key: MessageKey) => string;
 }
 
 const errorText = (error: unknown): string | undefined =>
@@ -647,17 +650,20 @@ export function createConcealController(deps: ConcealControllerDeps): ConcealCon
     getEffectivePrefs: () => ({ ...effective }),
     async updateBossKeys(primary, secondary) {
       // 客户端预校验（与后端 conceal_register_boss_keys 同一错误分类）。
+      const emptyErr = deps.t ? deps.t('conceal.bossKeyEmpty') : BOSS_KEY_EMPTY_ERROR;
+      const invalidErr = deps.t ? deps.t('conceal.bossKeyInvalid') : BOSS_KEY_INVALID_ERROR;
+      const sameErr = deps.t ? deps.t('conceal.bossKeySame') : BOSS_KEY_SAME_ERROR;
       const primaryValid = isValidHotkeyCombo(primary);
       const secondaryValid = isValidHotkeyCombo(secondary);
       let primaryError: string | null = null;
       let secondaryError: string | null = null;
       if (!primaryValid) {
-        primaryError = primary.trim() === '' ? BOSS_KEY_EMPTY_ERROR : BOSS_KEY_INVALID_ERROR;
+        primaryError = primary.trim() === '' ? emptyErr : invalidErr;
       }
       if (!secondaryValid) {
-        secondaryError = secondary.trim() === '' ? BOSS_KEY_EMPTY_ERROR : BOSS_KEY_INVALID_ERROR;
+        secondaryError = secondary.trim() === '' ? emptyErr : invalidErr;
       } else if (primaryValid && isSameHotkeyCombo(primary, secondary)) {
-        secondaryError = BOSS_KEY_SAME_ERROR;
+        secondaryError = sameErr;
       }
       if (primaryError !== null || secondaryError !== null) {
         return { primary: null, secondary: null, primaryError, secondaryError };

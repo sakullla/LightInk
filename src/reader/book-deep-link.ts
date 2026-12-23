@@ -336,3 +336,117 @@ export function formatCompanionQuoteMarkdown(input: {
   const citation = deepLink !== null ? `— [${label}](${deepLink})` : `— ${label}`;
   return `${quoteLines.join('\n')}\n\n${citation}\n`;
 }
+
+/** `decodeBookDeepLink` 的语义别名（R10 宿主路由使用）。 */
+export const parseBookDeepLink = decodeBookDeepLink;
+
+export interface DeepLinkLibraryCandidate {
+  readonly id: string;
+  readonly blobHash?: string | null;
+  readonly title?: string;
+}
+
+export interface DeepLinkReaderHandle {
+  jumpToLocator?(
+    locator: Locator,
+    options?: { readonly highlight?: boolean },
+  ): Promise<boolean>;
+}
+
+export type BookDeepLinkNavigationResult =
+  | 'jumped-in-place'
+  | 'jumped-after-open'
+  | 'invalid'
+  | 'book-missing'
+  | 'open-failed'
+  | 'locator-missing';
+
+export interface BookDeepLinkHostDeps<TItem extends DeepLinkLibraryCandidate> {
+  readonly isCompanionOpen: () => boolean;
+  readonly getActiveCompanionReader: () => {
+    readonly bookIds: readonly string[];
+    readonly reader: DeepLinkReaderHandle;
+  } | null;
+  readonly listLibraryItems: () => Promise<readonly TItem[]>;
+  readonly getProgressAlias?: (itemId: string) => string | null;
+  readonly openLibraryItem: (item: TItem) => Promise<DeepLinkReaderHandle | null>;
+  readonly notify: (
+    kind: 'invalid' | 'book-missing' | 'open-failed' | 'locator-missing',
+    detail?: string,
+  ) => void;
+}
+
+/**
+ * R10 宿主深链回跳编排：
+ * 1. 解析 `lightink-book://`；非法链接提示并原地不动；
+ * 2. 若伴读分屏已开启且左侧当前打开书籍即目标书，原地 `jumpToLocator(..., { highlight: true })`；
+ * 3. 否则在书库按 `id` / `blobHash` / `progressAlias` 匹配目标书并打开再跳转；
+ * 4. 书籍缺失、打开失败或定位未命中时给出明确提示，不破坏当前编辑器文档与光标。
+ */
+export async function navigateBookDeepLink<TItem extends DeepLinkLibraryCandidate>(
+  url: string,
+  deps: BookDeepLinkHostDeps<TItem>,
+): Promise<BookDeepLinkNavigationResult> {
+  const decoded = decodeBookDeepLink(url);
+  if (decoded === null) {
+    deps.notify('invalid');
+    return 'invalid';
+  }
+
+  if (deps.isCompanionOpen()) {
+    const active = deps.getActiveCompanionReader();
+    if (active !== null && active.bookIds.includes(decoded.bookId)) {
+      const ok = (await active.reader.jumpToLocator?.(decoded.locator, { highlight: true })) === true;
+      if (!ok) {
+        deps.notify('locator-missing');
+        return 'locator-missing';
+      }
+      return 'jumped-in-place';
+    }
+  }
+
+  let items: readonly TItem[];
+  try {
+    items = await deps.listLibraryItems();
+  } catch {
+    deps.notify('open-failed');
+    return 'open-failed';
+  }
+
+  const target = items.find((item) => {
+    if (item.id === decoded.bookId) return true;
+    if (item.blobHash != null && item.blobHash !== '' && item.blobHash === decoded.bookId) {
+      return true;
+    }
+    if (decoded.bookId.startsWith('managed:') && item.blobHash === decoded.bookId.slice('managed:'.length)) {
+      return true;
+    }
+    const alias = deps.getProgressAlias?.(item.id) ?? null;
+    return alias !== null && alias === decoded.bookId;
+  });
+
+  if (target === undefined) {
+    deps.notify('book-missing');
+    return 'book-missing';
+  }
+
+  let reader: DeepLinkReaderHandle | null;
+  try {
+    reader = await deps.openLibraryItem(target);
+  } catch {
+    deps.notify('open-failed', target.title);
+    return 'open-failed';
+  }
+
+  if (reader === null) {
+    deps.notify('open-failed', target.title);
+    return 'open-failed';
+  }
+
+  const ok = (await reader.jumpToLocator?.(decoded.locator, { highlight: true })) === true;
+  if (!ok) {
+    deps.notify('locator-missing', target.title);
+    return 'locator-missing';
+  }
+  return 'jumped-after-open';
+}

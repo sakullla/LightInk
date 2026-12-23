@@ -131,7 +131,7 @@ describe('app-shell touch-primary chrome', () => {
     expect(shell.chrome.isRevealed('menu')).toBe(true);
   });
 
-  it('hides the assistant until configured and responds to saved configuration changes', async () => {
+  it('keeps the assistant gently visible when unconfigured and responds to saved configuration changes (R3)', async () => {
     let resolveConfig!: (value: boolean) => void;
     const root = document.createElement('div');
     document.body.append(root);
@@ -146,22 +146,30 @@ describe('app-shell touch-primary chrome', () => {
     const configure = (configured: boolean): void => {
       document.dispatchEvent(new CustomEvent('lightink:reader-ai-configured', { detail: { configured } }));
     };
-    expect(button.hidden).toBe(true);
+    expect(button.hidden).toBe(false);
+    expect(button.classList.contains('is-unconfigured')).toBe(true);
+    expect(button.dataset.aiConfigured).toBe('false');
     configure(true);
     expect(button.hidden).toBe(false);
+    expect(button.classList.contains('is-unconfigured')).toBe(false);
+    expect(button.dataset.aiConfigured).toBe('true');
     configure(false);
-    expect(button.hidden).toBe(true);
+    expect(button.hidden).toBe(false);
+    expect(button.classList.contains('is-unconfigured')).toBe(true);
+    expect(button.dataset.aiConfigured).toBe('false');
+    // Stale startup config resolution does not overwrite a newer explicit event.
     resolveConfig(true);
     await Promise.resolve();
-    expect(button.hidden).toBe(true);
-    configure(true);
     expect(button.hidden).toBe(false);
+    expect(button.dataset.aiConfigured).toBe('false');
+    configure(true);
+    expect(button.dataset.aiConfigured).toBe('true');
     shell.destroy();
     configure(false);
-    expect(button.hidden).toBe(false);
+    expect(button.dataset.aiConfigured).toBe('true');
   });
 
-  it('keeps the assistant hidden when reading configuration fails', async () => {
+  it('keeps the assistant gently visible in unconfigured state when reading configuration fails (R3)', async () => {
     const root = document.createElement('div');
     document.body.append(root);
     const shell = createAppShell(root, {
@@ -173,6 +181,9 @@ describe('app-shell touch-primary chrome', () => {
     shells.push(shell);
     await Promise.resolve();
     await Promise.resolve();
-    expect(root.querySelector<HTMLButtonElement>('#lightink-editor-assistant')!.hidden).toBe(true);
+    const button = root.querySelector<HTMLButtonElement>('#lightink-editor-assistant')!;
+    expect(button.hidden).toBe(false);
+    expect(button.classList.contains('is-unconfigured')).toBe(true);
+    expect(button.dataset.aiConfigured).toBe('false');
   });
 });

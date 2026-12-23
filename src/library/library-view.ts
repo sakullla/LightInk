@@ -1069,6 +1069,10 @@ export interface LibraryView {
   openOnboarding(): void;
   /** R2：一步直达统一设置中心（可选定位分类）。 */
   openSettings(sectionId?: SettingsSectionId): Promise<void>;
+  /** R2：从设置中心返回书架主页。 */
+  closeSettings(): Promise<void>;
+  /** R11：远端偏好合并后重新加载并渲染已保存筛选。 */
+  refreshSavedFilters(): void;
   /** 当前是否处于设置中心模式。 */
   isSettingsOpen(): boolean;
   destroy(): void;
@@ -9585,6 +9589,19 @@ export function createLibraryView(
       await showManage();
       if (sectionId !== undefined) {
         manage.selectSection(sectionId);
+      }
+    },
+    async closeSettings() {
+      await showMyBooks();
+    },
+    refreshSavedFilters() {
+      savedFilters = loadSavedFilters(deps.themeStorage);
+      if (appliedFilter !== null && !savedFilters.some((f) => f.name === appliedFilter?.name)) {
+        appliedFilter = null;
+      }
+      renderSavedFilters(savedList);
+      if (isMobileLibraryChrome()) {
+        renderMobileShelfFilters();
       }
     },
     isSettingsOpen() {

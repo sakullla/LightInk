@@ -175,6 +175,10 @@ export interface ReaderViewDeps {
   bookId?: () => string | null;
   /** R9：伴读分屏是否激活（影响划选「插入引用」显示与沉浸单击防误触）。 */
   isCompanionActive?: () => boolean;
+  /** R9：阅读器顶栏「伴读笔记」切换回调（仅桌面端注入；Android 不注入即隐藏）。 */
+  onToggleCompanion?: () => void;
+  /** R2：阅读器顶栏「设置」直达回调（进入统一设置中心并记住来源表面）。 */
+  onOpenSettings?: () => void;
   /** R9/R10：伴读划选「插入引用」回调，将引用块与回跳深链追加至右侧伴读笔记。 */
   onInsertCompanionQuote?: (payload: {
     readonly quote: string;
@@ -752,6 +756,7 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
     setCompanionActive: (active: boolean) => {
       ctx.companionActive = active;
       ctx.selectionToolbar?.setCompanionEnabled(active);
+      ctx.readerChrome?.refreshAvailability();
     },
     isAnnotationEnabled: () => ctx.sessionAnnotation.enabled(),
     getExportHtml: async (mode = 'blob') => {
