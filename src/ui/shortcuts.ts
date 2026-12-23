@@ -259,6 +259,10 @@ export const READER_WHEEL_IGNORE_SELECTOR = [
   '.lightink-reader-chrome-popover',
   '.lightink-reader-sidebar',
   '.lightink-reader-lookup-panel',
+  '#lightink-companion-pane',
+  '.lightink-companion-pane',
+  '#lightink-companion-resizer',
+  '.lightink-companion-resizer',
 ].join(', ');
 
 /**

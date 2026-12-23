@@ -17,6 +17,8 @@ import {
   type CompanionNoteTabInfo,
 } from '../companion-notes.js';
 import { formatCompanionQuoteMarkdown } from '../book-deep-link.js';
+import { createFlowRenderer } from '../flow-renderer.js';
+import { sessionRemoteImagePolicy } from '../../media/remote-image-policy.js';
 
 function createMemoryStorage(): {
   getItem(key: string): string | null;
@@ -307,6 +309,212 @@ describe('companion-notes (R9)', () => {
       expect(onOpenInFullEditor).toHaveBeenCalledWith('tab-note-1');
     });
     expect(controller.isOpen()).toBe(false);
+    await controller.destroy();
+  });
+
+  it('appends quotes at end on untouched/initial-caret non-empty notes and inserts at cursor when user actively positioned caret', async () => {
+    const mainRow = document.createElement('div');
+    const resizer = document.createElement('div');
+    const pane = document.createElement('aside');
+    resizer.id = 'lightink-companion-resizer';
+    pane.id = 'lightink-companion-pane';
+    resizer.hidden = true;
+    pane.hidden = true;
+    mainRow.append(resizer, pane);
+    document.body.append(mainRow);
+
+    const tabs: Array<CompanionNoteTabInfo & { markdown: string; dirty: boolean }> = [
+      { id: 'tab-1', title: '《Dune》- 读书笔记', filePath: null, dirty: false, markdown: '# Reading Notes' },
+    ];
+    let selection = { from: 1, to: 1, empty: true };
+    const insertMarkdownSpy = vi.fn();
+
+    const controller = createCompanionNotesController({
+      mainRow,
+      resizer,
+      pane,
+      win: { innerWidth: 1280, addEventListener: vi.fn(), removeEventListener: vi.fn() },
+      isAndroid: () => false,
+      labels: () => LABELS,
+      listMarkdownTabs: () => tabs,
+      createNoteTab: vi.fn(),
+      openNotePath: async () => null,
+      syncTabMarkdown: (tabId, md) => {
+        const t = tabs.find((item) => item.id === tabId);
+        if (t) {
+          t.markdown = md;
+          t.dirty = true;
+        }
+      },
+      mountEditor: async (_host, opts) => {
+        let content = opts.initialMarkdown;
+        return {
+          ...makeFakeEditor(opts.initialMarkdown, opts.onContentChanged),
+          setMarkdown(md: string) {
+            content = md;
+          },
+          getMarkdown: () => content,
+          getSelection: () => selection,
+          insertMarkdown(md: string) {
+            insertMarkdownSpy(md);
+            content = `${content.slice(0, 15)}${md}${content.slice(15)}`;
+            opts.onContentChanged();
+            return true;
+          },
+        };
+      },
+      onOpenInFullEditor: vi.fn(),
+      notify: vi.fn(),
+    });
+
+    await controller.openForBook({ bookId: 'managed:dune', bookTitle: 'Dune' });
+
+    // Case 1: User has NOT interacted (default caret at pos 1) -> must append after `# Reading Notes`, NOT overwrite or prepend
+    expect(controller.insertQuote('> First quote')).toBe(true);
+    expect(insertMarkdownSpy).not.toHaveBeenCalled();
+    expect(tabs[0]!.markdown).toBe('# Reading Notes\n\n> First quote\n');
+
+    // Case 2: User clicks inside editorHost and moves caret to pos 15 -> inserts via insertMarkdown at cursor
+    const editorHost = pane.querySelector<HTMLElement>('.lightink-companion-editor-host')!;
+    editorHost.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    selection = { from: 15, to: 15, empty: true };
+    expect(controller.insertQuote('> Inline quote')).toBe(true);
+    expect(insertMarkdownSpy).toHaveBeenCalledTimes(1);
+    expect(tabs[0]!.markdown).toContain('# Reading Notes');
+    expect(tabs[0]!.markdown).toContain('> Inline quote');
+
+    await controller.destroy();
+  });
+
+  it('ignores wheel events over #lightink-companion-pane in paginated flow renderer', () => {
+    const mainRow = document.createElement('div');
+    mainRow.dataset.workspaceSurface = 'reader';
+    const readerRoot = document.createElement('div');
+    readerRoot.className = 'lightink-reader';
+    readerRoot.dataset.readingLayout = 'paginated';
+    readerRoot.dataset.workspaceSurface = 'reader';
+    const scrollHost = document.createElement('div');
+    scrollHost.className = 'lightink-reader-scroll';
+    readerRoot.appendChild(scrollHost);
+
+    const pane = document.createElement('aside');
+    pane.id = 'lightink-companion-pane';
+    pane.className = 'lightink-companion-pane';
+    const inner = document.createElement('div');
+    inner.textContent = 'Companion note text';
+    pane.appendChild(inner);
+
+    mainRow.append(readerRoot, pane);
+    document.body.appendChild(mainRow);
+
+    const advancePagedWheel = vi.fn(() => true);
+    const renderer = createFlowRenderer(scrollHost, readerRoot, {
+      t: (key) => key,
+      remoteImagePolicy: sessionRemoteImagePolicy,
+      syncState: vi.fn(),
+      applyPendingRestore: vi.fn(),
+      renderHighlights: vi.fn(),
+      handleNoteMarkClick: () => false,
+      onSelectionMouseUp: vi.fn(),
+      openSearch: vi.fn(),
+      advanceReading: vi.fn(() => false),
+      scrollContainer: () => scrollHost,
+      advancePagedWheel,
+      dismissSelectionToolbar: () => false,
+      isLayoutSwitching: () => false,
+    });
+    renderer.render([{ title: 'Ch 1', html: '<p>Text</p>' }]);
+
+    const wheelEvent = new WheelEvent('wheel', {
+      deltaY: 120,
+      bubbles: true,
+      cancelable: true,
+    });
+    inner.dispatchEvent(wheelEvent);
+
+    expect(advancePagedWheel).not.toHaveBeenCalled();
+    expect(wheelEvent.defaultPrevented).toBe(false);
+
+    // Sanity check: wheel over the reader scrollHost itself IS captured for paginated turning
+    const readerWheel = new WheelEvent('wheel', {
+      deltaY: 120,
+      bubbles: true,
+      cancelable: true,
+    });
+    scrollHost.dispatchEvent(readerWheel);
+    expect(advancePagedWheel).toHaveBeenCalledTimes(1);
+    expect(readerWheel.defaultPrevented).toBe(true);
+
+    renderer.clear();
+  });
+
+  it('recovers cleanly when bound tab is closed externally and reloads disk content without re-dirtying', async () => {
+    const mainRow = document.createElement('div');
+    const resizer = document.createElement('div');
+    const pane = document.createElement('aside');
+    resizer.id = 'lightink-companion-resizer';
+    pane.id = 'lightink-companion-pane';
+    resizer.hidden = true;
+    pane.hidden = true;
+    mainRow.append(resizer, pane);
+    document.body.append(mainRow);
+
+    const tabs: Array<CompanionNoteTabInfo & { markdown: string; dirty: boolean }> = [
+      { id: 'tab-1', title: '《Dune》- 读书笔记', filePath: '/notes/dune.md', dirty: false, markdown: 'Note 1' },
+      { id: 'tab-2', title: 'Other Note', filePath: '/notes/other.md', dirty: false, markdown: 'Note 2' },
+    ];
+    const syncTabMarkdown = vi.fn((tabId: string, md: string) => {
+      const t = tabs.find((item) => item.id === tabId);
+      if (t) {
+        t.markdown = md;
+        t.dirty = true;
+      }
+    });
+    let liveEditor: ReturnType<typeof makeFakeEditor> | null = null;
+
+    const controller = createCompanionNotesController({
+      mainRow,
+      resizer,
+      pane,
+      win: { innerWidth: 1280, addEventListener: vi.fn(), removeEventListener: vi.fn() },
+      isAndroid: () => false,
+      labels: () => LABELS,
+      listMarkdownTabs: () => tabs,
+      createNoteTab: vi.fn(),
+      openNotePath: async () => null,
+      syncTabMarkdown,
+      mountEditor: async (_host, opts) => {
+        liveEditor = makeFakeEditor(opts.initialMarkdown, opts.onContentChanged);
+        return liveEditor;
+      },
+      onOpenInFullEditor: vi.fn(),
+      notify: vi.fn(),
+    });
+
+    await controller.openForBook({ bookId: 'managed:dune', bookTitle: 'Dune' });
+    expect(controller.getActiveTabId()).toBe('tab-1');
+
+    // External reload pushes fresh disk markdown into live companion editor without calling syncTabMarkdown
+    expect(controller.reloadActiveTabContent('Reloaded from disk')).toBe(true);
+    expect(liveEditor!.getMarkdown()).toBe('Reloaded from disk');
+    expect(syncTabMarkdown).not.toHaveBeenCalled();
+
+    // Closing bound tab-1 while tab-2 remains switches activeTabId to tab-2 and mounts tab-2 content
+    tabs.splice(0, 1);
+    controller.refreshTabs();
+    await vi.waitFor(() => {
+      expect(controller.getActiveTabId()).toBe('tab-2');
+      expect(liveEditor!.getMarkdown()).toBe('Note 2');
+    });
+
+    // Closing the last remaining tab closes companion cleanly
+    tabs.splice(0, 1);
+    controller.refreshTabs();
+    await vi.waitFor(() => {
+      expect(controller.isOpen()).toBe(false);
+      expect(controller.getActiveTabId()).toBeNull();
+    });
+
     await controller.destroy();
   });
 });

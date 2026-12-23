@@ -3446,4 +3446,38 @@ describe('Comic layout and wheel regressions (2026-11)', () => {
       cropScanResult.insets = null;
     }
   });
+
+  it('syncs comic companion button aria-pressed and .is-active when companion toggles externally', async () => {
+    let companionOpen = false;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    sizeCanvas(container, 1200, 800);
+    const handle = await renderCbzInto(await buildCbz(3), container, undefined, {
+      preferenceStorage: pagedStorage(),
+      onToggleCompanion: () => {
+        companionOpen = !companionOpen;
+      },
+      isCompanionOpen: () => companionOpen,
+    });
+
+    const companionBtn = container.querySelector<HTMLButtonElement>(
+      '.lightink-reader-comic-companion',
+    )!;
+    expect(companionBtn).not.toBeNull();
+    expect(companionBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(companionBtn.classList.contains('is-active')).toBe(false);
+
+    companionOpen = true;
+    handle.setCompanionActive?.(true);
+    expect(companionBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(companionBtn.classList.contains('is-active')).toBe(true);
+
+    // External close (×, narrow window collapse, command palette) immediately clears button state
+    companionOpen = false;
+    handle.setCompanionActive?.(false);
+    expect(companionBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(companionBtn.classList.contains('is-active')).toBe(false);
+
+    await handle.destroy();
+  });
 });

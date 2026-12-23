@@ -90,9 +90,10 @@ export function replaceRangeWithMarkdown(
 
 /**
  * Insert markdown at the current selection.
- * - Empty textblock / line-start: replace that textblock with structured blocks.
- * - Non-empty selection: replace selection (block-closed slice).
+ * - Truly empty textblock: replace that empty textblock with structured blocks.
+ * - Line-start empty caret on a non-empty block: insert before the block without deleting it.
  * - Mid-line empty caret: insert after the enclosing block (keeps typed prefix).
+ * - Non-empty selection: replace selection (block-closed slice).
  */
 export function insertMarkdownAtSelection(
   view: EditorView,
@@ -101,9 +102,13 @@ export function insertMarkdownAtSelection(
 ): boolean {
   const { from, to, empty, $from } = view.state.selection;
   if (empty && $from.parent.isTextblock) {
-    if ($from.parentOffset === 0) {
-      // Empty or line-start: replace the whole textblock.
+    if ($from.parent.content.size === 0) {
+      // Truly empty textblock: replace the empty block with structured blocks.
       return replaceRangeWithMarkdown(view, $from.before(), $from.after(), markdown, parse);
+    }
+    if ($from.parentOffset === 0) {
+      // Line-start on a non-empty block: insert before the block without deleting its content.
+      return replaceRangeWithMarkdown(view, $from.before(), $from.before(), markdown, parse);
     }
     // Mid-line: insert after the current block so tables/lists don't smash the paragraph.
     return replaceRangeWithMarkdown(view, $from.after(), $from.after(), markdown, parse);

@@ -757,6 +757,7 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
       ctx.companionActive = active;
       ctx.selectionToolbar?.setCompanionEnabled(active);
       ctx.readerChrome?.refreshAvailability();
+      ctx.cbzHandle?.setCompanionActive?.(active);
     },
     isAnnotationEnabled: () => ctx.sessionAnnotation.enabled(),
     getExportHtml: async (mode = 'blob') => {

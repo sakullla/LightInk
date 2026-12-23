@@ -34,7 +34,7 @@ interface CompactBookLocator {
 }
 
 /**
- * 判定是否为可移植书籍标识：拒绝本机绝对路径与 file:// URI，防止摘录泄露隐私路径。
+ * 判定是否为可移植书籍标识：拒绝 `local:` 前缀、本机绝对路径与 file:// URI，防止摘录泄露隐私路径。
  */
 export function isPortableBookId(bookId: string | null | undefined): bookId is string {
   if (typeof bookId !== 'string') {
@@ -44,17 +44,13 @@ export function isPortableBookId(bookId: string | null | undefined): bookId is s
   if (trimmed === '') {
     return false;
   }
-  // Reject Windows drive paths (C:\..., C:/...), UNC (\\server\...), POSIX root (/Users/...), file://
-  if (/^[a-zA-Z]:[\\/]/.test(trimmed)) {
+  // Reject local: library IDs (e.g. local:/Users/..., local:C:/...) and file:// URIs
+  if (/^local:/i.test(trimmed) || /^file:/i.test(trimmed)) {
     return false;
   }
-  if (/^\\\\/.test(trimmed) || /^\/\//.test(trimmed)) {
-    return false;
-  }
-  if (trimmed.startsWith('/')) {
-    return false;
-  }
-  if (/^file:/i.test(trimmed)) {
+  // Reject Windows drive paths (C:\..., C:/...), UNC (\\server\...), POSIX root (/Users/...),
+  // and any scheme-prefixed embedded absolute path (e.g. foo:/abs/path, foo:C:/path)
+  if (/(?:^|:)(?:\/|\\\\|[a-zA-Z]:[\\/])/.test(trimmed)) {
     return false;
   }
   if (trimmed.includes('\\')) {

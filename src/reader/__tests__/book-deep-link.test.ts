@@ -16,6 +16,8 @@ import {
 } from '../annotation-export.js';
 import type { Annotation, Locator } from '../annotations.js';
 import { createReaderView } from '../reader-view.js';
+import { saveReadingProgress } from '../reading-progress.js';
+import { createWorkspaceMode } from '../../ui/workspace-mode.js';
 import { translate } from '../../i18n/messages.js';
 
 const t = (key: Parameters<typeof translate>[1], vars?: Readonly<Record<string, string>>) =>
@@ -37,8 +39,37 @@ describe('book-deep-link (R10)', () => {
     expect(isPortableBookId('/Users/alice/book.epub')).toBe(false);
     expect(isPortableBookId('\\\\server\\share\\book.cbz')).toBe(false);
     expect(isPortableBookId('file:///Users/alice/book.epub')).toBe(false);
+    expect(isPortableBookId('local:/Users/alice/Books/novel.epub')).toBe(false);
+    expect(isPortableBookId('LOCAL:/Users/alice/Books/novel.epub')).toBe(false);
+    expect(isPortableBookId('local:C:/Users/alice/Books/novel.epub')).toBe(false);
+    expect(isPortableBookId('local:C:\\Users\\alice\\Books\\novel.epub')).toBe(false);
+    expect(isPortableBookId('book:/Users/alice/Books/novel.epub')).toBe(false);
+    expect(isPortableBookId('book:C:/Users/alice/Books/novel.epub')).toBe(false);
     expect(isPortableBookId('')).toBe(false);
     expect(isPortableBookId(null)).toBe(false);
+
+    // Local library IDs must never leak into encoded deep links or companion quotes
+    const sampleLoc: Locator = {
+      format: 'flow',
+      chapter: 0,
+      start: 0,
+      end: 5,
+      quote: 'Hello',
+      prefix: '',
+      suffix: '',
+    };
+    expect(encodeBookDeepLink('local:/Users/alice/Books/novel.epub', sampleLoc)).toBeNull();
+    expect(encodeBookDeepLink('local:C:/Users/alice/Books/novel.epub', sampleLoc)).toBeNull();
+    const mdLocal = formatCompanionQuoteMarkdown({
+      quote: 'Hello',
+      locator: sampleLoc,
+      bookId: 'local:/Users/alice/Books/novel.epub',
+      bookTitle: 'Novel',
+      locationLabel: 'Ch 1',
+      locale: 'en',
+    });
+    expect(mdLocal).not.toContain('lightink-book://');
+    expect(mdLocal).not.toContain('/Users/alice');
   });
 
   it('round-trips flow, text, pdf, and cbz locators without leaking local paths', () => {
@@ -336,5 +367,93 @@ describe('book-deep-link (R10)', () => {
     });
     expect(res5).toBe('invalid');
     expect(notify).toHaveBeenLastCalledWith('invalid');
+  });
+
+  it('discards pending restoreReadingProgress when jumpToLocator runs and switches workspace from editor to reader', async () => {
+    const store = new Map<string, string>();
+    const progressStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    };
+    // Saved reading progress sits at Chapter 0 (chapter index 0).
+    saveReadingProgress(progressStorage, '/books/pending-restore.epub', {
+      version: 2,
+      kind: 'flow',
+      index: 0,
+      ratio: 0,
+      total: 2,
+      updatedAt: 1_700_000_000_000,
+    });
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const reader = createReaderView(host, {
+      t,
+      progressStorage,
+      readBytes: async () => new Uint8Array([1]),
+      parseContent: async () => ({
+        title: 'Pending Restore Book',
+        chapters: [
+          { title: 'Ch 1', html: '<p>Chapter one text.</p>' },
+          { title: 'Ch 2', html: '<p>Chapter two deep link target.</p>' },
+        ],
+      }),
+    });
+
+    const workspace = createWorkspaceMode();
+    workspace.enterEditor();
+    expect(workspace.surface).toBe('editor');
+
+    const locator: Locator = {
+      format: 'flow',
+      chapter: 1,
+      start: 12,
+      end: 28,
+      quote: 'deep link target',
+      prefix: 'Chapter two ',
+      suffix: '.',
+    };
+    const url = encodeBookDeepLink('managed:pending-book', locator)!;
+
+    const navPromise = navigateBookDeepLink(url, {
+      isCompanionOpen: () => false,
+      getActiveCompanionReader: () => null,
+      listLibraryItems: async () => [{ id: 'managed:pending-book', title: 'Pending Restore Book' }],
+      openLibraryItem: async () => {
+        await reader.load('/books/pending-restore.epub');
+        // Simulate opening from Full Editor: entering reader also invokes restoreReadingProgress()
+        workspace.openBook();
+        workspace.enterReader();
+        reader.restoreReadingProgress?.();
+        // Fire chapter iframe load asynchronously right after jumpToLocator begins waiting
+        queueMicrotask(() => {
+          const frames = host.querySelectorAll<HTMLIFrameElement>('.lightink-reader-chapter-frame');
+          for (const frame of frames) {
+            const idx = Number(frame.dataset.chapterIndex);
+            frame.contentDocument!.body.innerHTML =
+              idx === 0 ? '<p>Chapter one text.</p>' : '<p>Chapter two deep link target.</p>';
+            frame.dispatchEvent(new Event('load'));
+          }
+        });
+        return reader;
+      },
+      notify: vi.fn(),
+    });
+
+    const navResult = await navPromise;
+    expect(workspace.surface).toBe('reader');
+    expect(navResult).toBe('jumped-after-open');
+    // Wait a frame to prove pending restore to Chapter 0 was discarded and does not overwrite Chapter 2!
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const ch2Frame = host.querySelector<HTMLIFrameElement>(
+      '.lightink-reader-chapter[data-chapter-index="1"] .lightink-reader-chapter-frame',
+    )!;
+    expect(ch2Frame.contentDocument!.querySelector('.lightink-reader-jump-pulse')).not.toBeNull();
+    // Scroll/state must NOT have snapped back to chapter 1 (index 0)
+    expect(reader.state.current).toBe(2);
+
+    await reader.destroy();
   });
 });

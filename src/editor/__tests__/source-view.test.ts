@@ -31,6 +31,25 @@ describe('SourceModeController', () => {
     controller.exitSource('fixed');
     expect(setMarkdown).toHaveBeenCalledTimes(2);
   });
+  it('acceptExternal keeps source snapshot in sync so exiting source mode never overwrites companion edits', () => {
+    let doc = '# Note';
+    const setMarkdown = vi.fn((next: string) => {
+      doc = next;
+    });
+    const ctrl = new SourceModeController({
+      getMarkdown: () => doc,
+      setMarkdown,
+    });
+    expect(ctrl.enterSource()).toBe('# Note');
+    // Companion edits the underlying editor and syncs external text into source controller
+    doc = '# Note\n\n> Quoted line';
+    ctrl.acceptExternal(doc);
+    // Exiting source mode with synced text must not overwrite with stale '# Note'
+    ctrl.exitSource(doc);
+    expect(setMarkdown).not.toHaveBeenCalled();
+    expect(doc).toBe('# Note\n\n> Quoted line');
+  });
+
   it('round-trips snapshot between wysiwyg and source mode', () => {
     let doc = '# Title\n\nBody';
     const ctrl = new SourceModeController({

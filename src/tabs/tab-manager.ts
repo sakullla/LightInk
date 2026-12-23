@@ -1266,15 +1266,15 @@ export class TabManager {
    * R13：从磁盘重新加载内容到编辑器（用户选「重新加载」时）。读失败上报且
    * 不改动当前内容；成功则更新 lastSavedMarkdown、清脏、刷新基线。
    */
-  private async reloadFromDisk(tab: TabState): Promise<void> {
-    if (tab.filePath === null || tab.kind !== 'markdown') return;
+  private async reloadFromDisk(tab: TabState): Promise<boolean> {
+    if (tab.filePath === null || tab.kind !== 'markdown') return false;
     let content: string;
     try {
       content = await this.deps.roundtrip.readFile(tab.filePath);
     } catch (error) {
       this.setSaveStatus(tab.id, 'error');
       this.deps.reportError(`重新加载失败: ${tab.filePath}`, error);
-      return;
+      return false;
     }
     tab.editor.setMarkdown(content);
     tab.lastSavedMarkdown = content;
@@ -1283,6 +1283,7 @@ export class TabManager {
     await this.recordBaseline(tab);
     this.notifyChanged();
     this.notifyActiveContentChanged();
+    return true;
   }
 
   /**
@@ -1336,14 +1337,28 @@ export class TabManager {
    *   - 已脏 + 磁盘更新 → 冲突对话框 (reload/keep/overwrite)。
    */
   async checkActiveExternalChange(): Promise<void> {
+    if (this.activeId === null) return;
+    await this.checkTabExternalChange(this.activeId);
+  }
+
+  /**
+   * R13：检查指定标签是否被外部修改（同时支持伴读分屏监听非活动 Markdown 标签）。
+   * 返回 true 表示用户选择重载且已成功从磁盘读入新内容。
+   */
+  async checkTabExternalChange(id: string): Promise<boolean> {
     // 同步置位必须在首个 await 之前：DOM focus 与 Tauri onFocusChanged 成对
     // 触发时，后到的调用在入口即被拦下，不会各自 await stat 后堆叠弹窗。
-    if (this.externalDialogOpen || this.externalCheckRunning) return;
+    if (this.externalDialogOpen || this.externalCheckRunning) return false;
     this.externalCheckRunning = true;
     try {
-      const tab = this.activeTab;
-      if (tab === null || tab.filePath === null || tab.lastSavedMtime === null) {
-        return;
+      const tab = this.tabs.find((candidate) => candidate.id === id) ?? null;
+      if (
+        tab === null ||
+        tab.kind !== 'markdown' ||
+        tab.filePath === null ||
+        tab.lastSavedMtime === null
+      ) {
+        return false;
       }
       let disk: FileStat;
       try {
@@ -1359,28 +1374,29 @@ export class TabManager {
           this.externalUnreadableNotified.add(tab.id);
           this.deps.notifyExternalUnreadable?.(tab);
         }
-        return;
+        return false;
       }
       if (!hasFileStatChanged(tab.lastSavedMtime, disk)) {
-        return;
+        return false;
       }
       this.setSaveStatus(tab.id, 'conflict');
       this.externalDialogOpen = true;
+      let reloaded = false;
       try {
         if (!tab.dirty) {
           const choice = (await this.deps.confirmExternalReload?.(tab)) ?? 'ignore';
           if (choice === 'reload') {
-            await this.reloadFromDisk(tab);
+            reloaded = await this.reloadFromDisk(tab);
           } else {
             // 忽略：以当前磁盘态为基线，避免每次轮询重复弹窗（接受内容分歧）。
             tab.lastSavedMtime = disk;
             this.setSaveStatus(tab.id, 'saved');
           }
-          return;
+          return reloaded;
         }
         const choice = (await this.deps.confirmExternalConflict?.(tab)) ?? 'keep';
         if (choice === 'reload') {
-          await this.reloadFromDisk(tab);
+          reloaded = await this.reloadFromDisk(tab);
         } else if (choice === 'overwrite') {
           // 用户明确选择覆盖：先把基线对齐到当前磁盘态，避免 saveTab 内的
           // 保存前闸门重复弹窗；saveTab 写入后会再以写后 stat 刷新基线。
@@ -1390,6 +1406,7 @@ export class TabManager {
           // 保留内存脏态，但更新基线避免重复弹窗；用户后续主动保存会再经保存前闸门。
           tab.lastSavedMtime = disk;
         }
+        return reloaded;
       } finally {
         this.externalDialogOpen = false;
       }

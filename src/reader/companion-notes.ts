@@ -101,6 +101,8 @@ export interface CompanionNotesController {
   toggleForBook(context: CompanionBookContext): Promise<boolean>;
   close(): Promise<void>;
   insertQuote(markdown: string): boolean;
+  /** 外部磁盘重载关联 Markdown 后，将最新内容同步回伴读编辑区（不标脏）。 */
+  reloadActiveTabContent(markdown: string): boolean;
   refreshTabs(): void;
   retranslate(): void;
   handleWindowResize(): void;
@@ -216,6 +218,8 @@ export function createCompanionNotesController(
   let editor: EditorInstance | null = null;
   let mountGeneration = 0;
   let syncingFromCompanion = false;
+  let recoveringMissingTab = false;
+  let userInteractedWithEditor = false;
   let destroyed = false;
 
   // ── 构建伴读右栏 DOM ──────────────────────────────────────────────
@@ -259,6 +263,12 @@ export function createCompanionNotesController(
   editorHost.className = 'lightink-companion-editor-host';
   editorScroll.appendChild(editorHost);
 
+  const markEditorInteracted = (): void => {
+    userInteractedWithEditor = true;
+  };
+  editorHost.addEventListener('pointerdown', markEditorInteracted);
+  editorHost.addEventListener('keydown', markEditorInteracted);
+
   deps.pane.replaceChildren(header, editorScroll);
   deps.resizer.tabIndex = 0;
 
@@ -291,7 +301,6 @@ export function createCompanionNotesController(
   const refreshTabs = (): void => {
     const l = deps.labels();
     const tabs = deps.listMarkdownTabs();
-    const prevValue = activeTabId ?? '';
     noteSelect.replaceChildren();
 
     for (const tab of tabs) {
@@ -317,9 +326,22 @@ export function createCompanionNotesController(
     if (currentTab !== null) {
       noteSelect.value = currentTab.id;
       dirtyDot.hidden = !currentTab.dirty;
-    } else if (prevValue !== '' && tabs.length > 0) {
-      noteSelect.value = tabs[0]!.id;
-      dirtyDot.hidden = !tabs[0]!.dirty;
+    } else if (open && activeTabId !== null && !recoveringMissingTab) {
+      // Bound tab was closed externally: switch cleanly to fallback tab or close companion.
+      const fallback = tabs[0] ?? null;
+      activeTabId = null;
+      dirtyDot.hidden = true;
+      recoveringMissingTab = true;
+      if (fallback !== null) {
+        noteSelect.value = fallback.id;
+        void bindTab(fallback).finally(() => {
+          recoveringMissingTab = false;
+        });
+      } else {
+        void close().finally(() => {
+          recoveringMissingTab = false;
+        });
+      }
     } else {
       dirtyDot.hidden = true;
     }
@@ -343,6 +365,7 @@ export function createCompanionNotesController(
   const destroyMountedEditor = async (): Promise<void> => {
     const prev = editor;
     editor = null;
+    userInteractedWithEditor = false;
     if (prev !== null) {
       await prev.destroy().catch(() => undefined);
     }
@@ -485,16 +508,44 @@ export function createCompanionNotesController(
     if (clean === '') {
       return false;
     }
-    const snippet = `\n${clean}\n`;
-    const inserted = editor.insertMarkdown(snippet);
-    if (!inserted) {
-      const current = editor.getMarkdown();
+    const current = editor.getMarkdown();
+    const sel = editor.getSelection();
+    const atDefaultInitialCaret = sel === null || (sel.empty && sel.from <= 1);
+    const shouldAppendAtEnd =
+      current.trim() !== '' && (!userInteractedWithEditor || atDefaultInitialCaret);
+    if (shouldAppendAtEnd) {
       const separator = current.trim() === '' ? '' : '\n\n';
       editor.setMarkdown(`${current.trimEnd()}${separator}${clean}\n`);
+    } else {
+      const snippet = `\n${clean}\n`;
+      const inserted = editor.insertMarkdown(snippet);
+      if (!inserted) {
+        const separator = current.trim() === '' ? '' : '\n\n';
+        editor.setMarkdown(`${current.trimEnd()}${separator}${clean}\n`);
+      }
     }
     flushActiveContentToTab();
     refreshTabs();
     editor.focus();
+    return true;
+  };
+
+  const reloadActiveTabContent = (markdown: string): boolean => {
+    if (!open || editor === null || activeTabId === null) {
+      return false;
+    }
+    if (editor.getMarkdown() === markdown) {
+      refreshTabs();
+      return false;
+    }
+    syncingFromCompanion = true;
+    try {
+      editor.setMarkdown(markdown);
+    } finally {
+      syncingFromCompanion = false;
+    }
+    userInteractedWithEditor = false;
+    refreshTabs();
     return true;
   };
 
@@ -630,6 +681,7 @@ export function createCompanionNotesController(
     toggleForBook,
     close,
     insertQuote,
+    reloadActiveTabContent,
     refreshTabs,
     retranslate: () => {
       applyLabels();
@@ -638,6 +690,8 @@ export function createCompanionNotesController(
     handleWindowResize,
     destroy: async () => {
       destroyed = true;
+      editorHost.removeEventListener('pointerdown', markEditorInteracted);
+      editorHost.removeEventListener('keydown', markEditorInteracted);
       win.removeEventListener('resize', handleWindowResize as EventListener);
       win.removeEventListener('pointermove', onResizerPointerMove as EventListener);
       win.removeEventListener('pointerup', finishDrag as EventListener);

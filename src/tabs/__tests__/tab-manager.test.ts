@@ -1507,4 +1507,40 @@ describe('flushDirtySnapshotsStrict（R4 严格退出快照）', () => {
     vi.advanceTimersByTime(5000);
     expect(writes).toEqual([{ key: 'C:\a.md', content: '退出前最终内容' }]);
   });
+
+  it('checkTabExternalChange detects and reloads disk updates on a non-active markdown tab while a reader tab is active', async () => {
+    let diskContent = 'initial note';
+    let diskMtime = 100;
+    const confirmExternalReload = vi.fn(async () => 'reload' as const);
+    const harness = makeHarness({
+      ...readerMountDeps(),
+      roundtrip: {
+        showOpenDialog: vi.fn(async () => null),
+        showSaveDialog: vi.fn(async () => null),
+        readFile: vi.fn(async () => diskContent),
+        writeFile: vi.fn(async () => undefined),
+        saveDocumentAs: vi.fn(async () => undefined),
+        reportError: vi.fn(),
+      },
+      statFile: vi.fn(async () => ({ mtime_ms: diskMtime, size: diskContent.length, fingerprint: `fp-${diskMtime}` })),
+      confirmExternalReload,
+    });
+
+    const noteTab = (await harness.manager.openFile('C:\\notes\\companion.md'))!;
+    expect(noteTab.editor.getMarkdown()).toBe('initial note');
+
+    // Switch active tab to a reader tab (as happens during companion split reading)
+    await harness.manager.openReader('C:\\books\\novel.epub');
+    expect(harness.manager.activeTab?.kind).toBe('reader');
+
+    // External editor modifies the companion note on disk
+    diskContent = 'updated externally on disk';
+    diskMtime = 200;
+
+    const reloaded = await harness.manager.checkTabExternalChange(noteTab.id);
+    expect(reloaded).toBe(true);
+    expect(confirmExternalReload).toHaveBeenCalledTimes(1);
+    expect(noteTab.editor.getMarkdown()).toBe('updated externally on disk');
+    expect(noteTab.dirty).toBe(false);
+  });
 });

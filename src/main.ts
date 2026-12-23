@@ -901,15 +901,29 @@ updateBanner = mountUpdateBanner(document, {
 
 // ── R2：统一设置中心来源表面记忆与原路返回 ────────────────────────────────
 let settingsReturnState: { readonly surface: 'shelf' | 'reader' | 'editor' } | null = null;
+let openingUnifiedSettings = false;
 
 async function openUnifiedSettings(sectionId?: SettingsSectionId): Promise<void> {
+  const currentSurface = workspace.snapshot().surface;
   if (!libraryView?.isSettingsOpen()) {
-    settingsReturnState = { surface: workspace.snapshot().surface };
+    settingsReturnState = { surface: currentSurface };
+  }
+  if (currentSurface === 'reader') {
+    activeReaderTab()?.reader.flushReadingStats?.();
+    const mdTab = activeMarkdownTab();
+    if (mdTab !== null && shell?.editorArea !== undefined) {
+      manager.recordScrollPosition(mdTab.id, shell.editorArea.scrollTop);
+    }
   }
   if (companionNotes?.isOpen()) {
     await companionNotes.close();
   }
-  workspace.returnToShelf();
+  openingUnifiedSettings = true;
+  try {
+    workspace.enterReaderHome();
+  } finally {
+    openingUnifiedSettings = false;
+  }
   const view = ensureLibraryView();
   await view.openSettings(sectionId);
 }
@@ -918,12 +932,15 @@ function returnFromUnifiedSettings(): void {
   const origin = settingsReturnState;
   settingsReturnState = null;
   if (origin?.surface === 'editor' && !isAndroidApp) {
-    void libraryView?.closeSettings();
+    void libraryView?.closeSettings({ reloadShelf: false });
     workspace.enterEditor();
     return;
   }
-  if (origin?.surface === 'reader' && activeReaderTab() !== null) {
-    void libraryView?.closeSettings();
+  const hasActiveReaderSession =
+    activeReaderTab() !== null ||
+    (isImmersiveMarkdownPlatform() && activeMarkdownTab() !== null);
+  if (origin?.surface === 'reader' && hasActiveReaderSession) {
+    void libraryView?.closeSettings({ reloadShelf: false });
     workspace.openBook();
     workspace.enterReader();
     return;
@@ -940,6 +957,7 @@ const readerBookMetaByTabId = new Map<
 >();
 // 缓存按 contentHash 统计的标注/书签数（供 R4/R8 作品详情抽屉展示）。
 const bookAnnotationCounts = new Map<string, { readonly annotations: number; readonly bookmarks: number }>();
+const bookAnnotationHydrating = new Set<string>();
 
 function recordAnnotationCounts(contentHash: string, json: string): void {
   if (contentHash === '') return;
@@ -1990,7 +2008,9 @@ function applyWorkspaceState(state: WorkspaceSnapshot = workspace.snapshot()): v
       });
     }
     if (state.surface === 'shelf') {
-      void libraryView?.show();
+      if (!openingUnifiedSettings) {
+        void libraryView?.show();
+      }
       if (shell?.editorArea !== undefined) {
         shell.editorArea.scrollTop = 0;
       }
@@ -2355,14 +2375,18 @@ async function openLibraryItem(
       throw new Error(i18n.t('reader.loadFailed', { detail: item.title }));
     }
     if (tab.kind === 'reader') {
+      const existing = readerBookMetaByTabId.get(tab.id);
+      const alias = loadLibraryProgressAlias(syncableStorage, item.id);
       const portableId =
         (isPortableBookId(item.id) ? item.id : null) ??
         (isPortableBookId(item.blobHash) ? item.blobHash : null) ??
-        loadLibraryProgressAlias(syncableStorage, item.id);
+        (isPortableBookId(alias) ? alias : null) ??
+        (isPortableBookId(existing?.bookId) ? existing.bookId : null) ??
+        (isPortableBookId(existing?.progressId) ? existing.progressId : null);
       readerBookMetaByTabId.set(tab.id, {
-        bookId: isPortableBookId(portableId) ? portableId : null,
+        bookId: portableId,
         bookTitle: cleanBookTitle || item.title,
-        progressId: loadLibraryProgressAlias(syncableStorage, item.id),
+        progressId: alias ?? existing?.progressId ?? null,
       });
       workspace.openBook();
     } else if (isMarkdownTab(tab)) {
@@ -2597,10 +2621,37 @@ async function openViaDialog(): Promise<void> {
   await openPathByKind(picked);
 }
 
+function resolveSaveTargetTabId(): string | null {
+  if (companionNotes?.isOpen() === true) {
+    const companionTabId = companionNotes.getActiveTabId();
+    if (
+      companionTabId !== null &&
+      (isCompanionPaneTarget(document.activeElement) ||
+        (workspace.surface === 'reader' && manager.activeTab?.kind === 'reader'))
+    ) {
+      return companionTabId;
+    }
+  }
+  return manager.activeTabId;
+}
+
+async function saveActiveOrCompanion(): Promise<boolean> {
+  const id = resolveSaveTargetTabId();
+  if (id === null) return false;
+  commitSourceMode(id);
+  const ok = await manager.saveTab(id);
+  companionNotes?.refreshTabs();
+  return ok;
+}
+
 function saveActiveAs(): void {
-  const id = manager.activeTabId;
+  const id = resolveSaveTargetTabId();
   if (id !== null) {
-    void manager.saveTabAs(id).then(() => editorAssistant?.syncDocument());
+    commitSourceMode(id);
+    void manager.saveTabAs(id).then(() => {
+      editorAssistant?.syncDocument();
+      companionNotes?.refreshTabs();
+    });
   }
 }
 
@@ -3411,19 +3462,22 @@ companionNotes = createCompanionNotesController({
   listMarkdownTabs: () =>
     (manager?.tabList ?? [])
       .filter((t): t is MarkdownTabState => t.kind === 'markdown')
-      .map((t) => ({
-        id: t.id,
-        title: t.title,
-        filePath: t.filePath,
-        dirty: t.dirty,
-        markdown: (() => {
-          try {
-            return t.editor.getMarkdown();
-          } catch {
-            return '';
-          }
-        })(),
-      })),
+      .map((t) => {
+        commitSourceMode(t.id);
+        return {
+          id: t.id,
+          title: t.title,
+          filePath: t.filePath,
+          dirty: t.dirty,
+          markdown: (() => {
+            try {
+              return t.editor.getMarkdown();
+            } catch {
+              return '';
+            }
+          })(),
+        };
+      }),
   createNoteTab: async (title) => {
     const tab = await manager.newTab('', { title, activate: false });
     return {
@@ -3437,6 +3491,7 @@ companionNotes = createCompanionNotesController({
   openNotePath: async (path) => {
     const tab = await manager.openFile(path, { activate: false });
     if (tab === null) return null;
+    commitSourceMode(tab.id);
     return {
       id: tab.id,
       title: tab.title,
@@ -3448,6 +3503,7 @@ companionNotes = createCompanionNotesController({
   pickExistingNote: async () => {
     const tab = await manager.openFile(undefined, { activate: false });
     if (tab === null) return null;
+    commitSourceMode(tab.id);
     return {
       id: tab.id,
       title: tab.title,
@@ -3465,6 +3521,7 @@ companionNotes = createCompanionNotesController({
     if (tab.editor.getMarkdown() !== markdown) {
       tab.editor.setMarkdown(markdown);
     }
+    sourceViews.get(tabId)?.syncFromExternal(markdown);
     manager.handleContentChanged(tabId);
   },
   mountEditor: async (container, options) => {
@@ -3494,9 +3551,10 @@ companionNotes = createCompanionNotesController({
     workspace.enterEditor();
   },
   onStateChange: (isOpen) => {
+    const active = activeReaderTab();
     for (const tab of manager?.tabList ?? []) {
       if (tab.kind === 'reader') {
-        tab.reader.setCompanionActive?.(isOpen);
+        tab.reader.setCompanionActive?.(isOpen && tab === active);
       }
     }
     syncExternalChangePolling(isOpen);
@@ -4101,9 +4159,11 @@ manager = new TabManager({
     syncOpenReaderConcealBars();
     // reader 覆盖层（侧栏/搜索面板）portal 到共享 chrome，不随标签宿主隐藏——
     // 逐个 reader 标签同步可见性，防止残留在别的标签上。
+    const companionOpen = companionNotes?.isOpen() === true;
     for (const item of manager.tabList) {
       if (item.kind === 'reader') {
         item.reader.setTabActive(item === tab);
+        item.reader.setCompanionActive?.(companionOpen && item === tab);
       }
     }
     if (tab === null) {
@@ -4119,6 +4179,10 @@ manager = new TabManager({
         loadReaderLayout(syncableStorage),
         readingLayout,
       );
+      if (companionOpen) {
+        tab.reader.setCompanionActive?.(true);
+        tab.reader.refreshViewport?.();
+      }
       tab.reader.restoreReadingProgress?.();
       syncNativeWindowChrome();
       return;
@@ -4659,6 +4723,33 @@ function ensureLibraryView(): LibraryView {
             return hit;
           }
         }
+      }
+      // Lazy non-blocking hydration from persisted annotation store when a content hash is known.
+      const hashCandidate =
+        (alias != null && isPortableBookId(alias) ? alias : null) ??
+        (item.blobHash != null && item.blobHash !== '' ? item.blobHash : null);
+      if (
+        hashCandidate !== null &&
+        !bookAnnotationHydrating.has(hashCandidate) &&
+        isTauriRuntime()
+      ) {
+        bookAnnotationHydrating.add(hashCandidate);
+        void invoke<string>('read_annotations', { contentHash: hashCandidate })
+          .then((raw) => {
+            if (raw !== '') {
+              recordAnnotationCounts(hashCandidate, raw);
+              const counts = bookAnnotationCounts.get(hashCandidate);
+              if (counts !== undefined && (counts.annotations > 0 || counts.bookmarks > 0)) {
+                libraryView?.refreshDetail?.();
+              }
+            } else {
+              bookAnnotationCounts.set(hashCandidate, { annotations: 0, bookmarks: 0 });
+            }
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            bookAnnotationHydrating.delete(hashCandidate);
+          });
       }
       return null;
     },
@@ -5682,7 +5773,13 @@ async function handleBookDeepLink(url: string): Promise<void> {
     getProgressAlias: (itemId) => loadLibraryProgressAlias(syncableStorage, itemId),
     openLibraryItem: async (item) => {
       await openLibraryItem({ item });
-      return activeReaderTab()?.reader ?? null;
+      const tab = activeReaderTab();
+      if (tab === null) {
+        return null;
+      }
+      workspace.openBook();
+      workspace.enterReader();
+      return tab.reader;
     },
     notify: (kind) => {
       if (kind === 'invalid') {
@@ -6285,12 +6382,10 @@ const shortcuts = new ShortcutRegistry({
         new: () => void manager.newTab(),
         open: () => void manager.openFile(),
         save: () => {
-          commitActiveSourceMode();
-          void manager.saveActiveTab();
+          void saveActiveOrCompanion();
         },
         'save-as': () => {
-          commitActiveSourceMode();
-          void saveActiveAs();
+          saveActiveAs();
         },
         // R5：插入链接/图片、大纲显隐（源码模式 Ctrl+/ 由 T7 注册）。
         'insert-link': () => insertElement('link'),
@@ -6740,7 +6835,37 @@ async function pollExternalChange(): Promise<void> {
     return;
   }
   try {
-    await manager.checkActiveExternalChange();
+    if (companionNotes?.isOpen() === true) {
+      const companionTabId = companionNotes.getActiveTabId();
+      if (companionTabId !== null) {
+        const reloaded = await manager.checkTabExternalChange(companionTabId);
+        if (reloaded) {
+          const updatedTab = manager.tabList.find(
+            (candidate): candidate is MarkdownTabState =>
+              candidate.kind === 'markdown' && candidate.id === companionTabId,
+          );
+          if (updatedTab !== undefined) {
+            const md = updatedTab.editor.getMarkdown();
+            sourceViews.get(companionTabId)?.syncFromExternal(md);
+            companionNotes.reloadActiveTabContent(md);
+          }
+        }
+        return;
+      }
+    }
+    const activeId = manager.activeTabId;
+    if (activeId !== null) {
+      const reloaded = await manager.checkTabExternalChange(activeId);
+      if (reloaded) {
+        const updatedTab = manager.tabList.find(
+          (candidate): candidate is MarkdownTabState =>
+            candidate.kind === 'markdown' && candidate.id === activeId,
+        );
+        if (updatedTab !== undefined) {
+          sourceViews.get(activeId)?.syncFromExternal(updatedTab.editor.getMarkdown());
+        }
+      }
+    }
   } catch (error) {
     // eslint-disable-next-line no-console
     console.error('[lightink/external-change] check failed', error);

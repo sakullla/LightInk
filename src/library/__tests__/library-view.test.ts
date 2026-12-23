@@ -10795,6 +10795,14 @@ describe('shelf editorial covers, book detail stats/actions, and settings mode (
 
     host.querySelector<HTMLButtonElement>('[data-settings-back="true"]')!.click();
     expect(onSettingsBack).toHaveBeenCalledTimes(1);
+
+    // Silent close (returning to editor/reader) exits settings mode without reloading shelf items.
+    const listItemsMock = deps.library.listItems as ReturnType<typeof vi.fn>;
+    const callsBeforeClose = listItemsMock.mock.calls.length;
+    await view.closeSettings({ reloadShelf: false });
+    expect(view.isSettingsOpen()).toBe(false);
+    expect(libraryRoot(host).classList.contains('is-settings-mode')).toBe(false);
+    expect(listItemsMock.mock.calls.length).toBe(callsBeforeClose);
     view.destroy();
   });
 

@@ -537,4 +537,29 @@ describe('R5 markdown chrome: Android/touch opens Markdown as reader', () => {
     expect(classNames.has('is-workspace-reader')).toBe(false);
     expect(classNames.has('is-reader-chrome-revealed')).toBe(false);
   });
+
+  it('R2 Settings Center: enterReaderHome from editor lands on shelf so Escape/Back returns cleanly to editor or reader', () => {
+    const workspace = createWorkspaceMode();
+    workspace.enterEditor();
+    expect(workspace.surface).toBe('editor');
+
+    // Entering unified settings from editor must transition mode to reader/shelf (not returnToShelf)
+    workspace.enterReaderHome();
+    expect(workspace.surface).toBe('shelf');
+    expect(workspace.mode).toBe('reader');
+
+    // Returning to editor from settings restores editor surface cleanly
+    workspace.enterEditor();
+    expect(workspace.surface).toBe('editor');
+
+    // Entering unified settings from reader (ebook or immersive markdown) and returning
+    workspace.enterReader();
+    workspace.openBook();
+    expect(workspace.surface).toBe('reader');
+    workspace.enterReaderHome();
+    expect(workspace.surface).toBe('shelf');
+    workspace.openBook();
+    workspace.enterReader();
+    expect(workspace.surface).toBe('reader');
+  });
 });

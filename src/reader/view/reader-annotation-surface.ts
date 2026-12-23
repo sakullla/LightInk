@@ -1028,6 +1028,7 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
     if (ctx.destroyed) {
       return false;
     }
+    ctx.sessionProgress.discardPending();
     const generation = ctx.sessionLoad.generation();
     const highlight = options?.highlight !== false;
     if (locator.format === 'pdf') {

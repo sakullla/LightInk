@@ -448,10 +448,7 @@ export function eventTargetsFlowScroller(
   }
   if (
     element.closest('.lightink-reader-pages') !== null ||
-    element.closest('.lightink-reader-sidebar') !== null ||
-    element.closest('.lightink-reader-chrome-panel') !== null ||
-    element.closest('.lightink-reader-assistant-panel') !== null ||
-    element.closest('.lightink-reader-lookup-panel') !== null
+    element.closest(READER_WHEEL_IGNORE_SELECTOR) !== null
   ) {
     return false;
   }

@@ -155,6 +155,10 @@ describe('wheelPagingShouldIgnoreTarget', () => {
     expect(wheelPagingShouldIgnoreTarget(popover)).toBe(true);
     expect(READER_WHEEL_IGNORE_SELECTOR).not.toContain('tts-dock');
     expect(READER_WHEEL_IGNORE_SELECTOR).not.toContain('tts');
+    expect(READER_WHEEL_IGNORE_SELECTOR).toContain('#lightink-companion-pane');
+    expect(READER_WHEEL_IGNORE_SELECTOR).toContain('.lightink-companion-pane');
+    expect(READER_WHEEL_IGNORE_SELECTOR).toContain('#lightink-companion-resizer');
+    expect(READER_WHEEL_IGNORE_SELECTOR).toContain('.lightink-companion-resizer');
     const ttsDock = {
       classList: { contains: (name: string) => name === 'lightink-reader-tts-dock' },
     };

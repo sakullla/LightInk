@@ -228,11 +228,10 @@ export function buildComicChrome(
         )
       : null;
   if (companionButton !== null) {
+    const initialActive = options.isCompanionOpen?.() === true;
     companionButton.dataset.readerChromeAction = 'companion';
-    companionButton.setAttribute(
-      'aria-pressed',
-      options.isCompanionOpen?.() === true ? 'true' : 'false',
-    );
+    companionButton.setAttribute('aria-pressed', initialActive ? 'true' : 'false');
+    companionButton.classList.toggle('is-active', initialActive);
     companionButton.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -394,9 +393,21 @@ export function buildComicChrome(
   };
 }
 
+export function syncComicCompanionButton(
+  session: Pick<ComicSession, 'companionButton' | 'options'>,
+  active = session.options.isCompanionOpen?.() === true,
+): void {
+  if (session.companionButton == null) {
+    return;
+  }
+  session.companionButton.setAttribute('aria-pressed', active ? 'true' : 'false');
+  session.companionButton.classList.toggle('is-active', active);
+}
+
 export function updateToolbar(session: ComicSession): void {
   const { labels, preferences } = session;
   syncComicBookmarkButton(session); // 翻页/重排版后按当前页刷新书签两态
+  syncComicCompanionButton(session);
   session.verticalButton.setAttribute('aria-pressed', String(preferences.mode === 'strip'));
   session.pagedButton.setAttribute('aria-pressed', String(preferences.mode === 'paged'));
   session.ltrButton.setAttribute('aria-pressed', String(preferences.direction === 'ltr'));

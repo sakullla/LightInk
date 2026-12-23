@@ -70,6 +70,7 @@ import {
   setChromeVisible,
   setComicProgressBanner,
   syncComicBookmarkButton,
+  syncComicCompanionButton,
   updateToolbar,
 } from '../comic/comic-chrome.js';
 import { createComicSlot, loadPage, releasePage } from '../comic/comic-pages.js';
@@ -190,6 +191,8 @@ export interface CbzRenderHandle {
    * 可选扩展：缺省（旧 fake 句柄）时调用方跳过。
    */
   scheduleChromeHide?(): void;
+  /** R9：伴读分屏外部开合时同步漫画顶栏伴读按钮的 aria-pressed 与激活样式。 */
+  setCompanionActive?(active: boolean): void;
   destroy(): Promise<void>;
 }
 
@@ -565,6 +568,7 @@ export async function renderCbzInto(
       bookmarkButton: dom.bookmarkButton,
       bookmarksButton: dom.bookmarksButton,
       typographyButton: dom.typographyButton,
+      companionButton: dom.companionButton,
       immersiveButton: dom.immersiveButton,
       progressBanner: dom.progressBanner,
       progressLabel: dom.progressLabel,
@@ -1007,6 +1011,7 @@ export async function renderCbzInto(
       scheduleChromeHide: () => {
         if (session.chromeVisible) scheduleChromeHide(session);
       },
+      setCompanionActive: (active) => syncComicCompanionButton(session, active),
       destroy: async () => {
         signal?.removeEventListener('abort', onAbort);
         await destroy();

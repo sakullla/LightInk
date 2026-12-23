@@ -1069,8 +1069,10 @@ export interface LibraryView {
   openOnboarding(): void;
   /** R2：一步直达统一设置中心（可选定位分类）。 */
   openSettings(sectionId?: SettingsSectionId): Promise<void>;
-  /** R2：从设置中心返回书架主页。 */
-  closeSettings(): Promise<void>;
+  /** R2：从设置中心返回书架主页；`reloadShelf: false` 仅退出设置态，不触发书架重载。 */
+  closeSettings(options?: { readonly reloadShelf?: boolean }): Promise<void>;
+  /** R4/R8：仅重绘当前已打开的作品详情抽屉（用于标注数懒加载完成后的轻量刷新）。 */
+  refreshDetail?(): void;
   /** R11：远端偏好合并后重新加载并渲染已保存筛选。 */
   refreshSavedFilters(): void;
   /** 当前是否处于设置中心模式。 */
@@ -9591,8 +9593,19 @@ export function createLibraryView(
         manage.selectSection(sectionId);
       }
     },
-    async closeSettings() {
+    async closeSettings(options?: { readonly reloadShelf?: boolean }) {
+      if (options?.reloadShelf === false) {
+        requestGeneration += 1;
+        activeSection = 'shelf';
+        syncPageChrome();
+        return;
+      }
       await showMyBooks();
+    },
+    refreshDetail() {
+      if (selected !== null) {
+        renderDetail();
+      }
     },
     refreshSavedFilters() {
       savedFilters = loadSavedFilters(deps.themeStorage);

@@ -79,6 +79,11 @@ export class SourceModeController {
     this.roundtrip.setMarkdown(text);
     this.snapshot = text;
   }
+
+  /** 接受来自外部（如伴读编辑或磁盘重载）的新文本快照，避免退出源码模式时旧文本回写覆盖。 */
+  acceptExternal(text: string): void {
+    this.snapshot = text;
+  }
 }
 
 /** textarea 与 pre 共享的字体度量（必须一致以保证高亮层与输入层逐行对齐）。 */
@@ -749,6 +754,19 @@ export class SourceView {
   /** 源码态下把当前 textarea 文本同步回编辑器（不退出）。 */
   syncToEditor(): void {
     this.controller.syncSource(this.currentText());
+  }
+
+  /** 外部（伴读分屏 / 磁盘重载）改写底层编辑器后，同步刷新源码 textarea 与高亮层，不抢焦点。 */
+  syncFromExternal(text: string): void {
+    if (!this.controller.isSourceMode()) return;
+    this.controller.acceptExternal(text);
+    if (this.textarea !== null && this.textarea.value !== text) {
+      this.textarea.value = text;
+    }
+    if (this.codeEl !== null) {
+      this.codeEl.innerHTML = renderHighlightedSource(text);
+    }
+    this.syncSurfaceHeight();
   }
 
   destroy(): void {
