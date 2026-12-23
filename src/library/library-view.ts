@@ -1071,8 +1071,8 @@ export interface LibraryView {
   openSettings(sectionId?: SettingsSectionId): Promise<void>;
   /** R2：从设置中心返回书架主页；`reloadShelf: false` 仅退出设置态，不触发书架重载。 */
   closeSettings(options?: { readonly reloadShelf?: boolean }): Promise<void>;
-  /** R4/R8：仅重绘当前已打开的作品详情抽屉（用于标注数懒加载完成后的轻量刷新）。 */
-  refreshDetail?(): void;
+  /** R4/R8：仅重绘当前已打开的作品详情抽屉（用于标注数懒加载完成后的轻量刷新；传入 itemId 时仅匹配该书且未处于编辑态才重绘）。 */
+  refreshDetail?(itemId?: string): void;
   /** R11：远端偏好合并后重新加载并渲染已保存筛选。 */
   refreshSavedFilters(): void;
   /** 当前是否处于设置中心模式。 */
@@ -9602,8 +9602,12 @@ export function createLibraryView(
       }
       await showMyBooks();
     },
-    refreshDetail() {
-      if (selected !== null) {
+    refreshDetail(itemId?: string) {
+      if (
+        selected !== null &&
+        detailEditingItemId === null &&
+        (itemId === undefined || selected.item.id === itemId)
+      ) {
         renderDetail();
       }
     },

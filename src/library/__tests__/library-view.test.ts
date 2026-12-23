@@ -10866,4 +10866,69 @@ describe('shelf editorial covers, book detail stats/actions, and settings mode (
       });
     }
   });
+
+  it('refreshDetail(itemId) skips stale items and preserves active metadata edits', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const items: LibraryItem[] = [
+      localItem({ id: 'local:/books/a.epub', title: 'Book A', blobHash: 'aaaa1111bbbb2222', updatedAt: 200 }),
+      localItem({ id: 'local:/books/b.epub', title: 'Book B', blobHash: 'cccc3333dddd4444', updatedAt: 100 }),
+    ];
+    let countsByBook: Record<string, { annotations: number; bookmarks: number } | null> = {
+      'local:/books/a.epub': { annotations: 0, bookmarks: 0 },
+      'local:/books/b.epub': { annotations: 0, bookmarks: 0 },
+    };
+    const baseDeps = dependencies();
+    const view = createLibraryView(
+      host,
+      dependencies({
+        library: {
+          ...baseDeps.library,
+          listItems: vi.fn(async () => items),
+          upsertItem: vi.fn(async (_item: LibraryItem) => undefined),
+        },
+        getBookAnnotationSummary: (item) => countsByBook[item.id] ?? null,
+      }),
+    );
+    await view.show();
+
+    // Open Book A detail
+    await openItemMenu(host, 'local:/books/a.epub');
+    contextMenuItem('作品详情').click();
+    await settle();
+    expect(host.querySelector('.lightink-library-detail h3')?.textContent).toContain('Book A');
+
+    // Enter metadata editing mode on Book A and modify the title draft
+    const editBtn = host.querySelector<HTMLButtonElement>('[data-detail-action="edit-meta"]')!;
+    expect(editBtn).not.toBeNull();
+    editBtn.click();
+    const titleInput = host.querySelector<HTMLInputElement>('.lightink-library-detail input[type="text"]');
+    expect(titleInput).not.toBeNull();
+    titleInput!.value = 'Draft Title In Progress';
+
+    // Hydration completes while editing: must NOT tear down the form
+    countsByBook = {
+      'local:/books/a.epub': { annotations: 3, bookmarks: 1 },
+      'local:/books/b.epub': { annotations: 0, bookmarks: 0 },
+    };
+    view.refreshDetail?.('local:/books/a.epub');
+    expect(host.querySelector<HTMLInputElement>('.lightink-library-detail input[type="text"]')?.value).toBe(
+      'Draft Title In Progress',
+    );
+
+    // Switch to Book B; stale refresh for Book A must NOT re-render Book B
+    await openItemMenu(host, 'local:/books/b.epub');
+    contextMenuItem('作品详情').click();
+    await settle();
+    expect(host.querySelector('.lightink-library-detail h3')?.textContent).toContain('Book B');
+    const titleElBefore = host.querySelector('.lightink-library-detail h3');
+    view.refreshDetail?.('local:/books/a.epub');
+    expect(host.querySelector('.lightink-library-detail h3')).toBe(titleElBefore);
+
+    // Matching refresh for Book B updates detail cleanly
+    countsByBook['local:/books/b.epub'] = { annotations: 5, bookmarks: 2 };
+    view.refreshDetail?.('local:/books/b.epub');
+    expect(host.querySelector('.lightink-library-detail')?.textContent).toContain('5 标注 · 2 书签');
+    view.destroy();
+  });
 });

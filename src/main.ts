@@ -943,6 +943,10 @@ function returnFromUnifiedSettings(): void {
     void libraryView?.closeSettings({ reloadShelf: false });
     workspace.openBook();
     workspace.enterReader();
+    const mdTab = activeReaderTab() === null ? activeMarkdownTab() : null;
+    if (mdTab !== null && shell?.editorArea !== undefined) {
+      shell.editorArea.scrollTop = manager.getScrollPosition(mdTab.id);
+    }
     return;
   }
   void libraryView?.closeSettings();
@@ -958,6 +962,8 @@ const readerBookMetaByTabId = new Map<
 // 缓存按 contentHash 统计的标注/书签数（供 R4/R8 作品详情抽屉展示）。
 const bookAnnotationCounts = new Map<string, { readonly annotations: number; readonly bookmarks: number }>();
 const bookAnnotationHydrating = new Set<string>();
+const bookAnnotationHydrateFailed = new Set<string>();
+const ANNOTATION_CONTENT_HASH_RE = /^[0-9a-f]{16}$/;
 
 function recordAnnotationCounts(contentHash: string, json: string): void {
   if (contentHash === '') return;
@@ -2640,6 +2646,17 @@ async function saveActiveOrCompanion(): Promise<boolean> {
   if (id === null) return false;
   commitSourceMode(id);
   const ok = await manager.saveTab(id);
+  if (!ok && companionNotes?.isOpen() === true && companionNotes.getActiveTabId() === id) {
+    const updatedTab = manager.tabList.find(
+      (candidate): candidate is MarkdownTabState =>
+        candidate.kind === 'markdown' && candidate.id === id,
+    );
+    if (updatedTab !== undefined) {
+      const md = updatedTab.editor.getMarkdown();
+      sourceViews.get(id)?.syncFromExternal(md);
+      companionNotes.reloadActiveTabContent(md);
+    }
+  }
   companionNotes?.refreshTabs();
   return ok;
 }
@@ -4724,29 +4741,36 @@ function ensureLibraryView(): LibraryView {
           }
         }
       }
-      // Lazy non-blocking hydration from persisted annotation store when a content hash is known.
+      // Lazy non-blocking hydration from persisted annotation store when a valid 16-hex contentHash is known.
       const hashCandidate =
-        (alias != null && isPortableBookId(alias) ? alias : null) ??
-        (item.blobHash != null && item.blobHash !== '' ? item.blobHash : null);
+        (alias != null && ANNOTATION_CONTENT_HASH_RE.test(alias) ? alias : null) ??
+        (item.blobHash != null && ANNOTATION_CONTENT_HASH_RE.test(item.blobHash) ? item.blobHash : null);
       if (
         hashCandidate !== null &&
         !bookAnnotationHydrating.has(hashCandidate) &&
+        !bookAnnotationHydrateFailed.has(hashCandidate) &&
         isTauriRuntime()
       ) {
         bookAnnotationHydrating.add(hashCandidate);
+        const itemId = item.id;
         void invoke<string>('read_annotations', { contentHash: hashCandidate })
           .then((raw) => {
+            if (bookAnnotationCounts.has(hashCandidate)) {
+              return;
+            }
             if (raw !== '') {
               recordAnnotationCounts(hashCandidate, raw);
               const counts = bookAnnotationCounts.get(hashCandidate);
               if (counts !== undefined && (counts.annotations > 0 || counts.bookmarks > 0)) {
-                libraryView?.refreshDetail?.();
+                libraryView?.refreshDetail?.(itemId);
               }
             } else {
               bookAnnotationCounts.set(hashCandidate, { annotations: 0, bookmarks: 0 });
             }
           })
-          .catch(() => undefined)
+          .catch(() => {
+            bookAnnotationHydrateFailed.add(hashCandidate);
+          })
           .finally(() => {
             bookAnnotationHydrating.delete(hashCandidate);
           });
@@ -6847,7 +6871,9 @@ async function pollExternalChange(): Promise<void> {
           if (updatedTab !== undefined) {
             const md = updatedTab.editor.getMarkdown();
             sourceViews.get(companionTabId)?.syncFromExternal(md);
-            companionNotes.reloadActiveTabContent(md);
+            if (companionNotes?.isOpen() === true && companionNotes.getActiveTabId() === companionTabId) {
+              companionNotes.reloadActiveTabContent(md);
+            }
           }
         }
         return;
