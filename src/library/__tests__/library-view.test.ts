@@ -10824,6 +10824,9 @@ describe('shelf editorial covers, book detail stats/actions, and settings mode (
       await view.show();
 
       const root = libraryRoot(host);
+      const navPane = host.querySelector<HTMLElement>('.lightink-library-nav')!;
+      // 不在 navPane 上硬编码内联 position，避免盖掉 @media (max-width: 720px) 展开抽屉的 position: absolute
+      expect(navPane.style.position).toBe('');
       // 窄窗默认自动折叠，不污染宽窗持久化偏好
       expect(root.dataset.libraryNavCollapsed).toBe('true');
       expect(store['lightink.library.navCollapsed']).toBeUndefined();
@@ -10832,6 +10835,7 @@ describe('shelf editorial covers, book detail stats/actions, and settings mode (
       const toggle = host.querySelector<HTMLButtonElement>('.lightink-library-nav-collapse')!;
       toggle.click();
       expect(root.dataset.libraryNavCollapsed).toBe('false');
+      expect(navPane.style.position).toBe('');
       expect(store['lightink.library.navCollapsed']).toBeUndefined();
       toggle.click();
       expect(root.dataset.libraryNavCollapsed).toBe('true');

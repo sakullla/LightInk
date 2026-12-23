@@ -2145,7 +2145,6 @@ export function createLibraryView(
   );
   navCollapse.appendChild(createNavIcon(doc, NAV_ICON_PATHS.sidebar));
   navCollapse.setAttribute('aria-controls', navPane.id);
-  navPane.style.position = 'relative';
   const navResize = doc.createElement('div');
   navResize.className = 'lightink-library-nav-resize';
   navResize.setAttribute('role', 'separator');

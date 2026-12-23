@@ -223,13 +223,21 @@ describe('library shelf ink-studio refresh', () => {
       /@media \(max-width:\s*640px\)[\s\S]*?\.lightink-settings-stage\s*\{[^}]*grid-column:\s*auto/,
     );
     expect(css).toMatch(
+      /@media \(max-width:\s*640px\)[\s\S]*?\.lightink-settings-sidebar \.lightink-library-manage-anchors\s*\{[^}]*flex-direction:\s*row/,
+    );
+    expect(css).toMatch(
       /:is\(html\[data-android\], html\[data-touch-primary\]\)\s+\.lightink-settings-stage\s*\{[^}]*grid-column:\s*auto/,
     );
-    // P1 回归锁：禁用不存在的 .is-nav-collapsed / .lightink-library-nav-resizer，改用真实属性与类名
+    // P1 回归锁：禁用不存在的 .is-nav-collapsed / .lightink-library-nav-resizer，改用真实属性与类名；
+    // 常规态 .lightink-library-nav 保持 position: relative，≤720px 展开态脱离网格流为 position: absolute 抽屉
+    expect(ruleBody(css, /\.lightink-library-nav(?![\w-])/)).toMatch(/position:\s*relative/);
     expect(css).not.toMatch(/\.is-nav-collapsed\b/);
     expect(css).not.toMatch(/\.lightink-library-nav-resizer\b/);
     expect(css).toMatch(
       /@media \(max-width:\s*720px\)[\s\S]*?\[data-library-nav-collapsed='true'\]\s+\.lightink-library-nav/,
+    );
+    expect(css).toMatch(
+      /@media \(max-width:\s*720px\)[\s\S]*?:not\(\[data-library-nav-collapsed='true'\]\):not\(\.is-settings-mode\)\s+\.lightink-library-nav\s*\{[^}]*position:\s*absolute/,
     );
     expect(css).toMatch(
       /@media \(max-width:\s*560px\)[\s\S]*?\.lightink-library-header\s*\{[^}]*display:\s*flex/,
