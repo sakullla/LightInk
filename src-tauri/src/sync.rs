@@ -8,6 +8,7 @@
 use crate::documents;
 use crate::file::write_file_impl;
 use crate::library;
+use crate::locale::pick;
 use crate::managed;
 use crate::webdav::{self, WebDavError, WebDavState, MAX_SYNC_RESPONSE_BYTES};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -86,16 +87,16 @@ fn status_snapshot(state: &SyncTaskState) -> Result<SyncStatus, String> {
         .status
         .lock()
         .map(|value| value.clone())
-        .map_err(|_| "同步状态不可用".to_string())
+        .map_err(|_| pick("同步状态不可用", "Sync state is unavailable").to_string())
 }
 
 fn start_task(state: &SyncTaskState) -> Result<(String, CancellationToken), String> {
     let mut task = state
         .task
         .lock()
-        .map_err(|_| "同步任务状态不可用".to_string())?;
+        .map_err(|_| pick("同步任务状态不可用", "Sync task state is unavailable").to_string())?;
     if task.is_some() {
-        return Err("已有同步任务正在运行".to_string());
+        return Err(pick("已有同步任务正在运行", "A sync task is already running").to_string());
     }
     let id = Uuid::new_v4().to_string();
     let token = CancellationToken::new();
@@ -103,7 +104,7 @@ fn start_task(state: &SyncTaskState) -> Result<(String, CancellationToken), Stri
     let mut status = state
         .status
         .lock()
-        .map_err(|_| "同步状态不可用".to_string())?;
+        .map_err(|_| pick("同步状态不可用", "Sync state is unavailable").to_string())?;
     let previous_uploaded = status.uploaded;
     let previous_downloaded = status.downloaded;
     let previous_skipped = status.skipped;
@@ -212,17 +213,19 @@ impl Drop for SyncRunGuard<'_> {
         finish_task(
             self.state,
             &self.task_id,
-            &Err(WebDavError::new("SYNC_CANCELLED", "同步已取消")),
+            &Err(WebDavError::new(
+                "SYNC_CANCELLED",
+                pick("同步已取消", "Sync was cancelled"),
+            )),
         );
     }
 }
 
 fn cancel_active_task(state: &SyncTaskState) -> Result<(), String> {
     let (task_id, token) = {
-        let task = state
-            .task
-            .lock()
-            .map_err(|_| "同步任务状态不可用".to_string())?;
+        let task = state.task.lock().map_err(|_| {
+            pick("同步任务状态不可用", "Sync task state is unavailable").to_string()
+        })?;
         match task.as_ref() {
             Some((id, token)) => (id.clone(), token.clone()),
             None => return Ok(()),
@@ -232,7 +235,10 @@ fn cancel_active_task(state: &SyncTaskState) -> Result<(), String> {
     finish_task(
         state,
         &task_id,
-        &Err(WebDavError::new("SYNC_CANCELLED", "同步已取消")),
+        &Err(WebDavError::new(
+            "SYNC_CANCELLED",
+            pick("同步已取消", "Sync was cancelled"),
+        )),
     );
     Ok(())
 }
@@ -351,10 +357,14 @@ impl SyncRecord {
             || self.field.trim().is_empty()
             || self.point.device_id.trim().is_empty()
         {
-            return Err("同步记录缺少标识或字段".to_string());
+            return Err(pick(
+                "同步记录缺少标识或字段",
+                "Sync record is missing identifier or field",
+            )
+            .to_string());
         }
         if self.object_id.len() > 512 || self.field.len() > 160 || self.point.context.len() > 256 {
-            return Err("同步记录超过大小限制".to_string());
+            return Err(pick("同步记录超过大小限制", "Sync record exceeds size limit").to_string());
         }
         if self
             .value
@@ -362,10 +372,18 @@ impl SyncRecord {
             .and_then(|value| serde_json::to_vec(value).ok())
             .is_some_and(|bytes| bytes.len() > 4 * 1024 * 1024)
         {
-            return Err("同步记录值超过大小限制".to_string());
+            return Err(pick(
+                "同步记录值超过大小限制",
+                "Sync record value exceeds size limit",
+            )
+            .to_string());
         }
         if self.tombstone && self.value.is_some() {
-            return Err("删除记录不能同时携带值".to_string());
+            return Err(pick(
+                "删除记录不能同时携带值",
+                "Deleted records cannot carry a value",
+            )
+            .to_string());
         }
         Ok(())
     }
@@ -440,7 +458,11 @@ pub fn merge_record_pair(left: &SyncRecord, right: &SyncRecord) -> Result<MergeO
     left.validate()?;
     right.validate()?;
     if left.object_id != right.object_id || left.field != right.field {
-        return Err("只能合并同一对象字段的同步记录".to_string());
+        return Err(pick(
+            "只能合并同一对象字段的同步记录",
+            "Can only merge sync records for the same object and field",
+        )
+        .to_string());
     }
     let order = compare_version_points(&left.point, &right.point);
     let left_wins = match order {
@@ -600,7 +622,15 @@ pub(crate) fn device_id(connection: &Connection) -> Result<String, String> {
             |row| row.get::<_, String>(0),
         )
         .optional()
-        .map_err(|error| format!("无法读取同步设备标识: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法读取同步设备标识",
+                    "Failed to read sync device identifier"
+                )
+            )
+        })?;
     if let Some(value) = existing.filter(|value| Uuid::parse_str(value).is_ok()) {
         return Ok(value);
     }
@@ -611,7 +641,15 @@ pub(crate) fn device_id(connection: &Connection) -> Result<String, String> {
              ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             params![DEVICE_ID_KEY, id],
         )
-        .map_err(|error| format!("无法保存同步设备标识: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法保存同步设备标识",
+                    "Failed to save sync device identifier"
+                )
+            )
+        })?;
     Ok(id)
 }
 
@@ -646,12 +684,22 @@ pub(crate) fn list_records_at(connection: &Connection) -> Result<Vec<SyncRecord>
             "SELECT record_id,object_id,field,value_json,device_id,version,context_json,modified_at,tombstone
              FROM sync_records ORDER BY object_id,field,device_id",
         )
-        .map_err(|error| format!("无法读取同步记录: {error}"))?;
+        .map_err(|error| format!("{}: {error}", pick("无法读取同步记录", "Failed to read sync records")))?;
     let records = statement
         .query_map([], row_to_record)
-        .map_err(|error| format!("无法读取同步记录: {error}"))?
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法读取同步记录", "Failed to read sync records")
+            )
+        })?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("无法解析同步记录: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法解析同步记录", "Failed to parse sync record")
+            )
+        })?;
     Ok(records)
 }
 
@@ -662,9 +710,18 @@ pub(crate) fn put_record_at(connection: &Connection, record: &SyncRecord) -> Res
         .as_ref()
         .map(serde_json::to_string)
         .transpose()
-        .map_err(|error| format!("无法序列化同步记录: {error}"))?;
-    let context_json = serde_json::to_string(&record.point.context)
-        .map_err(|error| format!("无法序列化同步上下文: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法序列化同步记录", "Failed to serialize sync record")
+            )
+        })?;
+    let context_json = serde_json::to_string(&record.point.context).map_err(|error| {
+        format!(
+            "{}: {error}",
+            pick("无法序列化同步上下文", "Failed to serialize sync context")
+        )
+    })?;
     connection
         .execute(
             "INSERT INTO sync_records(
@@ -685,7 +742,7 @@ pub(crate) fn put_record_at(connection: &Connection, record: &SyncRecord) -> Res
                 i64::from(record.tombstone),
             ],
         )
-        .map_err(|error| format!("无法写入同步记录: {error}"))?;
+        .map_err(|error| format!("{}: {error}", pick("无法写入同步记录", "Failed to write sync record")))?;
     Ok(())
 }
 
@@ -703,7 +760,7 @@ fn record_for_device(
             row_to_record,
         )
         .optional()
-        .map_err(|error| format!("无法读取本地同步记录: {error}"))
+        .map_err(|error| format!("{}: {error}", pick("无法读取本地同步记录", "Failed to read local sync records")))
 }
 
 pub(crate) fn write_local_record_at(
@@ -714,10 +771,18 @@ pub(crate) fn write_local_record_at(
     tombstone: bool,
 ) -> Result<SyncRecord, String> {
     if object_id.trim().is_empty() || field.trim().is_empty() {
-        return Err("同步对象和字段不能为空".to_string());
+        return Err(pick(
+            "同步对象和字段不能为空",
+            "Sync object and field cannot be empty",
+        )
+        .to_string());
     }
     if tombstone && value.is_some() {
-        return Err("删除同步记录不能携带值".to_string());
+        return Err(pick(
+            "删除同步记录不能携带值",
+            "Deleted sync records cannot carry a value",
+        )
+        .to_string());
     }
     let local_device = device_id(connection)?;
     let existing = record_for_device(connection, &object_id, &field, &local_device)?;
@@ -860,7 +925,7 @@ pub(crate) fn write_document_draft_record_at(
     present: bool,
 ) -> Result<SyncRecord, String> {
     if Uuid::parse_str(draft_id).is_err() {
-        return Err("草稿标识无效".to_string());
+        return Err(pick("草稿标识无效", "Invalid draft identifier").to_string());
     }
     write_local_record_at(
         connection,
@@ -921,15 +986,15 @@ pub(crate) fn persist_conflict_at(
                 conflict.id,
                 conflict.object_id,
                 conflict.field,
-                conflict.winner.as_ref().map(serde_json::to_string).transpose().map_err(|error| format!("无法序列化冲突胜者: {error}"))?,
-                conflict.loser.as_ref().map(serde_json::to_string).transpose().map_err(|error| format!("无法序列化冲突失败版本: {error}"))?,
+                conflict.winner.as_ref().map(serde_json::to_string).transpose().map_err(|error| format!("{}: {error}", pick("无法序列化冲突胜者", "Failed to serialize conflict winner")))?,
+                conflict.loser.as_ref().map(serde_json::to_string).transpose().map_err(|error| format!("{}: {error}", pick("无法序列化冲突失败版本", "Failed to serialize conflict loser")))?,
                 conflict.winner_device_id,
                 conflict.loser_device_id,
                 conflict.created_at,
                 conflict.resolved_at,
             ],
         )
-        .map_err(|error| format!("无法写入同步冲突: {error}"))?;
+        .map_err(|error| format!("{}: {error}", pick("无法写入同步冲突", "Failed to write sync conflict")))?;
     Ok(changed != 0)
 }
 
@@ -1142,7 +1207,13 @@ async fn upload_profile_descriptor(
     let body = serde_json::to_vec(&descriptor).map_err(|error| {
         WebDavError::new(
             "SYNC_PROFILE_INVALID",
-            format!("无法序列化同步目标描述: {error}"),
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法序列化同步目标描述",
+                    "Failed to serialize sync target description"
+                )
+            ),
         )
     })?;
     let path = webdav::remote_profile_path()?;
@@ -1159,7 +1230,7 @@ fn local_items(connection: &Connection) -> Result<Vec<SnapshotItem>, String> {
              WHERE source_kind<>'local' OR blob_hash IS NOT NULL
              ORDER BY id",
         )
-        .map_err(|error| format!("无法读取同步书籍: {error}"))?;
+        .map_err(|error| format!("{}: {error}", pick("无法读取同步书籍", "Failed to read sync books")))?;
     let items = statement
         .query_map([], |row| {
             let authors: Vec<String> =
@@ -1192,9 +1263,19 @@ fn local_items(connection: &Connection) -> Result<Vec<SnapshotItem>, String> {
                 updated_at: row.get(22)?,
             })
         })
-        .map_err(|error| format!("无法读取同步书籍: {error}"))?
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法读取同步书籍", "Failed to read sync books")
+            )
+        })?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("无法解析同步书籍: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法解析同步书籍", "Failed to parse sync book")
+            )
+        })?;
     Ok(items)
 }
 
@@ -1204,7 +1285,12 @@ fn local_groups(connection: &Connection) -> Result<Vec<SnapshotGroup>, String> {
             "SELECT id,parent_id,name,kind,rule_json,sort_order
              FROM library_groups WHERE kind='custom' ORDER BY id",
         )
-        .map_err(|error| format!("无法读取同步分组: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法读取同步分组", "Failed to read sync groups")
+            )
+        })?;
     let groups = statement
         .query_map([], |row| {
             let rule: Option<String> = row.get(4)?;
@@ -1217,16 +1303,34 @@ fn local_groups(connection: &Connection) -> Result<Vec<SnapshotGroup>, String> {
                 sort_order: row.get(5)?,
             })
         })
-        .map_err(|error| format!("无法读取同步分组: {error}"))?
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法读取同步分组", "Failed to read sync groups")
+            )
+        })?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("无法解析同步分组: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法解析同步分组", "Failed to parse sync group")
+            )
+        })?;
     Ok(groups)
 }
 
 fn local_memberships(connection: &Connection) -> Result<Vec<SnapshotMembership>, String> {
     let mut statement = connection
         .prepare("SELECT group_id,item_id FROM library_group_members ORDER BY group_id,item_id")
-        .map_err(|error| format!("无法读取同步分组成员: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法读取同步分组成员",
+                    "Failed to read sync group memberships"
+                )
+            )
+        })?;
     let memberships = statement
         .query_map([], |row| {
             Ok(SnapshotMembership {
@@ -1234,16 +1338,37 @@ fn local_memberships(connection: &Connection) -> Result<Vec<SnapshotMembership>,
                 item_id: row.get(1)?,
             })
         })
-        .map_err(|error| format!("无法读取同步分组成员: {error}"))?
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法读取同步分组成员",
+                    "Failed to read sync group memberships"
+                )
+            )
+        })?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("无法解析同步分组成员: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法解析同步分组成员",
+                    "Failed to parse sync group membership"
+                )
+            )
+        })?;
     Ok(memberships)
 }
 
 fn local_tags(connection: &Connection) -> Result<Vec<SnapshotTag>, String> {
     let mut statement = connection
         .prepare("SELECT id,name FROM library_tags ORDER BY name COLLATE NOCASE,id")
-        .map_err(|error| format!("无法读取同步标签: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法读取同步标签", "Failed to read sync tags")
+            )
+        })?;
     let tags = statement
         .query_map([], |row| {
             Ok(SnapshotTag {
@@ -1251,16 +1376,34 @@ fn local_tags(connection: &Connection) -> Result<Vec<SnapshotTag>, String> {
                 name: row.get(1)?,
             })
         })
-        .map_err(|error| format!("无法读取同步标签: {error}"))?
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法读取同步标签", "Failed to read sync tags")
+            )
+        })?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("无法解析同步标签: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法解析同步标签", "Failed to parse sync tag")
+            )
+        })?;
     Ok(tags)
 }
 
 fn local_tag_memberships(connection: &Connection) -> Result<Vec<SnapshotTagMembership>, String> {
     let mut statement = connection
         .prepare("SELECT tag_id,item_id FROM library_tag_members ORDER BY tag_id,item_id")
-        .map_err(|error| format!("无法读取同步标签关系: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法读取同步标签关系",
+                    "Failed to read sync tag memberships"
+                )
+            )
+        })?;
     let memberships = statement
         .query_map([], |row| {
             Ok(SnapshotTagMembership {
@@ -1268,9 +1411,25 @@ fn local_tag_memberships(connection: &Connection) -> Result<Vec<SnapshotTagMembe
                 item_id: row.get(1)?,
             })
         })
-        .map_err(|error| format!("无法读取同步标签关系: {error}"))?
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法读取同步标签关系",
+                    "Failed to read sync tag memberships"
+                )
+            )
+        })?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("无法解析同步标签关系: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法解析同步标签关系",
+                    "Failed to parse sync tag membership"
+                )
+            )
+        })?;
     Ok(memberships)
 }
 
@@ -1280,7 +1439,12 @@ fn local_documents(connection: &Connection) -> Result<Vec<SnapshotDocument>, Str
             "SELECT id,content_hash,title,availability,created_at,updated_at
              FROM managed_documents ORDER BY id",
         )
-        .map_err(|error| format!("无法读取同步文档: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法读取同步文档", "Failed to read sync documents")
+            )
+        })?;
     let documents = statement
         .query_map([], |row| {
             Ok(SnapshotDocument {
@@ -1292,9 +1456,19 @@ fn local_documents(connection: &Connection) -> Result<Vec<SnapshotDocument>, Str
                 updated_at: row.get(5)?,
             })
         })
-        .map_err(|error| format!("无法读取同步文档: {error}"))?
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法读取同步文档", "Failed to read sync documents")
+            )
+        })?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("无法解析同步文档: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法解析同步文档", "Failed to parse sync document")
+            )
+        })?;
     Ok(documents)
 }
 
@@ -1304,7 +1478,12 @@ fn local_assets(connection: &Connection) -> Result<Vec<SnapshotAsset>, String> {
             "SELECT hash,relative_path,size,media_type,created_at,updated_at
              FROM managed_assets ORDER BY relative_path",
         )
-        .map_err(|error| format!("无法读取同步资源: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法读取同步资源", "Failed to read sync assets")
+            )
+        })?;
     let assets = statement
         .query_map([], |row| {
             Ok(SnapshotAsset {
@@ -1316,9 +1495,19 @@ fn local_assets(connection: &Connection) -> Result<Vec<SnapshotAsset>, String> {
                 updated_at: row.get(5)?,
             })
         })
-        .map_err(|error| format!("无法读取同步资源: {error}"))?
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法读取同步资源", "Failed to read sync assets")
+            )
+        })?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("无法解析同步资源: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法解析同步资源", "Failed to parse sync asset")
+            )
+        })?;
     Ok(assets)
 }
 
@@ -1330,7 +1519,15 @@ fn local_document_versions(
             "SELECT id,document_id,blob_hash,size,device_id,created_at,is_current
              FROM document_versions ORDER BY document_id,created_at DESC,id",
         )
-        .map_err(|error| format!("无法读取同步文档版本: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法读取同步文档版本",
+                    "Failed to read sync document versions"
+                )
+            )
+        })?;
     let versions = statement
         .query_map([], |row| {
             Ok(SnapshotDocumentVersion {
@@ -1343,9 +1540,25 @@ fn local_document_versions(
                 is_current: row.get::<_, i64>(6)? != 0,
             })
         })
-        .map_err(|error| format!("无法读取同步文档版本: {error}"))?
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法读取同步文档版本",
+                    "Failed to read sync document versions"
+                )
+            )
+        })?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("无法解析同步文档版本: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法解析同步文档版本",
+                    "Failed to parse sync document version"
+                )
+            )
+        })?;
     Ok(versions)
 }
 
@@ -1355,7 +1568,12 @@ fn local_drafts(connection: &Connection) -> Result<Vec<SnapshotDraft>, String> {
             "SELECT id,document_id,blob_hash,title,device_id,created_at,updated_at
              FROM document_drafts ORDER BY updated_at DESC,id",
         )
-        .map_err(|error| format!("无法读取同步草稿: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法读取同步草稿", "Failed to read sync drafts")
+            )
+        })?;
     let drafts = statement
         .query_map([], |row| {
             Ok(SnapshotDraft {
@@ -1368,9 +1586,19 @@ fn local_drafts(connection: &Connection) -> Result<Vec<SnapshotDraft>, String> {
                 updated_at: row.get(6)?,
             })
         })
-        .map_err(|error| format!("无法读取同步草稿: {error}"))?
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法读取同步草稿", "Failed to read sync drafts")
+            )
+        })?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("无法解析同步草稿: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法解析同步草稿", "Failed to parse sync draft")
+            )
+        })?;
     Ok(drafts)
 }
 
@@ -1412,7 +1640,15 @@ fn backfill_library_records(connection: &Connection) -> Result<(), String> {
                 params![object_id, ITEM_OFFLINE_FIELD],
                 |row| row.get(0),
             )
-            .map_err(|error| format!("无法检查书籍离线设置同步记录: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick(
+                        "无法检查书籍离线设置同步记录",
+                        "Failed to check book offline sync records"
+                    )
+                )
+            })?;
         if !offline_exists {
             write_library_item_offline_pinned_record_at(connection, &item.id, item.offline_pinned)?;
         }
@@ -1425,15 +1661,25 @@ fn backfill_library_records(connection: &Connection) -> Result<(), String> {
                 params![object_id, GROUP_STATE_FIELD],
                 |row| row.get(0),
             )
-            .map_err(|error| format!("无法检查分组同步记录: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick("无法检查分组同步记录", "Failed to check group sync records")
+                )
+            })?;
         if !exists {
             write_group_state_record_at(
                 connection,
                 &group.id,
-                Some(
-                    serde_json::to_value(&group)
-                        .map_err(|error| format!("无法序列化分组同步状态: {error}"))?,
-                ),
+                Some(serde_json::to_value(&group).map_err(|error| {
+                    format!(
+                        "{}: {error}",
+                        pick(
+                            "无法序列化分组同步状态",
+                            "Failed to serialize group sync state"
+                        )
+                    )
+                })?),
             )?;
         }
     }
@@ -1448,7 +1694,15 @@ fn backfill_library_records(connection: &Connection) -> Result<(), String> {
                 params![object_id, MEMBERSHIP_STATE_FIELD],
                 |row| row.get(0),
             )
-            .map_err(|error| format!("无法检查分组成员同步记录: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick(
+                        "无法检查分组成员同步记录",
+                        "Failed to check group membership sync records"
+                    )
+                )
+            })?;
         if !exists {
             write_membership_record_at(
                 connection,
@@ -1466,15 +1720,25 @@ fn backfill_library_records(connection: &Connection) -> Result<(), String> {
                 params![object_id, TAG_STATE_FIELD],
                 |row| row.get(0),
             )
-            .map_err(|error| format!("无法检查标签同步记录: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick("无法检查标签同步记录", "Failed to check tag sync records")
+                )
+            })?;
         if !exists {
             write_tag_state_record_at(
                 connection,
                 &tag.id,
-                Some(
-                    serde_json::to_value(&tag)
-                        .map_err(|error| format!("无法序列化标签同步状态: {error}"))?,
-                ),
+                Some(serde_json::to_value(&tag).map_err(|error| {
+                    format!(
+                        "{}: {error}",
+                        pick(
+                            "无法序列化标签同步状态",
+                            "Failed to serialize tag sync state"
+                        )
+                    )
+                })?),
             )?;
         }
     }
@@ -1489,7 +1753,15 @@ fn backfill_library_records(connection: &Connection) -> Result<(), String> {
                 params![object_id, TAG_MEMBERSHIP_STATE_FIELD],
                 |row| row.get(0),
             )
-            .map_err(|error| format!("无法检查标签关系同步记录: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick(
+                        "无法检查标签关系同步记录",
+                        "Failed to check tag membership sync records"
+                    )
+                )
+            })?;
         if !exists {
             write_tag_membership_record_at(
                 connection,
@@ -1552,7 +1824,13 @@ fn sync_meta_get(connection: &Connection, key: &str) -> Result<Option<String>, W
         )
         .optional()
         .map_err(|error| {
-            WebDavError::new("SYNC_STORAGE_ERROR", format!("无法读取同步元数据: {error}"))
+            WebDavError::new(
+                "SYNC_STORAGE_ERROR",
+                format!(
+                    "{}: {error}",
+                    pick("无法读取同步元数据", "Failed to read sync metadata")
+                ),
+            )
         })
 }
 
@@ -1564,7 +1842,13 @@ fn sync_meta_set(connection: &Connection, key: &str, value: &str) -> Result<(), 
             params![key, value],
         )
         .map_err(|error| {
-            WebDavError::new("SYNC_STORAGE_ERROR", format!("无法写入同步元数据: {error}"))
+            WebDavError::new(
+                "SYNC_STORAGE_ERROR",
+                format!(
+                    "{}: {error}",
+                    pick("无法写入同步元数据", "Failed to write sync metadata")
+                ),
+            )
         })?;
     Ok(())
 }
@@ -1581,7 +1865,10 @@ async fn list_remote_blob_hashes(
     let mut hashes = BTreeSet::new();
     for href in prefixes {
         if token.is_cancelled() {
-            return Err(WebDavError::new("SYNC_CANCELLED", "同步已取消"));
+            return Err(WebDavError::new(
+                "SYNC_CANCELLED",
+                pick("同步已取消", "Sync was cancelled"),
+            ));
         }
         let Some(prefix) = href_last_path_component(&href) else {
             continue;
@@ -1648,7 +1935,10 @@ async fn cleanup_unreferenced_blobs(
     let mut deleted = 0_u64;
     for prefix in prefixes {
         if token.is_cancelled() {
-            return Err(WebDavError::new("SYNC_CANCELLED", "同步已取消"));
+            return Err(WebDavError::new(
+                "SYNC_CANCELLED",
+                pick("同步已取消", "Sync was cancelled"),
+            ));
         }
         let directory = format!("LightInk/v1/blobs/sha256/{prefix}");
         let hashes = match client.list_hrefs(&directory).await {
@@ -1658,7 +1948,10 @@ async fn cleanup_unreferenced_blobs(
         };
         for href in hashes {
             if token.is_cancelled() {
-                return Err(WebDavError::new("SYNC_CANCELLED", "同步已取消"));
+                return Err(WebDavError::new(
+                    "SYNC_CANCELLED",
+                    pick("同步已取消", "Sync was cancelled"),
+                ));
             }
             let Some(hash) = href_last_path_component(&href) else {
                 continue;
@@ -1673,7 +1966,10 @@ async fn cleanup_unreferenced_blobs(
                     .map_err(|error| {
                         WebDavError::new(
                             "SYNC_STORAGE_ERROR",
-                            format!("无法清理 blob 标记: {error}"),
+                            format!(
+                                "{}: {error}",
+                                pick("无法清理 blob 标记", "Failed to clean up blob markers")
+                            ),
                         )
                     })?;
                 continue;
@@ -1689,7 +1985,13 @@ async fn cleanup_unreferenced_blobs(
                 )
                 .optional()
                 .map_err(|error| {
-                    WebDavError::new("SYNC_STORAGE_ERROR", format!("无法读取 blob 标记: {error}"))
+                    WebDavError::new(
+                        "SYNC_STORAGE_ERROR",
+                        format!(
+                            "{}: {error}",
+                            pick("无法读取 blob 标记", "Failed to read blob marker")
+                        ),
+                    )
                 })?;
             let first_seen = observed.unwrap_or(now);
             if observed.is_none() {
@@ -1702,7 +2004,10 @@ async fn cleanup_unreferenced_blobs(
                     .map_err(|error| {
                         WebDavError::new(
                             "SYNC_STORAGE_ERROR",
-                            format!("无法记录 blob 标记: {error}"),
+                            format!(
+                                "{}: {error}",
+                                pick("无法记录 blob 标记", "Failed to record blob marker")
+                            ),
                         )
                     })?;
             } else if now.saturating_sub(first_seen) >= BLOB_GC_GRACE_MS {
@@ -1712,7 +2017,10 @@ async fn cleanup_unreferenced_blobs(
                     .map_err(|error| {
                         WebDavError::new(
                             "SYNC_STORAGE_ERROR",
-                            format!("无法删除 blob 标记: {error}"),
+                            format!(
+                                "{}: {error}",
+                                pick("无法删除 blob 标记", "Failed to delete blob marker")
+                            ),
                         )
                     })?;
                 deleted = deleted.saturating_add(1);
@@ -1741,7 +2049,7 @@ async fn ensure_sync_capabilities(client: &webdav::WebDavClient) -> Result<(), W
     let capability = client.capability().await?;
     let mut missing = Vec::new();
     if !capability.reachable {
-        missing.push("连接");
+        missing.push(pick("连接", "connection"));
     }
     if !capability.supports_propfind {
         missing.push("PROPFIND");
@@ -1760,7 +2068,14 @@ async fn ensure_sync_capabilities(client: &webdav::WebDavClient) -> Result<(), W
     }
     Err(WebDavError::new(
         "SYNC_CAPABILITY_UNSUPPORTED",
-        format!("WebDAV 服务器缺少同步所需能力: {}", missing.join(", ")),
+        format!(
+            "{}: {}",
+            pick(
+                "WebDAV 服务器缺少同步所需能力",
+                "WebDAV server is missing required sync capabilities"
+            ),
+            missing.join(", ")
+        ),
     ))
 }
 
@@ -1772,7 +2087,10 @@ async fn ensure_blob_prefix(
     if !is_sha256(hash) {
         return Err(WebDavError::new(
             "SYNC_HASH_INVALID",
-            "正文哈希必须是 64 位十六进制 SHA-256",
+            pick(
+                "正文哈希必须是 64 位十六进制 SHA-256",
+                "Content hash must be a 64-character hexadecimal SHA-256",
+            ),
         ));
     }
     let prefix = hash[..2].to_ascii_lowercase();
@@ -1810,7 +2128,10 @@ async fn read_remote_snapshots(
     let mut snapshots = Vec::new();
     for href in hrefs {
         if token.is_cancelled() {
-            return Err(WebDavError::new("SYNC_CANCELLED", "同步已取消"));
+            return Err(WebDavError::new(
+                "SYNC_CANCELLED",
+                pick("同步已取消", "Sync was cancelled"),
+            ));
         }
         let Some(device) = snapshot_device_from_href(&href) else {
             continue;
@@ -1825,7 +2146,10 @@ async fn read_remote_snapshots(
         let snapshot: SyncSnapshot = serde_json::from_slice(&bytes).map_err(|error| {
             WebDavError::new(
                 "SYNC_REMOTE_SNAPSHOT_INVALID",
-                format!("远端设备快照无效: {error}"),
+                format!(
+                    "{}: {error}",
+                    pick("远端设备快照无效", "Invalid remote device snapshot")
+                ),
             )
         })?;
         if snapshot.schema != 1
@@ -1845,7 +2169,10 @@ async fn read_remote_snapshots(
         {
             return Err(WebDavError::new(
                 "SYNC_REMOTE_SNAPSHOT_INVALID",
-                "远端设备快照版本或设备标识无效",
+                pick(
+                    "远端设备快照版本或设备标识无效",
+                    "Invalid remote device snapshot version or device identifier",
+                ),
             ));
         }
         for record in &snapshot.records {
@@ -1868,14 +2195,30 @@ fn apply_snapshot_items(connection: &Connection, items: &[SnapshotItem]) -> Resu
                 |row| row.get::<_, i64>(0),
             )
             .optional()
-            .map_err(|error| format!("无法读取本地书籍时间: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick(
+                        "无法读取本地书籍时间",
+                        "Failed to read local book timestamp"
+                    )
+                )
+            })?;
         if local_updated.is_some_and(|value| value > item.updated_at) {
             continue;
         }
-        let authors = serde_json::to_string(&item.authors)
-            .map_err(|error| format!("无法序列化作者: {error}"))?;
-        let subjects = serde_json::to_string(&item.subjects)
-            .map_err(|error| format!("无法序列化主题: {error}"))?;
+        let authors = serde_json::to_string(&item.authors).map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法序列化作者", "Failed to serialize authors")
+            )
+        })?;
+        let subjects = serde_json::to_string(&item.subjects).map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法序列化主题", "Failed to serialize subjects")
+            )
+        })?;
         let source_id = item.source_id.as_ref().and_then(|source_id| {
             connection
                 .query_row(
@@ -1913,7 +2256,7 @@ fn apply_snapshot_items(connection: &Connection, items: &[SnapshotItem]) -> Resu
                     i64::from(item.offline_pinned), subjects, item.updated_at,
                 ],
             )
-            .map_err(|error| format!("无法合并远端书籍元数据: {error}"))?;
+            .map_err(|error| format!("{}: {error}", pick("无法合并远端书籍元数据", "Failed to merge remote book metadata")))?;
     }
     apply_current_item_records(connection)?;
     apply_current_item_fields(connection)?;
@@ -1928,14 +2271,23 @@ fn apply_current_item_records(connection: &Connection) -> Result<(), String> {
             .unwrap_or_default();
         if item_id.trim().is_empty() || item_id.len() > 512 || item_id.chars().any(char::is_control)
         {
-            return Err("同步书籍记录标识无效".to_string());
+            return Err(pick(
+                "同步书籍记录标识无效",
+                "Invalid sync book record identifier",
+            )
+            .to_string());
         }
         if record.tombstone {
             connection
                 .execute("DELETE FROM library_items WHERE id=?1", params![item_id])
-                .map_err(|error| format!("无法应用同步书籍删除: {error}"))?;
+                .map_err(|error| {
+                    format!(
+                        "{}: {error}",
+                        pick("无法应用同步书籍删除", "Failed to apply sync book deletion")
+                    )
+                })?;
         } else if record.value != Some(Value::Bool(true)) {
-            return Err("同步书籍记录值无效".to_string());
+            return Err(pick("同步书籍记录值无效", "Invalid sync book record value").to_string());
         }
     }
     Ok(())
@@ -1949,20 +2301,26 @@ fn apply_current_item_fields(connection: &Connection) -> Result<(), String> {
             .unwrap_or_default();
         if item_id.trim().is_empty() || item_id.len() > 512 || item_id.chars().any(char::is_control)
         {
-            return Err("同步书籍字段标识无效".to_string());
+            return Err(
+                pick("同步书籍字段标识无效", "Invalid sync book field identifier").to_string(),
+            );
         }
         if record.tombstone {
             continue;
         }
         let Some(Value::Bool(pinned)) = record.value else {
-            return Err("同步书籍离线设置值无效".to_string());
+            return Err(pick(
+                "同步书籍离线设置值无效",
+                "Invalid sync book offline setting value",
+            )
+            .to_string());
         };
         connection
             .execute(
                 "UPDATE library_items SET offline_pinned=?1,updated_at=MAX(updated_at,?2) WHERE id=?3",
                 params![i64::from(pinned), record.point.modified_at, item_id],
             )
-            .map_err(|error| format!("无法应用同步书籍离线设置: {error}"))?;
+            .map_err(|error| format!("{}: {error}", pick("无法应用同步书籍离线设置", "Failed to apply sync book offline setting")))?;
     }
     Ok(())
 }
@@ -1972,18 +2330,23 @@ fn validate_snapshot_url(value: Option<&String>) -> Result<(), String> {
         return Ok(());
     };
     if value.len() > 4096 || value.chars().any(char::is_control) {
-        return Err("远端书籍 URL 无效".to_string());
+        return Err(pick("远端书籍 URL 无效", "Invalid remote book URL").to_string());
     }
     if value.starts_with("data:image/") {
         return Ok(());
     }
-    let url = Url::parse(value).map_err(|_| "远端书籍 URL 无效".to_string())?;
+    let url = Url::parse(value)
+        .map_err(|_| pick("远端书籍 URL 无效", "Invalid remote book URL").to_string())?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
     {
-        return Err("远端书籍 URL 必须是不含凭据的 HTTP(S) 地址".to_string());
+        return Err(pick(
+            "远端书籍 URL 必须是不含凭据的 HTTP(S) 地址",
+            "Remote book URL must be an HTTP(S) address without credentials",
+        )
+        .to_string());
     }
     Ok(())
 }
@@ -2028,7 +2391,7 @@ fn validate_snapshot_item(item: &SnapshotItem) -> Result<(), String> {
                 .as_ref()
                 .is_none_or(|hash| item.id.strip_prefix("managed:") != Some(hash.as_str())))
     {
-        return Err("远端书籍元数据无效".to_string());
+        return Err(pick("远端书籍元数据无效", "Invalid remote book metadata").to_string());
     }
     validate_snapshot_url(item.cover_url.as_ref())?;
     validate_snapshot_url(item.acquisition_url.as_ref())?;
@@ -2048,7 +2411,12 @@ fn apply_snapshot_groups(
             .as_ref()
             .map(serde_json::to_string)
             .transpose()
-            .map_err(|error| format!("无法序列化分组规则: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick("无法序列化分组规则", "Failed to serialize group rules")
+                )
+            })?;
         connection
             .execute(
                 "INSERT INTO library_groups(id,parent_id,name,kind,rule_json,sort_order,created_at,updated_at)
@@ -2056,7 +2424,7 @@ fn apply_snapshot_groups(
                  ON CONFLICT(id) DO UPDATE SET name=?2,kind='custom',rule_json=?3,sort_order=?4,updated_at=?5",
                 params![group.id, group.name, rule, group.sort_order, library::now_ms()],
             )
-            .map_err(|error| format!("无法合并远端分组: {error}"))?;
+            .map_err(|error| format!("{}: {error}", pick("无法合并远端分组", "Failed to merge remote groups")))?;
     }
     let edges: Vec<GroupParentEdge> = groups
         .iter()
@@ -2093,11 +2461,20 @@ fn apply_snapshot_groups(
                 "UPDATE library_groups SET parent_id=?1 WHERE id=?2",
                 params![edge.parent_id.filter(|_| parent_exists), edge.group_id],
             )
-            .map_err(|error| format!("无法合并分组层级: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick("无法合并分组层级", "Failed to merge group hierarchy")
+                )
+            })?;
     }
     for member in memberships {
         if Uuid::parse_str(&member.group_id).is_err() || member.item_id.trim().is_empty() {
-            return Err("远端分组成员标识无效".to_string());
+            return Err(pick(
+                "远端分组成员标识无效",
+                "Invalid remote group member identifier",
+            )
+            .to_string());
         }
         let valid: bool = connection
             .query_row(
@@ -2112,7 +2489,7 @@ fn apply_snapshot_groups(
                     "INSERT INTO library_group_members(group_id,item_id,created_at) VALUES (?1,?2,?3) ON CONFLICT DO NOTHING",
                     params![member.group_id, member.item_id, library::now_ms()],
                 )
-                .map_err(|error| format!("无法合并分组成员: {error}"))?;
+                .map_err(|error| format!("{}: {error}", pick("无法合并分组成员", "Failed to merge group memberships")))?;
         }
     }
     apply_current_group_records(connection)?;
@@ -2131,7 +2508,7 @@ fn validate_snapshot_group(group: &SnapshotGroup) -> Result<(), String> {
         || group.name.chars().count() > 80
         || group.name.chars().any(char::is_control)
     {
-        return Err("远端自定义分组数据无效".to_string());
+        return Err(pick("远端自定义分组数据无效", "Invalid remote custom group data").to_string());
     }
     Ok(())
 }
@@ -2146,22 +2523,33 @@ fn apply_current_group_records(connection: &Connection) -> Result<(), String> {
             .unwrap_or_default()
             .to_string();
         if Uuid::parse_str(&group_id).is_err() {
-            return Err("同步分组记录标识无效".to_string());
+            return Err(pick(
+                "同步分组记录标识无效",
+                "Invalid sync group record identifier",
+            )
+            .to_string());
         }
         if record.tombstone {
             deleted.insert(group_id);
             continue;
         }
-        let group: SnapshotGroup = serde_json::from_value(
-            record
-                .value
-                .clone()
-                .ok_or_else(|| "同步分组记录缺少状态".to_string())?,
-        )
-        .map_err(|error| format!("同步分组记录无效: {error}"))?;
+        let group: SnapshotGroup =
+            serde_json::from_value(record.value.clone().ok_or_else(|| {
+                pick("同步分组记录缺少状态", "Sync group record is missing state").to_string()
+            })?)
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick("同步分组记录无效", "Invalid sync group record")
+                )
+            })?;
         validate_snapshot_group(&group)?;
         if group.id != group_id {
-            return Err("同步分组记录与对象标识不匹配".to_string());
+            return Err(pick(
+                "同步分组记录与对象标识不匹配",
+                "Sync group record does not match object identifier",
+            )
+            .to_string());
         }
         active.insert(group_id, (group, record.point));
     }
@@ -2172,7 +2560,15 @@ fn apply_current_group_records(connection: &Connection) -> Result<(), String> {
             .as_ref()
             .map(serde_json::to_string)
             .transpose()
-            .map_err(|error| format!("无法序列化同步分组规则: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick(
+                        "无法序列化同步分组规则",
+                        "Failed to serialize sync group rules"
+                    )
+                )
+            })?;
         connection
             .execute(
                 "INSERT INTO library_groups(id,parent_id,name,kind,rule_json,sort_order,created_at,updated_at)
@@ -2187,7 +2583,7 @@ fn apply_current_group_records(connection: &Connection) -> Result<(), String> {
                     library::now_ms()
                 ],
             )
-            .map_err(|error| format!("无法应用同步分组状态: {error}"))?;
+            .map_err(|error| format!("{}: {error}", pick("无法应用同步分组状态", "Failed to apply sync group state")))?;
     }
     for group_id in deleted {
         connection
@@ -2195,12 +2591,28 @@ fn apply_current_group_records(connection: &Connection) -> Result<(), String> {
                 "DELETE FROM library_groups WHERE id=?1 AND kind='custom'",
                 params![group_id],
             )
-            .map_err(|error| format!("无法应用同步分组删除: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick(
+                        "无法应用同步分组删除",
+                        "Failed to apply sync group deletion"
+                    )
+                )
+            })?;
     }
 
     let mut statement = connection
         .prepare("SELECT id,parent_id FROM library_groups WHERE kind='custom' ORDER BY id")
-        .map_err(|error| format!("无法读取同步分组层级: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法读取同步分组层级",
+                    "Failed to read sync group hierarchy"
+                )
+            )
+        })?;
     let edges = statement
         .query_map([], |row| {
             let group_id: String = row.get(0)?;
@@ -2215,9 +2627,25 @@ fn apply_current_group_records(connection: &Connection) -> Result<(), String> {
                 point,
             })
         })
-        .map_err(|error| format!("无法读取同步分组层级: {error}"))?
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法读取同步分组层级",
+                    "Failed to read sync group hierarchy"
+                )
+            )
+        })?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("无法解析同步分组层级: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法解析同步分组层级",
+                    "Failed to parse sync group hierarchy"
+                )
+            )
+        })?;
     drop(statement);
     for edge in resolve_group_parent_constraints(edges) {
         let parent_exists: bool = edge
@@ -2238,7 +2666,15 @@ fn apply_current_group_records(connection: &Connection) -> Result<(), String> {
                 "UPDATE library_groups SET parent_id=?1 WHERE id=?2 AND kind='custom'",
                 params![edge.parent_id.filter(|_| parent_exists), edge.group_id],
             )
-            .map_err(|error| format!("无法应用同步分组层级: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick(
+                        "无法应用同步分组层级",
+                        "Failed to apply sync group hierarchy"
+                    )
+                )
+            })?;
     }
 
     for record in
@@ -2248,11 +2684,19 @@ fn apply_current_group_records(connection: &Connection) -> Result<(), String> {
             .object_id
             .strip_prefix(MEMBERSHIP_OBJECT_PREFIX)
             .unwrap_or_default();
-        let (group_id, item_id) = suffix
-            .split_once(':')
-            .ok_or_else(|| "同步分组成员记录标识无效".to_string())?;
+        let (group_id, item_id) = suffix.split_once(':').ok_or_else(|| {
+            pick(
+                "同步分组成员记录标识无效",
+                "Invalid sync group member record identifier",
+            )
+            .to_string()
+        })?;
         if Uuid::parse_str(group_id).is_err() || item_id.trim().is_empty() {
-            return Err("同步分组成员记录标识无效".to_string());
+            return Err(pick(
+                "同步分组成员记录标识无效",
+                "Invalid sync group member record identifier",
+            )
+            .to_string());
         }
         if record.tombstone {
             connection
@@ -2260,11 +2704,23 @@ fn apply_current_group_records(connection: &Connection) -> Result<(), String> {
                     "DELETE FROM library_group_members WHERE group_id=?1 AND item_id=?2",
                     params![group_id, item_id],
                 )
-                .map_err(|error| format!("无法应用同步分组成员删除: {error}"))?;
+                .map_err(|error| {
+                    format!(
+                        "{}: {error}",
+                        pick(
+                            "无法应用同步分组成员删除",
+                            "Failed to apply sync group membership deletion"
+                        )
+                    )
+                })?;
             continue;
         }
         if record.value != Some(Value::Bool(true)) {
-            return Err("同步分组成员记录值无效".to_string());
+            return Err(pick(
+                "同步分组成员记录值无效",
+                "Invalid sync group member record value",
+            )
+            .to_string());
         }
         let valid: bool = connection
             .query_row(
@@ -2273,7 +2729,15 @@ fn apply_current_group_records(connection: &Connection) -> Result<(), String> {
                 params![group_id, item_id],
                 |row| row.get(0),
             )
-            .map_err(|error| format!("无法校验同步分组成员: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick(
+                        "无法校验同步分组成员",
+                        "Failed to validate sync group membership"
+                    )
+                )
+            })?;
         if valid {
             connection
                 .execute(
@@ -2281,7 +2745,15 @@ fn apply_current_group_records(connection: &Connection) -> Result<(), String> {
                      VALUES (?1,?2,?3) ON CONFLICT DO NOTHING",
                     params![group_id, item_id, library::now_ms()],
                 )
-                .map_err(|error| format!("无法应用同步分组成员: {error}"))?;
+                .map_err(|error| {
+                    format!(
+                        "{}: {error}",
+                        pick(
+                            "无法应用同步分组成员",
+                            "Failed to apply sync group membership"
+                        )
+                    )
+                })?;
         }
     }
     Ok(())
@@ -2301,11 +2773,20 @@ fn apply_snapshot_tags(
                  ON CONFLICT(id) DO UPDATE SET name=?2,updated_at=?3",
                 params![tag.id, tag.name, library::now_ms()],
             )
-            .map_err(|error| format!("无法合并远端标签: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick("无法合并远端标签", "Failed to merge remote tags")
+                )
+            })?;
     }
     for member in memberships {
         if Uuid::parse_str(&member.tag_id).is_err() || member.item_id.trim().is_empty() {
-            return Err("远端标签关系标识无效".to_string());
+            return Err(pick(
+                "远端标签关系标识无效",
+                "Invalid remote tag membership identifier",
+            )
+            .to_string());
         }
         let valid: bool = connection
             .query_row(
@@ -2320,7 +2801,7 @@ fn apply_snapshot_tags(
                     "INSERT INTO library_tag_members(tag_id,item_id,created_at) VALUES (?1,?2,?3) ON CONFLICT DO NOTHING",
                     params![member.tag_id, member.item_id, library::now_ms()],
                 )
-                .map_err(|error| format!("无法合并远端标签关系: {error}"))?;
+                .map_err(|error| format!("{}: {error}", pick("无法合并远端标签关系", "Failed to merge remote tag memberships")))?;
         }
     }
     apply_current_tag_records(connection)?;
@@ -2333,7 +2814,7 @@ fn validate_snapshot_tag(tag: &SnapshotTag) -> Result<(), String> {
         || tag.name.chars().count() > 80
         || tag.name.chars().any(char::is_control)
     {
-        return Err("远端标签数据无效".to_string());
+        return Err(pick("远端标签数据无效", "Invalid remote tag data").to_string());
     }
     Ok(())
 }
@@ -2348,22 +2829,30 @@ fn apply_current_tag_records(connection: &Connection) -> Result<(), String> {
             .unwrap_or_default()
             .to_string();
         if Uuid::parse_str(&tag_id).is_err() {
-            return Err("同步标签记录标识无效".to_string());
+            return Err(
+                pick("同步标签记录标识无效", "Invalid sync tag record identifier").to_string(),
+            );
         }
         if record.tombstone {
             deleted.insert(tag_id);
             continue;
         }
-        let tag: SnapshotTag = serde_json::from_value(
-            record
-                .value
-                .clone()
-                .ok_or_else(|| "同步标签记录缺少状态".to_string())?,
-        )
-        .map_err(|error| format!("同步标签记录无效: {error}"))?;
+        let tag: SnapshotTag = serde_json::from_value(record.value.clone().ok_or_else(|| {
+            pick("同步标签记录缺少状态", "Sync tag record is missing state").to_string()
+        })?)
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("同步标签记录无效", "Invalid sync tag record")
+            )
+        })?;
         validate_snapshot_tag(&tag)?;
         if tag.id != tag_id {
-            return Err("同步标签记录与对象标识不匹配".to_string());
+            return Err(pick(
+                "同步标签记录与对象标识不匹配",
+                "Sync tag record does not match object identifier",
+            )
+            .to_string());
         }
         active.insert(tag_id, tag);
     }
@@ -2376,12 +2865,22 @@ fn apply_current_tag_records(connection: &Connection) -> Result<(), String> {
                  ON CONFLICT(id) DO UPDATE SET name=?2,updated_at=?3",
                 params![tag_id, tag.name, library::now_ms()],
             )
-            .map_err(|error| format!("无法应用同步标签状态: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick("无法应用同步标签状态", "Failed to apply sync tag state")
+                )
+            })?;
     }
     for tag_id in deleted {
         connection
             .execute("DELETE FROM library_tags WHERE id=?1", params![tag_id])
-            .map_err(|error| format!("无法应用同步标签删除: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick("无法应用同步标签删除", "Failed to apply sync tag deletion")
+                )
+            })?;
     }
 
     for record in current_records_with_prefix(
@@ -2393,11 +2892,19 @@ fn apply_current_tag_records(connection: &Connection) -> Result<(), String> {
             .object_id
             .strip_prefix(TAG_MEMBERSHIP_OBJECT_PREFIX)
             .unwrap_or_default();
-        let (tag_id, item_id) = suffix
-            .split_once(':')
-            .ok_or_else(|| "同步标签关系记录标识无效".to_string())?;
+        let (tag_id, item_id) = suffix.split_once(':').ok_or_else(|| {
+            pick(
+                "同步标签关系记录标识无效",
+                "Invalid sync tag membership record identifier",
+            )
+            .to_string()
+        })?;
         if Uuid::parse_str(tag_id).is_err() || item_id.trim().is_empty() {
-            return Err("同步标签关系记录标识无效".to_string());
+            return Err(pick(
+                "同步标签关系记录标识无效",
+                "Invalid sync tag membership record identifier",
+            )
+            .to_string());
         }
         if record.tombstone {
             connection
@@ -2405,11 +2912,23 @@ fn apply_current_tag_records(connection: &Connection) -> Result<(), String> {
                     "DELETE FROM library_tag_members WHERE tag_id=?1 AND item_id=?2",
                     params![tag_id, item_id],
                 )
-                .map_err(|error| format!("无法应用同步标签关系删除: {error}"))?;
+                .map_err(|error| {
+                    format!(
+                        "{}: {error}",
+                        pick(
+                            "无法应用同步标签关系删除",
+                            "Failed to apply sync tag membership deletion"
+                        )
+                    )
+                })?;
             continue;
         }
         if record.value != Some(Value::Bool(true)) {
-            return Err("同步标签关系记录值无效".to_string());
+            return Err(pick(
+                "同步标签关系记录值无效",
+                "Invalid sync tag membership record value",
+            )
+            .to_string());
         }
         let valid: bool = connection
             .query_row(
@@ -2418,7 +2937,15 @@ fn apply_current_tag_records(connection: &Connection) -> Result<(), String> {
                 params![tag_id, item_id],
                 |row| row.get(0),
             )
-            .map_err(|error| format!("无法校验同步标签关系: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick(
+                        "无法校验同步标签关系",
+                        "Failed to validate sync tag membership"
+                    )
+                )
+            })?;
         if valid {
             connection
                 .execute(
@@ -2426,7 +2953,15 @@ fn apply_current_tag_records(connection: &Connection) -> Result<(), String> {
                      VALUES (?1,?2,?3) ON CONFLICT DO NOTHING",
                     params![tag_id, item_id, library::now_ms()],
                 )
-                .map_err(|error| format!("无法应用同步标签关系: {error}"))?;
+                .map_err(|error| {
+                    format!(
+                        "{}: {error}",
+                        pick(
+                            "无法应用同步标签关系",
+                            "Failed to apply sync tag membership"
+                        )
+                    )
+                })?;
         }
     }
     Ok(())
@@ -2461,7 +2996,11 @@ fn apply_snapshot_documents(
             || document.created_at < 0
             || document.updated_at < document.created_at
         {
-            return Err("远端文档标识或哈希无效".to_string());
+            return Err(pick(
+                "远端文档标识或哈希无效",
+                "Invalid remote document identifier or hash",
+            )
+            .to_string());
         }
     }
     for asset in assets {
@@ -2477,7 +3016,11 @@ fn apply_snapshot_documents(
             || (!document_ids.contains(document_id.as_str())
                 && !document_exists(connection, &document_id)?)
         {
-            return Err("远端文档资源标识或路径无效".to_string());
+            return Err(pick(
+                "远端文档资源标识或路径无效",
+                "Invalid remote document asset identifier or path",
+            )
+            .to_string());
         }
     }
     for version in versions {
@@ -2493,7 +3036,11 @@ fn apply_snapshot_documents(
             || (!document_ids.contains(version.document_id.as_str())
                 && !document_exists(connection, &version.document_id)?)
         {
-            return Err("远端文档版本标识无效".to_string());
+            return Err(pick(
+                "远端文档版本标识无效",
+                "Invalid remote document version identifier",
+            )
+            .to_string());
         }
     }
     for draft in drafts {
@@ -2518,7 +3065,7 @@ fn apply_snapshot_documents(
             || draft.updated_at < draft.created_at
             || !document_reference_exists
         {
-            return Err("远端草稿标识无效".to_string());
+            return Err(pick("远端草稿标识无效", "Invalid remote draft identifier").to_string());
         }
     }
 
@@ -2530,7 +3077,12 @@ fn apply_snapshot_documents(
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()
-            .map_err(|error| format!("无法读取本地文档路径: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick("无法读取本地文档路径", "Failed to read local document path")
+                )
+            })?;
         // A local managed file may be open or dirty. Keep it intact when a
         // remote version arrives; the remote version is still retained below
         // and can be explicitly downloaded/recovered by the user.
@@ -2572,7 +3124,7 @@ fn apply_snapshot_documents(
                     document.updated_at,
                 ],
             )
-            .map_err(|error| format!("无法合并远端文档: {error}"))?;
+            .map_err(|error| format!("{}: {error}", pick("无法合并远端文档", "Failed to merge remote document")))?;
     }
     for version in versions {
         connection
@@ -2590,7 +3142,7 @@ fn apply_snapshot_documents(
                     i64::from(version.is_current),
                 ],
             )
-            .map_err(|error| format!("无法合并远端文档版本: {error}"))?;
+            .map_err(|error| format!("{}: {error}", pick("无法合并远端文档版本", "Failed to merge remote document version")))?;
     }
     let affected_documents = documents
         .iter()
@@ -2622,7 +3174,7 @@ fn apply_snapshot_documents(
                     draft.updated_at,
                 ],
             )
-            .map_err(|error| format!("无法合并远端草稿: {error}"))?;
+            .map_err(|error| format!("{}: {error}", pick("无法合并远端草稿", "Failed to merge remote draft")))?;
     }
     for asset in assets {
         connection
@@ -2642,7 +3194,7 @@ fn apply_snapshot_documents(
                     asset.updated_at,
                 ],
             )
-            .map_err(|error| format!("无法合并远端文档资源: {error}"))?;
+            .map_err(|error| format!("{}: {error}", pick("无法合并远端文档资源", "Failed to merge remote document asset")))?;
     }
     Ok(())
 }
@@ -2659,7 +3211,15 @@ fn reconcile_document_current_versions(
                 |row| Ok((row.get(0)?, row.get::<_, i64>(1)? != 0)),
             )
             .optional()
-            .map_err(|error| format!("无法读取当前文档版本: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick(
+                        "无法读取当前文档版本",
+                        "Failed to read current document version"
+                    )
+                )
+            })?;
         let Some((content_hash, materialized)) = document else {
             continue;
         };
@@ -2684,7 +3244,15 @@ fn reconcile_document_current_versions(
                     },
                 )
                 .optional()
-                .map_err(|error| format!("无法读取本地文档版本: {error}"))?
+                .map_err(|error| {
+                    format!(
+                        "{}: {error}",
+                        pick(
+                            "无法读取本地文档版本",
+                            "Failed to read local document version"
+                        )
+                    )
+                })?
         } else {
             None
         };
@@ -2705,7 +3273,15 @@ fn reconcile_document_current_versions(
                     },
                 )
                 .optional()
-                .map_err(|error| format!("无法选择当前文档版本: {error}"))?,
+                .map_err(|error| {
+                    format!(
+                        "{}: {error}",
+                        pick(
+                            "无法选择当前文档版本",
+                            "Failed to select current document version"
+                        )
+                    )
+                })?,
         };
         let Some((version_id, blob_hash, created_at)) = winner else {
             continue;
@@ -2715,14 +3291,30 @@ fn reconcile_document_current_versions(
                 "UPDATE document_versions SET is_current=(id=?1) WHERE document_id=?2",
                 params![version_id, document_id],
             )
-            .map_err(|error| format!("无法收敛当前文档版本: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick(
+                        "无法收敛当前文档版本",
+                        "Failed to converge current document version"
+                    )
+                )
+            })?;
         connection
             .execute(
                 "UPDATE managed_documents
                  SET content_hash=?1,updated_at=MAX(updated_at,?2) WHERE id=?3",
                 params![blob_hash, created_at, document_id],
             )
-            .map_err(|error| format!("无法更新当前文档正文标识: {error}"))?;
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    pick(
+                        "无法更新当前文档正文标识",
+                        "Failed to update current document content identifier"
+                    )
+                )
+            })?;
     }
     Ok(())
 }
@@ -2734,14 +3326,26 @@ fn apply_current_draft_records(connection: &Connection) -> Result<(), String> {
             .strip_prefix(DRAFT_OBJECT_PREFIX)
             .unwrap_or_default();
         if Uuid::parse_str(draft_id).is_err() {
-            return Err("同步草稿记录标识无效".to_string());
+            return Err(pick(
+                "同步草稿记录标识无效",
+                "Invalid sync draft record identifier",
+            )
+            .to_string());
         }
         if record.tombstone {
             connection
                 .execute("DELETE FROM document_drafts WHERE id=?1", params![draft_id])
-                .map_err(|error| format!("无法应用同步草稿删除: {error}"))?;
+                .map_err(|error| {
+                    format!(
+                        "{}: {error}",
+                        pick(
+                            "无法应用同步草稿删除",
+                            "Failed to apply sync draft deletion"
+                        )
+                    )
+                })?;
         } else if record.value != Some(Value::Bool(true)) {
-            return Err("同步草稿记录值无效".to_string());
+            return Err(pick("同步草稿记录值无效", "Invalid sync draft record value").to_string());
         }
     }
     Ok(())
@@ -2752,9 +3356,15 @@ fn apply_remote_snapshot(
     app_data_dir: &Path,
     snapshot: &SyncSnapshot,
 ) -> Result<u64, String> {
-    let transaction = connection
-        .transaction()
-        .map_err(|error| format!("无法开启远端快照合并事务: {error}"))?;
+    let transaction = connection.transaction().map_err(|error| {
+        format!(
+            "{}: {error}",
+            pick(
+                "无法开启远端快照合并事务",
+                "Failed to start remote snapshot merge transaction"
+            )
+        )
+    })?;
     let conflict_count = merge_remote_records_at(&transaction, snapshot.records.clone())?.len();
     apply_snapshot_items(&transaction, &snapshot.items)?;
     apply_snapshot_groups(&transaction, &snapshot.groups, &snapshot.memberships)?;
@@ -2768,9 +3378,15 @@ fn apply_remote_snapshot(
         &snapshot.drafts,
     )?;
     apply_current_draft_records(&transaction)?;
-    transaction
-        .commit()
-        .map_err(|error| format!("无法提交远端快照合并: {error}"))?;
+    transaction.commit().map_err(|error| {
+        format!(
+            "{}: {error}",
+            pick(
+                "无法提交远端快照合并",
+                "Failed to commit remote snapshot merge"
+            )
+        )
+    })?;
     Ok(conflict_count as u64)
 }
 
@@ -2788,7 +3404,15 @@ fn document_exists(connection: &Connection, document_id: &str) -> Result<bool, S
             params![document_id],
             |row| row.get(0),
         )
-        .map_err(|error| format!("无法校验远端文档引用: {error}"))
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法校验远端文档引用",
+                    "Failed to validate remote document reference"
+                )
+            )
+        })
 }
 
 /// Resolve a stored asset path without allowing a remote snapshot to escape
@@ -2811,7 +3435,10 @@ fn validate_managed_asset_path(
     {
         return Err(WebDavError::new(
             "SYNC_PATH_INVALID",
-            "受管文档资源路径无效",
+            pick(
+                "受管文档资源路径无效",
+                "Invalid managed document asset path",
+            ),
         ));
     }
     Ok((components[1].to_string(), path))
@@ -2835,13 +3462,19 @@ fn safe_app_relative_path(
             )
         })
     {
-        return Err(WebDavError::new("SYNC_PATH_INVALID", "本地资源路径无效"));
+        return Err(WebDavError::new(
+            "SYNC_PATH_INVALID",
+            pick("本地资源路径无效", "Invalid local asset path"),
+        ));
     }
     let target = app_data.join(path);
     if !target.starts_with(app_data) {
         return Err(WebDavError::new(
             "SYNC_PATH_INVALID",
-            "本地资源路径越出应用目录",
+            pick(
+                "本地资源路径越出应用目录",
+                "Local asset path escapes application directory",
+            ),
         ));
     }
     Ok(target)
@@ -2859,14 +3492,26 @@ async fn upload_local_blobs(
         let mut statement = connection
             .prepare("SELECT hash,size FROM managed_blobs ORDER BY hash")
             .map_err(|error| {
-                WebDavError::new("SYNC_STORAGE_ERROR", format!("无法读取受管正文: {error}"))
+                WebDavError::new(
+                    "SYNC_STORAGE_ERROR",
+                    format!(
+                        "{}: {error}",
+                        pick("无法读取受管正文", "Failed to read managed content")
+                    ),
+                )
             })?;
         let mapped = statement
             .query_map([], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
             })
             .map_err(|error| {
-                WebDavError::new("SYNC_STORAGE_ERROR", format!("无法读取受管正文: {error}"))
+                WebDavError::new(
+                    "SYNC_STORAGE_ERROR",
+                    format!(
+                        "{}: {error}",
+                        pick("无法读取受管正文", "Failed to read managed content")
+                    ),
+                )
             })?;
         mapped
             .collect::<Result<Vec<_>, _>>()
@@ -2880,7 +3525,10 @@ async fn upload_local_blobs(
         report_running(progress, "upload-books", index as u64, total, uploaded, 0);
         report_skipped(progress, skipped);
         if token.is_cancelled() {
-            return Err(WebDavError::new("SYNC_CANCELLED", "同步已取消"));
+            return Err(WebDavError::new(
+                "SYNC_CANCELLED",
+                pick("同步已取消", "Sync was cancelled"),
+            ));
         }
         if blob_already_on_remote(&hash, remote_hashes) {
             skipped = skipped.saturating_add(1);
@@ -2889,7 +3537,10 @@ async fn upload_local_blobs(
         if size < 0 || size as u64 > webdav::MAX_SYNC_BLOB_BYTES {
             return Err(WebDavError::new(
                 "SYNC_BLOB_TOO_LARGE",
-                "本地受管正文大小无效或超过限制",
+                pick(
+                    "本地受管正文大小无效或超过限制",
+                    "Local managed content size is invalid or exceeds limit",
+                ),
             ));
         }
         let path = managed::managed_blob_path(connection, app_data_dir, &hash)
@@ -2897,20 +3548,29 @@ async fn upload_local_blobs(
         if !path.is_file() {
             continue;
         }
-        let bytes = tokio::fs::read(&path)
-            .await
-            .map_err(|_| WebDavError::new("SYNC_STORAGE_ERROR", "无法读取受管正文"))?;
+        let bytes = tokio::fs::read(&path).await.map_err(|_| {
+            WebDavError::new(
+                "SYNC_STORAGE_ERROR",
+                pick("无法读取受管正文", "Failed to read managed content"),
+            )
+        })?;
         if bytes.len() as i64 != size {
             return Err(WebDavError::new(
                 "SYNC_HASH_MISMATCH",
-                "本地受管正文大小不一致",
+                pick(
+                    "本地受管正文大小不一致",
+                    "Local managed content size mismatch",
+                ),
             ));
         }
         let actual = format!("{:x}", Sha256::digest(&bytes));
         if actual != hash {
             return Err(WebDavError::new(
                 "SYNC_HASH_MISMATCH",
-                "本地受管正文 SHA-256 校验失败",
+                pick(
+                    "本地受管正文 SHA-256 校验失败",
+                    "Local managed content SHA-256 verification failed",
+                ),
             ));
         }
         ensure_blob_prefix(client, &hash, &mut prefixes).await?;
@@ -2992,7 +3652,10 @@ async fn upload_document_blobs(
     for (hash, relative, size) in assets {
         let (_, path) = validate_managed_asset_path(app_data_dir, &relative)?;
         if size < 0 {
-            return Err(WebDavError::new("SYNC_STORAGE_ERROR", "文档资源大小无效"));
+            return Err(WebDavError::new(
+                "SYNC_STORAGE_ERROR",
+                pick("文档资源大小无效", "Invalid document asset size"),
+            ));
         }
         match candidates.get_mut(&hash) {
             Some(candidate) if !candidate.is_file() && path.is_file() => *candidate = path,
@@ -3017,7 +3680,10 @@ async fn upload_document_blobs(
         );
         report_skipped(progress, skipped);
         if token.is_cancelled() {
-            return Err(WebDavError::new("SYNC_CANCELLED", "同步已取消"));
+            return Err(WebDavError::new(
+                "SYNC_CANCELLED",
+                pick("同步已取消", "Sync was cancelled"),
+            ));
         }
         if blob_already_on_remote(&hash, remote_hashes) {
             skipped = skipped.saturating_add(1);
@@ -3026,13 +3692,16 @@ async fn upload_document_blobs(
         if !is_sha256(&hash) || !path.is_file() {
             continue;
         }
-        let bytes = tokio::fs::read(&path)
-            .await
-            .map_err(|_| WebDavError::new("SYNC_STORAGE_ERROR", "无法读取文档资源"))?;
+        let bytes = tokio::fs::read(&path).await.map_err(|_| {
+            WebDavError::new(
+                "SYNC_STORAGE_ERROR",
+                pick("无法读取文档资源", "Failed to read document asset"),
+            )
+        })?;
         if bytes.len() as u64 > webdav::MAX_SYNC_BLOB_BYTES {
             return Err(WebDavError::new(
                 "SYNC_BLOB_TOO_LARGE",
-                "文档资源超过大小限制",
+                pick("文档资源超过大小限制", "Document asset exceeds size limit"),
             ));
         }
         let actual = Sha256::digest(&bytes)
@@ -3042,7 +3711,10 @@ async fn upload_document_blobs(
         if actual != hash {
             return Err(WebDavError::new(
                 "SYNC_HASH_MISMATCH",
-                "本地文档资源 SHA-256 校验失败",
+                pick(
+                    "本地文档资源 SHA-256 校验失败",
+                    "Local document asset SHA-256 verification failed",
+                ),
             ));
         }
         ensure_blob_prefix(client, &hash, &mut prefixes).await?;
@@ -3111,7 +3783,10 @@ async fn download_pinned_books(
             downloaded,
         );
         if token.is_cancelled() {
-            return Err(WebDavError::new("SYNC_CANCELLED", "同步已取消"));
+            return Err(WebDavError::new(
+                "SYNC_CANCELLED",
+                pick("同步已取消", "Sync was cancelled"),
+            ));
         }
         let path = managed::managed_blob_path_for_extension(
             connection,
@@ -3201,17 +3876,23 @@ async fn download_document_assets(
     let mut downloaded = 0_u64;
     for (hash, relative_path, size) in rows {
         if token.is_cancelled() {
-            return Err(WebDavError::new("SYNC_CANCELLED", "同步已取消"));
+            return Err(WebDavError::new(
+                "SYNC_CANCELLED",
+                pick("同步已取消", "Sync was cancelled"),
+            ));
         }
         let (owner, path) = validate_managed_asset_path(app_data_dir, &relative_path)?;
         if owner != document_id || !is_sha256(&hash) || size < 0 {
-            return Err(WebDavError::new("SYNC_PATH_INVALID", "文档资源记录无效"));
+            return Err(WebDavError::new(
+                "SYNC_PATH_INVALID",
+                pick("文档资源记录无效", "Invalid document asset record"),
+            ));
         }
         let size = size as u64;
         if size > webdav::MAX_SYNC_BLOB_BYTES {
             return Err(WebDavError::new(
                 "SYNC_BLOB_TOO_LARGE",
-                "文档资源超过大小限制",
+                pick("文档资源超过大小限制", "Document asset exceeds size limit"),
             ));
         }
 
@@ -3317,7 +3998,10 @@ async fn sync_once(
     let body = serde_json::to_vec(&snapshot).map_err(|error| {
         WebDavError::new(
             "SYNC_SNAPSHOT_INVALID",
-            format!("无法序列化同步快照: {error}"),
+            format!(
+                "{}: {error}",
+                pick("无法序列化同步快照", "Failed to serialize sync snapshot")
+            ),
         )
     })?;
     let path = webdav::remote_state_path(&format!("{device}.json"))?;
@@ -3408,7 +4092,15 @@ pub async fn sync_download_book(
             |row| row.get::<_, String>(0),
         )
         .optional()
-        .map_err(|error| format!("无法解析待下载书籍标识: {error}"))?
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法解析待下载书籍标识",
+                    "Failed to parse pending book download identifier"
+                )
+            )
+        })?
         .unwrap_or(item_id);
     let (hash, size, extension): (String, Option<u64>, Option<String>) = connection
         .query_row(
@@ -3424,7 +4116,12 @@ pub async fn sync_download_book(
                 ))
             },
         )
-        .map_err(|error| format!("无法读取待下载书籍: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法读取待下载书籍", "Failed to read pending book download")
+            )
+        })?;
     let path = managed::managed_blob_path_for_extension(
         &connection,
         &app_data,
@@ -3455,7 +4152,15 @@ pub async fn sync_download_book(
     }
     let actual_size = tokio::fs::metadata(&path)
         .await
-        .map_err(|error| format!("无法读取下载书籍大小: {error}"))?
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法读取下载书籍大小",
+                    "Failed to read downloaded book size"
+                )
+            )
+        })?
         .len();
     managed::register_downloaded_blob_at(&connection, &app_data, &hash, &path, actual_size)?;
     connection
@@ -3463,7 +4168,15 @@ pub async fn sync_download_book(
             "UPDATE library_items SET local_path=?1,availability='local',updated_at=?2 WHERE id=?3",
             params![path.to_string_lossy(), library::now_ms(), resolved_id],
         )
-        .map_err(|error| format!("无法更新下载书籍状态: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法更新下载书籍状态",
+                    "Failed to update downloaded book status"
+                )
+            )
+        })?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -3476,7 +4189,7 @@ pub async fn sync_download_document(
     let (_, client) =
         webdav::active_profile_client(&app, webdav_state.inner()).map_err(|error| error.message)?;
     if Uuid::parse_str(&document_id).is_err() {
-        return Err("文档标识无效".to_string());
+        return Err(pick("文档标识无效", "Invalid document identifier").to_string());
     }
     let app_data = library::app_data_dir(&app)?;
     let mut connection = library::open_database_at(&app_data)?;
@@ -3498,7 +4211,15 @@ pub async fn sync_download_document(
                 ))
             },
         )
-        .map_err(|error| format!("无法读取待下载文档: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法读取待下载文档",
+                    "Failed to read pending document download"
+                )
+            )
+        })?;
     let path = local_path.map(PathBuf::from).unwrap_or_else(|| {
         app_data
             .join("managed-documents")
@@ -3506,15 +4227,25 @@ pub async fn sync_download_document(
             .join("document.md")
     });
     if path.is_file() {
-        let existing = tokio::fs::read(&path)
-            .await
-            .map_err(|error| format!("无法读取现有文档正文: {error}"))?;
+        let existing = tokio::fs::read(&path).await.map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法读取现有文档正文",
+                    "Failed to read existing document content"
+                )
+            )
+        })?;
         let existing_hash = Sha256::digest(&existing)
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         if existing_hash != hash {
-            return Err("文档存在未保存或未同步修改，请先处理冲突".to_string());
+            return Err(pick(
+                "文档存在未保存或未同步修改，请先处理冲突",
+                "Document has unsaved or unsynced changes; resolve conflicts first",
+            )
+            .to_string());
         }
     }
     let blob = documents::document_blob_path(&app_data, &hash)?;
@@ -3541,13 +4272,22 @@ pub async fn sync_download_document(
             .map_err(|error| error.message)?;
     }
     if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(|error| format!("无法创建文档目录: {error}"))?;
+        tokio::fs::create_dir_all(parent).await.map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法创建文档目录", "Failed to create document directory")
+            )
+        })?;
     }
-    let content = tokio::fs::read_to_string(&blob)
-        .await
-        .map_err(|error| format!("无法读取已校验的文档正文: {error}"))?;
+    let content = tokio::fs::read_to_string(&blob).await.map_err(|error| {
+        format!(
+            "{}: {error}",
+            pick(
+                "无法读取已校验的文档正文",
+                "Failed to read verified document content"
+            )
+        )
+    })?;
     write_file_impl(&path, &content)?;
     download_document_assets(&mut connection, &app_data, &client, &document_id, &token)
         .await
@@ -3557,7 +4297,7 @@ pub async fn sync_download_document(
             "UPDATE managed_documents SET local_path=?1,availability='local',updated_at=?2 WHERE id=?3",
             params![path.to_string_lossy(), library::now_ms(), document_id],
         )
-        .map_err(|error| format!("无法更新文档状态: {error}"))?;
+        .map_err(|error| format!("{}: {error}", pick("无法更新文档状态", "Failed to update document status")))?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -3568,7 +4308,7 @@ pub async fn sync_download_draft(
     draft_id: String,
 ) -> Result<String, String> {
     if Uuid::parse_str(&draft_id).is_err() {
-        return Err("草稿标识无效".to_string());
+        return Err(pick("草稿标识无效", "Invalid draft identifier").to_string());
     }
     let (_, client) =
         webdav::active_profile_client(&app, webdav_state.inner()).map_err(|error| error.message)?;
@@ -3580,10 +4320,18 @@ pub async fn sync_download_draft(
             params![draft_id],
             |row| row.get(0),
         )
-        .map_err(|error| format!("无法读取待下载草稿: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick(
+                    "无法读取待下载草稿",
+                    "Failed to read pending draft download"
+                )
+            )
+        })?;
     drop(connection);
     if !is_sha256(&hash) {
-        return Err("草稿正文哈希无效".to_string());
+        return Err(pick("草稿正文哈希无效", "Invalid draft content hash").to_string());
     }
     let path = documents::document_blob_path(&app_data, &hash)?;
     let valid_local = if path.is_file() {
@@ -3602,9 +4350,12 @@ pub async fn sync_download_draft(
             .await
             .map_err(|error| error.message)?;
     }
-    tokio::fs::read_to_string(path)
-        .await
-        .map_err(|error| format!("无法读取草稿正文: {error}"))
+    tokio::fs::read_to_string(path).await.map_err(|error| {
+        format!(
+            "{}: {error}",
+            pick("无法读取草稿正文", "Failed to read draft content")
+        )
+    })
 }
 
 pub(crate) fn list_conflicts_at(
@@ -3621,7 +4372,7 @@ pub(crate) fn list_conflicts_at(
             "SELECT id,object_id,field,winner_json,loser_json,winner_device_id,loser_device_id,created_at,resolved_at
              FROM sync_conflicts {where_clause} ORDER BY created_at DESC,id"
         ))
-        .map_err(|error| format!("无法读取同步冲突: {error}"))?;
+        .map_err(|error| format!("{}: {error}", pick("无法读取同步冲突", "Failed to read sync conflicts")))?;
     let conflicts = statement
         .query_map([], |row| {
             Ok(SyncConflict {
@@ -3636,9 +4387,19 @@ pub(crate) fn list_conflicts_at(
                 resolved_at: row.get(8)?,
             })
         })
-        .map_err(|error| format!("无法读取同步冲突: {error}"))?
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法读取同步冲突", "Failed to read sync conflicts")
+            )
+        })?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("无法解析同步冲突: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法解析同步冲突", "Failed to parse sync conflict")
+            )
+        })?;
     Ok(conflicts)
 }
 
@@ -3689,9 +4450,18 @@ pub fn sync_resolve_conflict(app: AppHandle, conflict_id: String) -> Result<(), 
             "UPDATE sync_conflicts SET resolved_at=?1 WHERE id=?2 AND resolved_at IS NULL",
             params![library::now_ms(), conflict_id],
         )
-        .map_err(|error| format!("无法处理同步冲突: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                pick("无法处理同步冲突", "Failed to resolve sync conflict")
+            )
+        })?;
     if changed == 0 {
-        return Err("同步冲突不存在或已处理".to_string());
+        return Err(pick(
+            "同步冲突不存在或已处理",
+            "Sync conflict does not exist or has already been resolved",
+        )
+        .to_string());
     }
     Ok(())
 }

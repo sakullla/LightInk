@@ -14,6 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::file::write_file_impl;
 use crate::identifiers::{validate_session_id, validate_version_id};
+use crate::locale::pick;
 
 const SNAPSHOT_DIR_NAME: &str = "snapshots";
 const SNAPSHOT_EXT: &str = "snapshot";
@@ -90,22 +91,39 @@ fn load_untitled_index(base_dir: &Path) -> Vec<UntitledIndexEntry> {
 
 fn save_untitled_index(base_dir: &Path, entries: &[UntitledIndexEntry]) -> Result<(), String> {
     let path = untitled_index_path(base_dir);
-    let body =
-        serde_json::to_string(entries).map_err(|e| format!("无法序列化未命名快照索引: {}", e))?;
+    let body = serde_json::to_string(entries).map_err(|e| {
+        format!(
+            "{}: {}",
+            pick(
+                "无法序列化未命名快照索引",
+                "Failed to serialize untitled snapshot index"
+            ),
+            e
+        )
+    })?;
     write_file_impl(&path, &body)
 }
 
 fn lock_untitled_index() -> Result<MutexGuard<'static, ()>, String> {
-    UNTITLED_INDEX_LOCK
-        .lock()
-        .map_err(|_| "未命名快照索引锁已损坏".to_string())
+    UNTITLED_INDEX_LOCK.lock().map_err(|_| {
+        pick(
+            "未命名快照索引锁已损坏",
+            "Untitled snapshot index lock is poisoned",
+        )
+        .to_string()
+    })
 }
 
 fn remove_snapshot_file(path: &Path) -> Result<(), String> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("无法删除快照 {}: {}", path.display(), e)),
+        Err(e) => Err(format!(
+            "{} {}: {}",
+            pick("无法删除快照", "Failed to delete snapshot"),
+            path.display(),
+            e
+        )),
     }
 }
 
@@ -213,8 +231,14 @@ pub fn read_stale_snapshot_impl(
     };
     let disk_mtime = mtime(Path::new(file_path)).unwrap_or(UNIX_EPOCH);
     if snap_mtime > disk_mtime {
-        let content = fs::read_to_string(&snap)
-            .map_err(|e| format!("无法读取快照 {}: {}", snap.display(), e))?;
+        let content = fs::read_to_string(&snap).map_err(|e| {
+            format!(
+                "{} {}: {}",
+                pick("无法读取快照", "Failed to read snapshot"),
+                snap.display(),
+                e
+            )
+        })?;
         Ok(Some(content))
     } else {
         Ok(None)
@@ -318,7 +342,14 @@ pub fn create_version_impl(
     content: &str,
 ) -> Result<VersionMeta, String> {
     let dir = version_dir_for(base_dir, file_path);
-    fs::create_dir_all(&dir).map_err(|e| format!("无法创建版本目录 {}: {}", dir.display(), e))?;
+    fs::create_dir_all(&dir).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法创建版本目录", "Failed to create version directory"),
+            dir.display(),
+            e
+        )
+    })?;
     let max_existing = list_version_ids(&dir)
         .iter()
         .filter_map(|i| i.parse::<u64>().ok())
@@ -359,7 +390,12 @@ pub fn read_version_impl(
 ) -> Result<String, String> {
     let version_id = validate_version_id(version_id)?;
     let path = version_dir_for(base_dir, file_path).join(format!("{version_id}.{VERSION_EXT}"));
-    fs::read_to_string(&path).map_err(|e| format!("无法读取版本 {version_id}: {e}"))
+    fs::read_to_string(&path).map_err(|e| {
+        format!(
+            "{} {version_id}: {e}",
+            pick("无法读取版本", "Failed to read version")
+        )
+    })
 }
 
 /// 恢复某版本：先读取目标内容，再把「当前内容」存为一份新版本（防误操作），

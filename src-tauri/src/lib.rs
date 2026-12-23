@@ -23,6 +23,7 @@ mod file;
 mod groups;
 mod identifiers;
 mod library;
+mod locale;
 mod managed;
 mod opds;
 mod reader_aid;
@@ -31,6 +32,7 @@ mod remote;
 mod snapshot;
 mod sync;
 mod tags;
+mod updater;
 mod webdav;
 mod webdav_source;
 mod window_chrome;
@@ -64,7 +66,10 @@ pub fn run() {
     // R2 老板键全局快捷键：仅桌面注册（插件自身在移动端为空实现之外的目标
     // 上不编译，这里显式 cfg 保持与命令注册同口径）。
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    let builder = builder
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
     #[cfg(desktop)]
     let builder = builder.manage(conceal::ConcealState::default());
     builder
@@ -236,6 +241,9 @@ pub fn run() {
             open_in_browser,
             open_path_default,
             reveal_path_in_files,
+            locale::set_app_locale,
+            updater::updater_platform_info,
+            updater::check_github_release_update,
             // 桌面专属：原生窗口标题栏染色。移动端无窗口标题栏概念，
             // 编译期排除注册，消除未验证调用（02 D2）。
             #[cfg(desktop)]
@@ -367,6 +375,50 @@ mod tests {
     }
 
     #[test]
+    fn desktop_capability_grants_updater_and_process_only_on_desktop() {
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/desktop.json"))
+                .expect("desktop capability must be valid JSON");
+        let permissions = capability["permissions"]
+            .as_array()
+            .expect("desktop capability permissions must be an array");
+        assert!(permissions
+            .iter()
+            .any(|permission| permission.as_str() == Some("updater:default")));
+        assert!(permissions
+            .iter()
+            .any(|permission| permission.as_str() == Some("process:default")));
+
+        let platforms = capability["platforms"]
+            .as_array()
+            .expect("desktop capability platforms must be an array");
+        let names: Vec<&str> = platforms.iter().filter_map(|v| v.as_str()).collect();
+        assert!(names.contains(&"windows"));
+        assert!(names.contains(&"macOS"));
+        assert!(names.contains(&"linux"));
+        assert!(!names.contains(&"android"));
+        assert!(!names.contains(&"iOS"));
+    }
+
+    #[test]
+    fn tauri_config_enables_signed_updater_artifacts_and_endpoint() {
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("tauri.conf.json must be valid JSON");
+        assert_eq!(config["bundle"]["createUpdaterArtifacts"], true);
+        let pubkey = config["plugins"]["updater"]["pubkey"]
+            .as_str()
+            .expect("updater pubkey must be configured");
+        assert!(!pubkey.trim().is_empty());
+        let endpoints = config["plugins"]["updater"]["endpoints"]
+            .as_array()
+            .expect("updater endpoints must be an array");
+        assert!(endpoints.iter().any(|endpoint| {
+            endpoint.as_str()
+                == Some("https://github.com/sakullla/LightInk/releases/latest/download/latest.json")
+        }));
+    }
+
+    #[test]
     fn accepts_only_canonical_browser_schemes() {
         assert_eq!(
             validate_external_url("HTTPS://Example.COM/path")
@@ -391,5 +443,51 @@ mod tests {
         ] {
             assert!(validate_external_url(value).is_err(), "accepted {value:?}");
         }
+    }
+
+    #[test]
+    fn english_locale_eliminates_hardcoded_chinese_errors_across_core_modules() {
+        use crate::locale::{with_test_locale, AppLocale};
+        let has_han = |text: &str| text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+
+        with_test_locale(AppLocale::En, || {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let missing = dir.path().join("does-not-exist.md");
+
+            let file_err = crate::file::read_file_impl(&missing).unwrap_err();
+            assert!(
+                file_err.starts_with("Failed to read file "),
+                "unexpected file error: {file_err}"
+            );
+
+            let invalid_utf8 = dir.path().join("bad-utf8.md");
+            std::fs::write(&invalid_utf8, [0xff_u8, 0xfe]).expect("write invalid utf8");
+            let utf8_err = crate::file::read_file_impl(&invalid_utf8).unwrap_err();
+            assert!(!has_han(&utf8_err), "utf8 error had Chinese: {utf8_err}");
+
+            let export_err =
+                crate::export::read_image_base64_impl(None, dir.path(), None, "/abs.png")
+                    .unwrap_err();
+            assert!(
+                !has_han(&export_err),
+                "export error had Chinese: {export_err}"
+            );
+
+            let asset_err = crate::asset::decode_base64("abc").unwrap_err();
+            assert!(!has_han(&asset_err), "asset error had Chinese: {asset_err}");
+
+            let snap_err =
+                crate::snapshot::read_version_impl(dir.path(), "note.md", "999").unwrap_err();
+            assert!(
+                snap_err.starts_with("Failed to read version "),
+                "unexpected snapshot error: {snap_err}"
+            );
+
+            let updater_err = crate::updater::is_newer_version("0.3.11", "bad").unwrap_err();
+            assert!(
+                !has_han(&updater_err),
+                "updater error had Chinese: {updater_err}"
+            );
+        });
     }
 }

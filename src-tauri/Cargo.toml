@@ -47,6 +47,11 @@ sevenz-rust2 = "0.21"
 zeroize = "1"
 zip = { version = "2.4", default-features = false, features = ["deflate"] }
 
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# R1 应用内更新与重启：仅桌面编译，Android/iOS 走 GitHub Release 下载页降级。
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+
 # 仅 Windows：原生矢量文字 PDF 导出（WebView2 PrintToPdf）。
 # webview2-com 提供 ICoreWebView2_7 / PrintToPdf 与异步回调（wait_with_pump）；
 # tauri-runtime-wry 暴露 Webview（含 controller）；windows 提供 core 类型（Interface/PCWSTR/HRESULT）。

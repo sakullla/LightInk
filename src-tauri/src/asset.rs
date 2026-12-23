@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::identifiers::validate_session_id;
+use crate::locale::{is_chinese, pick};
 
 /// 文档旁的图片目录名；文档内引用形如 `assets/<name>.<ext>`。
 const ASSETS_DIR_NAME: &str = "assets";
@@ -51,13 +52,21 @@ pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
             b'0'..=b'9' => Ok(u32::from(b - b'0') + 52),
             b'+' => Ok(62),
             b'/' => Ok(63),
-            _ => Err(format!("非法的 base64 字符: 0x{:02x}", b)),
+            _ => Err(format!(
+                "{}: 0x{:02x}",
+                pick("非法的 base64 字符", "Invalid base64 byte"),
+                b
+            )),
         }
     }
 
     let bytes = input.as_bytes();
     if !bytes.len().is_multiple_of(4) {
-        return Err("base64 长度必须是 4 的倍数".to_owned());
+        return Err(pick(
+            "base64 长度必须是 4 的倍数",
+            "Base64 length must be a multiple of 4",
+        )
+        .to_owned());
     }
     let chunk_count = bytes.len() / 4;
     let mut out = Vec::with_capacity(chunk_count * 3);
@@ -74,7 +83,11 @@ pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
         };
         for &c in chunk {
             if c == b'=' && !(is_last && pad > 0) {
-                return Err("base64 填充只能出现在末尾".to_owned());
+                return Err(pick(
+                    "base64 填充只能出现在末尾",
+                    "Base64 padding is only valid at the end",
+                )
+                .to_owned());
             }
         }
         let v0 = value_of(chunk[0])?;
@@ -105,14 +118,26 @@ fn validate_ext(ext: &str) -> Result<String, String> {
         || lowered.contains('/')
         || lowered.contains('\\')
     {
-        return Err(format!("非法的图片扩展名: {:?}", ext));
+        return Err(format!(
+            "{}: {:?}",
+            pick("非法的图片扩展名", "Invalid image extension"),
+            ext
+        ));
     }
     if !ALLOWED_EXTS.contains(&lowered.as_str()) {
-        return Err(format!(
-            "不支持的图片格式 .{}（仅支持: {}）",
-            lowered,
-            ALLOWED_EXTS.join("/")
-        ));
+        return Err(if is_chinese() {
+            format!(
+                "不支持的图片格式 .{}（仅支持: {}）",
+                lowered,
+                ALLOWED_EXTS.join("/")
+            )
+        } else {
+            format!(
+                "Unsupported image format .{} (supported: {})",
+                lowered,
+                ALLOWED_EXTS.join("/")
+            )
+        });
     }
     Ok(lowered)
 }
@@ -175,18 +200,51 @@ fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| format!("无效的保存路径: {}", path.display()))?;
-    fs::create_dir_all(parent).map_err(|e| format!("无法创建目录 {}: {}", parent.display(), e))?;
+        .ok_or_else(|| {
+            format!(
+                "{}: {}",
+                pick("无效的保存路径", "Invalid save path"),
+                path.display()
+            )
+        })?;
+    fs::create_dir_all(parent).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法创建目录", "Failed to create directory"),
+            parent.display(),
+            e
+        )
+    })?;
 
-    let mut tmp =
-        tempfile::NamedTempFile::new_in(parent).map_err(|e| format!("无法创建临时文件: {}", e))?;
-    tmp.write_all(bytes)
-        .map_err(|e| format!("写入临时文件失败: {}", e))?;
-    tmp.as_file()
-        .sync_all()
-        .map_err(|e| format!("同步临时文件失败: {}", e))?;
-    tmp.persist(path)
-        .map_err(|e| format!("无法保存到 {}: {}", path.display(), e.error))?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(|e| {
+        format!(
+            "{}: {}",
+            pick("无法创建临时文件", "Failed to create temporary file"),
+            e
+        )
+    })?;
+    tmp.write_all(bytes).map_err(|e| {
+        format!(
+            "{}: {}",
+            pick("写入临时文件失败", "Failed to write temporary file"),
+            e
+        )
+    })?;
+    tmp.as_file().sync_all().map_err(|e| {
+        format!(
+            "{}: {}",
+            pick("同步临时文件失败", "Failed to sync temporary file"),
+            e
+        )
+    })?;
+    tmp.persist(path).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法保存到", "Failed to save to"),
+            path.display(),
+            e.error
+        )
+    })?;
     Ok(())
 }
 
@@ -206,7 +264,11 @@ pub fn save_asset_impl(
     let session_id = validate_session_id(session_id)?;
     let ext = validate_ext(ext)?;
     if bytes.is_empty() {
-        return Err("图片内容为空，未保存".to_owned());
+        return Err(pick(
+            "图片内容为空，未保存",
+            "Image content is empty and was not saved",
+        )
+        .to_owned());
     }
     ensure_image_size(bytes.len() as u64)?;
     let name = format!("{}.{}", unique_asset_name(bytes), ext);
@@ -219,27 +281,61 @@ pub fn save_asset_impl(
 }
 
 fn files_have_same_content(left: &Path, right: &Path) -> Result<bool, String> {
-    let left_meta =
-        fs::metadata(left).map_err(|e| format!("无法读取资源信息 {}: {}", left.display(), e))?;
-    let right_meta =
-        fs::metadata(right).map_err(|e| format!("无法读取资源信息 {}: {}", right.display(), e))?;
+    let left_meta = fs::metadata(left).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取资源信息", "Failed to read asset metadata"),
+            left.display(),
+            e
+        )
+    })?;
+    let right_meta = fs::metadata(right).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取资源信息", "Failed to read asset metadata"),
+            right.display(),
+            e
+        )
+    })?;
     if left_meta.len() != right_meta.len() {
         return Ok(false);
     }
 
-    let mut left_file =
-        File::open(left).map_err(|e| format!("无法读取资源 {}: {}", left.display(), e))?;
-    let mut right_file =
-        File::open(right).map_err(|e| format!("无法读取资源 {}: {}", right.display(), e))?;
+    let mut left_file = File::open(left).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取资源", "Failed to read asset"),
+            left.display(),
+            e
+        )
+    })?;
+    let mut right_file = File::open(right).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取资源", "Failed to read asset"),
+            right.display(),
+            e
+        )
+    })?;
     let mut left_buffer = [0_u8; 64 * 1024];
     let mut right_buffer = [0_u8; 64 * 1024];
     loop {
-        let left_count = left_file
-            .read(&mut left_buffer)
-            .map_err(|e| format!("无法读取资源 {}: {}", left.display(), e))?;
-        let right_count = right_file
-            .read(&mut right_buffer)
-            .map_err(|e| format!("无法读取资源 {}: {}", right.display(), e))?;
+        let left_count = left_file.read(&mut left_buffer).map_err(|e| {
+            format!(
+                "{} {}: {}",
+                pick("无法读取资源", "Failed to read asset"),
+                left.display(),
+                e
+            )
+        })?;
+        let right_count = right_file.read(&mut right_buffer).map_err(|e| {
+            format!(
+                "{} {}: {}",
+                pick("无法读取资源", "Failed to read asset"),
+                right.display(),
+                e
+            )
+        })?;
         if left_count != right_count || left_buffer[..left_count] != right_buffer[..right_count] {
             return Ok(false);
         }
@@ -269,7 +365,13 @@ pub fn save_document_as_impl(
     let doc_dir = doc_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| format!("无效的文档路径: {}", doc_path.display()))?;
+        .ok_or_else(|| {
+            format!(
+                "{}: {}",
+                pick("无效的文档路径", "Invalid document path"),
+                doc_path.display()
+            )
+        })?;
     let staging = staging_root.join(STAGING_DIR_NAME).join(session_id);
 
     if !staging.exists() {
@@ -278,13 +380,28 @@ pub fn save_document_as_impl(
     }
 
     let mut assets = Vec::new();
-    for entry in fs::read_dir(&staging)
-        .map_err(|e| format!("无法读取暂存目录 {}: {}", staging.display(), e))?
-    {
-        let entry = entry.map_err(|e| format!("无法读取暂存目录项: {}", e))?;
-        let file_type = entry
-            .file_type()
-            .map_err(|e| format!("无法读取暂存文件类型: {}", e))?;
+    for entry in fs::read_dir(&staging).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取暂存目录", "Failed to read staging directory"),
+            staging.display(),
+            e
+        )
+    })? {
+        let entry = entry.map_err(|e| {
+            format!(
+                "{}: {}",
+                pick("无法读取暂存目录项", "Failed to read staging entry"),
+                e
+            )
+        })?;
+        let file_type = entry.file_type().map_err(|e| {
+            format!(
+                "{}: {}",
+                pick("无法读取暂存文件类型", "Failed to read staged file type"),
+                e
+            )
+        })?;
         if file_type.is_file() {
             assets.push((entry.path(), entry.file_name()));
         }
@@ -293,8 +410,14 @@ pub fn save_document_as_impl(
 
     let target_dir = doc_dir.join(ASSETS_DIR_NAME);
     if !assets.is_empty() {
-        fs::create_dir_all(&target_dir)
-            .map_err(|e| format!("无法创建目录 {}: {}", target_dir.display(), e))?;
+        fs::create_dir_all(&target_dir).map_err(|e| {
+            format!(
+                "{} {}: {}",
+                pick("无法创建目录", "Failed to create directory"),
+                target_dir.display(),
+                e
+            )
+        })?;
     }
 
     // Preflight every collision before creating any target file. Existing
@@ -307,14 +430,26 @@ pub fn save_document_as_impl(
         match fs::symlink_metadata(&target) {
             Ok(metadata) => {
                 if !metadata.file_type().is_file() || !files_have_same_content(source, &target)? {
-                    return Err(format!("目标资源已存在且内容不同: {}", target.display()));
+                    return Err(format!(
+                        "{}: {}",
+                        pick(
+                            "目标资源已存在且内容不同",
+                            "Target asset already exists with different content"
+                        ),
+                        target.display()
+                    ));
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 missing.push((source.clone(), target));
             }
             Err(error) => {
-                return Err(format!("无法检查目标资源 {}: {}", target.display(), error));
+                return Err(format!(
+                    "{} {}: {}",
+                    pick("无法检查目标资源", "Failed to inspect target asset"),
+                    target.display(),
+                    error
+                ));
             }
         }
         persisted.push(relative);
@@ -324,16 +459,40 @@ pub fn save_document_as_impl(
     // target is created until every source can be read completely.
     let mut prepared = Vec::with_capacity(missing.len());
     for (source, target) in missing {
-        let mut source_file = File::open(&source)
-            .map_err(|e| format!("无法读取暂存资源 {}: {}", source.display(), e))?;
-        let mut temporary = tempfile::NamedTempFile::new_in(&target_dir)
-            .map_err(|e| format!("无法创建资源临时文件: {}", e))?;
-        std::io::copy(&mut source_file, &mut temporary)
-            .map_err(|e| format!("无法准备资源 {}: {}", target.display(), e))?;
-        temporary
-            .as_file()
-            .sync_all()
-            .map_err(|e| format!("无法同步资源 {}: {}", target.display(), e))?;
+        let mut source_file = File::open(&source).map_err(|e| {
+            format!(
+                "{} {}: {}",
+                pick("无法读取暂存资源", "Failed to read staged asset"),
+                source.display(),
+                e
+            )
+        })?;
+        let mut temporary = tempfile::NamedTempFile::new_in(&target_dir).map_err(|e| {
+            format!(
+                "{}: {}",
+                pick(
+                    "无法创建资源临时文件",
+                    "Failed to create temporary asset file"
+                ),
+                e
+            )
+        })?;
+        std::io::copy(&mut source_file, &mut temporary).map_err(|e| {
+            format!(
+                "{} {}: {}",
+                pick("无法准备资源", "Failed to prepare asset"),
+                target.display(),
+                e
+            )
+        })?;
+        temporary.as_file().sync_all().map_err(|e| {
+            format!(
+                "{} {}: {}",
+                pick("无法同步资源", "Failed to sync asset"),
+                target.display(),
+                e
+            )
+        })?;
         prepared.push((target, temporary));
     }
 
@@ -343,11 +502,19 @@ pub fn save_document_as_impl(
             Ok(_) => created.push(target),
             Err(error) => {
                 rollback_created_assets(&created);
-                return Err(format!(
-                    "无法提交资源 {}（目标可能已存在）: {}",
-                    target.display(),
-                    error.error
-                ));
+                return Err(if is_chinese() {
+                    format!(
+                        "无法提交资源 {}（目标可能已存在）: {}",
+                        target.display(),
+                        error.error
+                    )
+                } else {
+                    format!(
+                        "Failed to commit asset {} (target may already exist): {}",
+                        target.display(),
+                        error.error
+                    )
+                });
             }
         }
     }
@@ -384,7 +551,9 @@ fn resolve_doc_dir(doc_path: Option<&str>) -> Result<Option<PathBuf>, String> {
             Path::new(p)
                 .parent()
                 .filter(|d| !d.as_os_str().is_empty())
-                .ok_or_else(|| format!("无效的文档路径: {}", p))?
+                .ok_or_else(|| {
+                    format!("{}: {}", pick("无效的文档路径", "Invalid document path"), p)
+                })?
                 .to_path_buf(),
         )),
         None => Ok(None),
@@ -426,13 +595,32 @@ pub fn import_image_asset_impl(
     let ext = source_path
         .extension()
         .and_then(|e| e.to_str())
-        .ok_or_else(|| format!("无法识别图片扩展名: {}", source_path.display()))?;
+        .ok_or_else(|| {
+            format!(
+                "{}: {}",
+                pick("无法识别图片扩展名", "Could not detect image extension"),
+                source_path.display()
+            )
+        })?;
     let size = fs::metadata(source_path)
-        .map_err(|e| format!("无法读取图片信息 {}: {}", source_path.display(), e))?
+        .map_err(|e| {
+            format!(
+                "{} {}: {}",
+                pick("无法读取图片信息", "Failed to read image metadata"),
+                source_path.display(),
+                e
+            )
+        })?
         .len();
     ensure_image_size(size)?;
-    let bytes = fs::read(source_path)
-        .map_err(|e| format!("无法读取图片 {}: {}", source_path.display(), e))?;
+    let bytes = fs::read(source_path).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取图片", "Failed to read image"),
+            source_path.display(),
+            e
+        )
+    })?;
     save_asset_impl(doc_dir, staging_root, session_id, &bytes, ext)
 }
 

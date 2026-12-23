@@ -1,0 +1,276 @@
+/* ===== update-dialog / banner / about-update：应用内更新 UI（R1 / R2）=====
+   载体复用 theme.css 的 modal 基座（overlay / dialog / head / actions），
+   配色全走表面语义令牌，支持书架/阅读器/编辑器浅深主题自动继承。 ========= */
+
+.lightink-update-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  width: min(32rem, calc(100vw - 2.5rem));
+}
+
+.lightink-update-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 72%, transparent);
+  border-radius: var(--lightink-radius-panel, 12px);
+  background: color-mix(in srgb, var(--lightink-bg-sunken) 45%, var(--lightink-bg-elevated));
+}
+
+.lightink-update-versions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+  font-variant-numeric: tabular-nums;
+}
+
+.lightink-update-version-current {
+  color: var(--lightink-muted);
+  font-weight: 500;
+}
+
+.lightink-update-version-arrow {
+  color: var(--lightink-muted);
+}
+
+.lightink-update-version-target {
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+.lightink-update-date {
+  font-size: 12px;
+  color: var(--lightink-muted);
+}
+
+.lightink-update-notes-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lightink-muted);
+  margin: 0;
+}
+
+.lightink-update-notes {
+  max-height: min(40vh, 18rem);
+  overflow-y: auto;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 68%, transparent);
+  border-radius: var(--lightink-radius-panel, 12px);
+  background: color-mix(in srgb, var(--lightink-bg-sunken) 35%, var(--lightink-bg-elevated));
+  color: var(--lightink-fg);
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.lightink-update-fallback-note {
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--lightink-radius-control, 8px);
+  background: color-mix(in srgb, var(--lightink-bg-sunken) 65%, transparent);
+  color: var(--lightink-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.lightink-update-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.lightink-update-progress-track {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--lightink-border) 65%, transparent);
+  overflow: hidden;
+}
+
+.lightink-update-progress-bar {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--lightink-accent);
+  transition: width 140ms ease-out;
+}
+
+.lightink-update-progress-bar.is-indeterminate {
+  width: 38%;
+  animation: lightink-update-indeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes lightink-update-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(310%);
+  }
+}
+
+.lightink-update-status {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--lightink-muted);
+}
+
+.lightink-update-status.is-error {
+  color: var(--lightink-danger);
+}
+
+.lightink-update-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.lightink-update-footer-secondary,
+.lightink-update-footer-primary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* ── 非阻塞自动更新轻提示条 ───────────────────────────────────────── */
+
+.lightink-update-banner {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 88;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: min(26rem, calc(100vw - 2rem));
+  padding: 0.7rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--lightink-border-strong, var(--lightink-border)) 82%, transparent);
+  border-radius: var(--lightink-radius-panel, 12px);
+  background: var(--lightink-bg-elevated, var(--lightink-bg));
+  color: var(--lightink-fg);
+  box-shadow: var(--lightink-shadow-pop, 0 10px 28px rgba(0, 0, 0, 0.16));
+}
+
+.lightink-update-banner[hidden] {
+  display: none;
+}
+
+.lightink-update-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.lightink-update-banner-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+}
+
+.lightink-update-banner-summary {
+  font-size: 12px;
+  color: var(--lightink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lightink-update-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+/* ── 关于对话框增强：项目主页双操作 + 内联更新检查 ───────────────── */
+
+.lightink-about-repo-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.lightink-about-inline-btn {
+  padding: 0.24rem 0.6rem;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control, 7px);
+  background: var(--lightink-bg-elevated, transparent);
+  color: var(--lightink-fg);
+  font-size: 12px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.lightink-about-inline-btn:hover:not(:disabled) {
+  border-color: var(--lightink-accent);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+.lightink-about-inline-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.lightink-about-row--updates {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  padding-top: 0.65rem;
+  padding-bottom: 0.65rem;
+}
+
+.lightink-about-updates-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.lightink-about-updates-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 12.5px;
+  color: var(--lightink-fg);
+  cursor: pointer;
+}
+
+.lightink-about-updates-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 12px;
+  color: var(--lightink-muted);
+  min-height: 1.3em;
+}
+
+.lightink-about-updates-status[data-update-status='error'] {
+  color: var(--lightink-danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lightink-update-progress-bar,
+  .lightink-update-progress-bar.is-indeterminate {
+    transition: none;
+    animation: none;
+  }
+}

@@ -22,6 +22,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::identifiers::validate_session_id;
+use crate::locale::{is_chinese, pick};
 
 /// 文档旁的图片目录名（与 asset.rs 同一约定）。
 const ASSETS_DIR_NAME: &str = "assets";
@@ -65,7 +66,11 @@ pub fn encode_base64(bytes: &[u8]) -> String {
 /// 盘符/冒号的段。返回安全的相对段序列；空路径报错。
 fn sanitize_rel_path(rel_path: &str) -> Result<Vec<String>, String> {
     if rel_path.starts_with('/') || rel_path.starts_with('\\') {
-        return Err(format!("图片路径必须是相对路径: {:?}", rel_path));
+        return Err(format!(
+            "{}: {:?}",
+            pick("图片路径必须是相对路径", "Image path must be relative"),
+            rel_path
+        ));
     }
     let mut parts: Vec<String> = Vec::new();
     for seg in rel_path.split(['/', '\\']) {
@@ -73,18 +78,41 @@ fn sanitize_rel_path(rel_path: &str) -> Result<Vec<String>, String> {
             continue;
         }
         if seg == ".." || seg.contains(':') {
-            return Err(format!("非法的图片相对路径: {:?}", rel_path));
+            return Err(format!(
+                "{}: {:?}",
+                pick("非法的图片相对路径", "Invalid relative image path"),
+                rel_path
+            ));
         }
         parts.push(seg.to_owned());
     }
     if parts.is_empty() {
-        return Err("图片相对路径不能为空".to_owned());
+        return Err(pick(
+            "图片相对路径不能为空",
+            "Relative image path cannot be empty",
+        )
+        .to_owned());
     }
     Ok(parts)
 }
 
-fn canonicalize_path(path: &Path, description: &str) -> Result<PathBuf, String> {
-    fs::canonicalize(path).map_err(|e| format!("无法解析{} {}: {}", description, path.display(), e))
+fn canonicalize_path(
+    path: &Path,
+    description_zh: &str,
+    description_en: &str,
+) -> Result<PathBuf, String> {
+    fs::canonicalize(path).map_err(|e| {
+        if is_chinese() {
+            format!("无法解析{} {}: {}", description_zh, path.display(), e)
+        } else {
+            format!(
+                "Failed to resolve {} {}: {}",
+                description_en,
+                path.display(),
+                e
+            )
+        }
+    })
 }
 
 /// 单次百分号解码（`%XX`）。无编码序列、格式非法或不是合法 UTF-8 时返回
@@ -111,23 +139,36 @@ fn percent_decode_once(raw: &str) -> Option<String> {
     String::from_utf8(output).ok()
 }
 
-fn require_path_within(path: &Path, root: &Path, description: &str) -> Result<(), String> {
+fn require_path_within(
+    path: &Path,
+    root: &Path,
+    description_zh: &str,
+    description_en: &str,
+) -> Result<(), String> {
     if path == root || !path.starts_with(root) {
-        return Err(format!(
-            "{}必须位于允许的目录内: {}",
-            description,
-            path.display()
-        ));
+        return Err(if is_chinese() {
+            format!("{}必须位于允许的目录内: {}", description_zh, path.display())
+        } else {
+            format!(
+                "{} must reside within the allowed directory: {}",
+                description_en,
+                path.display()
+            )
+        });
     }
     Ok(())
 }
 
 fn require_assets_prefix(parts: &[String], rel_path: &str) -> Result<(), String> {
     if parts.first().map(String::as_str) != Some(ASSETS_DIR_NAME) || parts.len() < 2 {
-        return Err(format!(
-            "图片路径必须位于 {}/ 之下: {:?}",
-            ASSETS_DIR_NAME, rel_path
-        ));
+        return Err(if is_chinese() {
+            format!("图片路径必须位于 {}/ 之下: {:?}", ASSETS_DIR_NAME, rel_path)
+        } else {
+            format!(
+                "Image path must be under {}/: {:?}",
+                ASSETS_DIR_NAME, rel_path
+            )
+        });
     }
     Ok(())
 }
@@ -143,7 +184,7 @@ fn resolve_image_path(
 
     let (allowed_root, full): (PathBuf, PathBuf) = match doc_dir {
         Some(dir) => {
-            let canonical_doc = canonicalize_path(dir, "文档目录")?;
+            let canonical_doc = canonicalize_path(dir, "文档目录", "document directory")?;
             let full = parts
                 .iter()
                 .fold(dir.to_path_buf(), |acc, part| acc.join(part));
@@ -151,22 +192,46 @@ fn resolve_image_path(
         }
         None => {
             require_assets_prefix(&parts, rel_path)?;
-            let session =
-                session_id.ok_or_else(|| "文档未保存且缺少会话 id，无法定位暂存图片".to_owned())?;
+            let session = session_id.ok_or_else(|| {
+                pick(
+                    "文档未保存且缺少会话 id，无法定位暂存图片",
+                    "Document is unsaved and missing a session ID; cannot locate staged image",
+                )
+                .to_owned()
+            })?;
             let staging_assets = staging_root.join(STAGING_DIR_NAME);
-            let canonical_base = canonicalize_path(staging_root, "应用数据目录")?;
-            let canonical_staging = canonicalize_path(&staging_assets, "暂存资源根目录")?;
-            require_path_within(&canonical_staging, &canonical_base, "暂存资源根目录")?;
-            let session_root = canonicalize_path(&staging_assets.join(session), "会话资源目录")?;
-            require_path_within(&session_root, &canonical_staging, "会话资源目录")?;
+            let canonical_base =
+                canonicalize_path(staging_root, "应用数据目录", "application data directory")?;
+            let canonical_staging = canonicalize_path(
+                &staging_assets,
+                "暂存资源根目录",
+                "staged assets root directory",
+            )?;
+            require_path_within(
+                &canonical_staging,
+                &canonical_base,
+                "暂存资源根目录",
+                "Staged assets root directory",
+            )?;
+            let session_root = canonicalize_path(
+                &staging_assets.join(session),
+                "会话资源目录",
+                "session assets directory",
+            )?;
+            require_path_within(
+                &session_root,
+                &canonical_staging,
+                "会话资源目录",
+                "Session assets directory",
+            )?;
             let full = parts[1..]
                 .iter()
                 .fold(session_root.clone(), |acc, part| acc.join(part));
             (session_root, full)
         }
     };
-    let full = canonicalize_path(&full, "图片")?;
-    require_path_within(&full, &allowed_root, "图片")?;
+    let full = canonicalize_path(&full, "图片", "image")?;
+    require_path_within(&full, &allowed_root, "图片", "Image")?;
     Ok(full)
 }
 
@@ -198,21 +263,47 @@ pub fn read_image_base64_impl(
             None => return Err(literal_err),
         },
     };
-    let metadata =
-        fs::metadata(&full).map_err(|e| format!("无法读取图片 {}: {}", full.display(), e))?;
+    let metadata = fs::metadata(&full).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取图片", "Failed to read image"),
+            full.display(),
+            e
+        )
+    })?;
     if !metadata.is_file() {
-        return Err(format!("图片路径不是普通文件: {}", full.display()));
-    }
-    let size = metadata.len();
-    if size > crate::asset::MAX_IMAGE_BYTES {
         return Err(format!(
-            "图片过大（{} 字节，上限 {} 字节）: {}",
-            size,
-            crate::asset::MAX_IMAGE_BYTES,
+            "{}: {}",
+            pick("图片路径不是普通文件", "Image path is not a regular file"),
             full.display()
         ));
     }
-    let bytes = fs::read(&full).map_err(|e| format!("无法读取图片 {}: {}", full.display(), e))?;
+    let size = metadata.len();
+    if size > crate::asset::MAX_IMAGE_BYTES {
+        return Err(if is_chinese() {
+            format!(
+                "图片过大（{} 字节，上限 {} 字节）: {}",
+                size,
+                crate::asset::MAX_IMAGE_BYTES,
+                full.display()
+            )
+        } else {
+            format!(
+                "Image is too large ({} bytes, limit {} bytes): {}",
+                size,
+                crate::asset::MAX_IMAGE_BYTES,
+                full.display()
+            )
+        });
+    }
+    let bytes = fs::read(&full).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取图片", "Failed to read image"),
+            full.display(),
+            e
+        )
+    })?;
     Ok(encode_base64(&bytes))
 }
 
@@ -243,7 +334,9 @@ pub fn read_image_base64(
             Path::new(p)
                 .parent()
                 .filter(|d| !d.as_os_str().is_empty())
-                .ok_or_else(|| format!("无效的文档路径: {}", p))?
+                .ok_or_else(|| {
+                    format!("{}: {}", pick("无效的文档路径", "Invalid document path"), p)
+                })?
                 .to_path_buf(),
         ),
         None => None,
@@ -278,21 +371,37 @@ pub fn read_image_base64(
 #[cfg(windows)]
 fn cdp_pdf_base64(json: &str) -> Result<&str, String> {
     let key = "\"data\"";
-    let start = json
-        .find(key)
-        .ok_or_else(|| "CDP Page.printToPDF 未返回 data".to_string())?;
+    let start = json.find(key).ok_or_else(|| {
+        pick(
+            "CDP Page.printToPDF 未返回 data",
+            "CDP Page.printToPDF did not return data",
+        )
+        .to_string()
+    })?;
     let after_key = &json[start + key.len()..];
-    let colon = after_key
-        .find(':')
-        .ok_or_else(|| "CDP Page.printToPDF JSON 无效".to_string())?;
+    let colon = after_key.find(':').ok_or_else(|| {
+        pick(
+            "CDP Page.printToPDF JSON 无效",
+            "CDP Page.printToPDF returned invalid JSON",
+        )
+        .to_string()
+    })?;
     let rest = after_key[colon + 1..].trim_start();
     if !rest.starts_with('"') {
-        return Err("CDP Page.printToPDF data 不是字符串".to_string());
+        return Err(pick(
+            "CDP Page.printToPDF data 不是字符串",
+            "CDP Page.printToPDF data is not a string",
+        )
+        .to_string());
     }
     let body = &rest[1..];
-    let end = body
-        .find('"')
-        .ok_or_else(|| "CDP Page.printToPDF data 未闭合".to_string())?;
+    let end = body.find('"').ok_or_else(|| {
+        pick(
+            "CDP Page.printToPDF data 未闭合",
+            "CDP Page.printToPDF data string is unterminated",
+        )
+        .to_string()
+    })?;
     Ok(&body[..end])
 }
 
@@ -301,7 +410,11 @@ fn cdp_pdf_base64(json: &str) -> Result<&str, String> {
 #[cfg(any(test, target_os = "macos"))]
 pub(crate) fn validate_pdf_capture_size(width: f64, height: f64) -> Result<(f64, f64), String> {
     if !width.is_finite() || !height.is_finite() || width < 1.0 || height < 1.0 {
-        return Err("导出内容尺寸无效，无法按整份文档生成 PDF".to_string());
+        return Err(pick(
+            "导出内容尺寸无效，无法按整份文档生成 PDF",
+            "Invalid export content dimensions; cannot generate full-document PDF",
+        )
+        .to_string());
     }
     Ok((width, height))
 }
@@ -326,8 +439,12 @@ pub async fn print_webview_to_pdf(
             // 后者没有 generateDocumentOutline，导出 PDF 不会带书签。
             let sync_outcome = (|| -> Result<(), String> {
                 let controller = wv.controller();
-                let core = unsafe { controller.CoreWebView2() }
-                    .map_err(|e| format!("取 CoreWebView2 失败: {e}"))?;
+                let core = unsafe { controller.CoreWebView2() }.map_err(|e| {
+                    format!(
+                        "{}: {e}",
+                        pick("取 CoreWebView2 失败", "Failed to acquire CoreWebView2")
+                    )
+                })?;
 
                 let method: Vec<u16> = "Page.printToPDF"
                     .encode_utf16()
@@ -341,12 +458,17 @@ pub async fn print_webview_to_pdf(
                     .collect();
 
                 let Some(tx) = tx.take() else {
-                    return Err("打印通道已关闭".to_string());
+                    return Err(pick("打印通道已关闭", "Print channel is closed").to_string());
                 };
                 let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
                     move |hr: windows::core::Result<()>, json: String| {
                         let result = hr
-                            .map_err(|e| format!("Page.printToPDF 失败: {e}"))
+                            .map_err(|e| {
+                                format!(
+                                    "{}: {e}",
+                                    pick("Page.printToPDF 失败", "Page.printToPDF failed")
+                                )
+                            })
                             .map(|_| json);
                         let _ = tx.send(result);
                         Ok(())
@@ -360,7 +482,15 @@ pub async fn print_webview_to_pdf(
                         &handler,
                     )
                 }
-                .map_err(|e| format!("CallDevToolsProtocolMethod 失败: {e}"))
+                .map_err(|e| {
+                    format!(
+                        "{}: {e}",
+                        pick(
+                            "CallDevToolsProtocolMethod 失败",
+                            "CallDevToolsProtocolMethod failed"
+                        )
+                    )
+                })
             })();
 
             if let Err(e) = sync_outcome {
@@ -369,14 +499,19 @@ pub async fn print_webview_to_pdf(
                 }
             }
         })
-        .map_err(|e| format!("with_webview 失败: {e}"))?;
+        .map_err(|e| format!("{}: {e}", pick("with_webview 失败", "with_webview failed")))?;
 
-    let json = rx
-        .await
-        .map_err(|_| "打印通道关闭（completion 未派发）".to_string())??;
+    let json = rx.await.map_err(|_| {
+        pick(
+            "打印通道关闭（completion 未派发）",
+            "Print channel closed before completion callback fired",
+        )
+        .to_string()
+    })??;
     let encoded = cdp_pdf_base64(&json)?;
     let bytes = crate::asset::decode_base64(encoded)?;
-    std::fs::write(&path, bytes).map_err(|e| format!("写 PDF 失败: {e}"))
+    std::fs::write(&path, bytes)
+        .map_err(|e| format!("{}: {e}", pick("写 PDF 失败", "Failed to write PDF file")))
 }
 
 /// macOS：WKWebView `createPDFWithConfiguration:completionHandler:`（macOS 11+）
@@ -410,22 +545,30 @@ pub async fn print_webview_to_pdf(
     window
         .with_webview(move |wv: tauri::webview::PlatformWebview| {
             // retain WKWebView；失败经 tx 报错并立即返回（不在主线程阻塞等待）。
-            let wk: Retained<WKWebView> =
-                match unsafe { Retained::retain(wv.inner() as *mut WKWebView) } {
-                    Some(w) => w,
-                    None => {
-                        if let Some(tx) = tx.take() {
-                            let _ = tx.send(Err("WKWebView 句柄无效".to_string()));
-                        }
-                        return;
+            let wk: Retained<WKWebView> = match unsafe {
+                Retained::retain(wv.inner() as *mut WKWebView)
+            } {
+                Some(w) => w,
+                None => {
+                    if let Some(tx) = tx.take() {
+                        let _ =
+                            tx.send(Err(
+                                pick("WKWebView 句柄无效", "Invalid WKWebView handle").to_string()
+                            ));
                     }
-                };
+                    return;
+                }
+            };
 
             let Some(tx) = tx.take() else {
                 return;
             };
             let Some(mtm) = MainThreadMarker::new() else {
-                let _ = tx.send(Err("createPDF 必须在主线程".to_string()));
+                let _ = tx.send(Err(pick(
+                    "createPDF 必须在主线程",
+                    "createPDF must be called on the main thread",
+                )
+                .to_string()));
                 return;
             };
             // 必须先建 config，再把 sender 移进 completion block。
@@ -443,14 +586,17 @@ pub async fn print_webview_to_pdf(
             let tx = std::cell::Cell::new(Some(tx));
             let block = RcBlock::new(move |data: *mut NSData, err: *mut NSError| {
                 let result = if !err.is_null() {
-                    Err("createPDF 返回 NSError".to_string())
+                    Err(pick("createPDF 返回 NSError", "createPDF returned an NSError").to_string())
                 } else if data.is_null() {
-                    Err("createPDF 返回空数据".to_string())
+                    Err(pick("createPDF 返回空数据", "createPDF returned empty data").to_string())
                 } else {
                     match unsafe { Retained::retain(data) } {
-                        Some(pdf) => std::fs::write(&path, pdf.to_vec())
-                            .map_err(|e| format!("写 PDF 失败: {e}")),
-                        None => Err("NSData retain 失败".to_string()),
+                        Some(pdf) => std::fs::write(&path, pdf.to_vec()).map_err(|e| {
+                            format!("{}: {e}", pick("写 PDF 失败", "Failed to write PDF file"))
+                        }),
+                        None => {
+                            Err(pick("NSData retain 失败", "Failed to retain NSData").to_string())
+                        }
                     }
                 };
                 if let Some(tx) = tx.take() {
@@ -462,10 +608,15 @@ pub async fn print_webview_to_pdf(
             }
             // 闭包立即返回；最终结果由 completion block 经 oneshot 通知 worker。
         })
-        .map_err(|e| format!("with_webview 失败: {e}"))?;
+        .map_err(|e| format!("{}: {e}", pick("with_webview 失败", "with_webview failed")))?;
 
-    rx.await
-        .map_err(|_| "打印通道关闭（completion 未派发或主线程未返回结果）".to_string())?
+    rx.await.map_err(|_| {
+        pick(
+            "打印通道关闭（completion 未派发或主线程未返回结果）",
+            "Print channel closed before completion callback returned",
+        )
+        .to_string()
+    })?
 }
 
 /// Linux：WebKitGTK 无等价编程式 PrintToPdf；返回错误由前端回退到 `window.print()`
@@ -478,7 +629,11 @@ pub async fn print_webview_to_pdf(
     _content_width: Option<f64>,
     _content_height: Option<f64>,
 ) -> Result<(), String> {
-    Err("当前平台不支持原生 PrintToPdf，请使用打印对话框".to_string())
+    Err(pick(
+        "当前平台不支持原生 PrintToPdf，请使用打印对话框",
+        "Native PDF export is not supported on this platform; please use the print dialog",
+    )
+    .to_string())
 }
 
 #[cfg(test)]

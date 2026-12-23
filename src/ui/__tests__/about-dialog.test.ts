@@ -27,6 +27,7 @@ import {
   resolveAppVersion,
   type AboutDialogHandle,
 } from '../about-dialog.js';
+import { createUpdateService, type UpdateService } from '../update-service.js';
 
 const t =
   (locale: LocaleId) =>
@@ -37,6 +38,9 @@ interface OpenOverrides {
   locale?: LocaleId;
   fetchVersion?: () => Promise<string>;
   copyText?: (text: string) => Promise<boolean>;
+  openExternalUrl?: (url: string) => Promise<void>;
+  updateService?: UpdateService;
+  onOpenUpdateDialog?: (update: { version: string }) => void;
 }
 
 function openAbout(overrides: OpenOverrides = {}): AboutDialogHandle {
@@ -44,6 +48,13 @@ function openAbout(overrides: OpenOverrides = {}): AboutDialogHandle {
     labels: () => buildAboutDialogLabels(t(overrides.locale ?? 'zh-CN')),
     ...(overrides.fetchVersion !== undefined ? { fetchVersion: overrides.fetchVersion } : {}),
     ...(overrides.copyText !== undefined ? { copyText: overrides.copyText } : {}),
+    ...(overrides.openExternalUrl !== undefined
+      ? { openExternalUrl: overrides.openExternalUrl }
+      : {}),
+    ...(overrides.updateService !== undefined ? { updateService: overrides.updateService } : {}),
+    ...(overrides.onOpenUpdateDialog !== undefined
+      ? { onOpenUpdateDialog: overrides.onOpenUpdateDialog }
+      : {}),
   });
 }
 
@@ -203,5 +214,68 @@ describe('about 对话框', () => {
 
   it('打开事件名稳定（app-shell 菜单与 main 监听共用）', () => {
     expect(OPEN_ABOUT_EVENT).toBe('lightink:open-about');
+  });
+
+  it('点击项目主页链接通过 openExternalUrl 在浏览器打开仓库地址', async () => {
+    const openExternalUrl = vi.fn().mockResolvedValue(undefined);
+    openAbout({ openExternalUrl });
+    actionButton('open-repository').click();
+    expect(openExternalUrl).toHaveBeenCalledWith(PROJECT_REPOSITORY_URL);
+    await flushMicrotasks();
+    expect(overlayOf()).not.toBeNull();
+  });
+
+  it('内联更新检查：支持开关自动检测、失败重试与发现新版本打开更新详情', async () => {
+    const checkGithubRelease = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Network offline'))
+      .mockResolvedValueOnce({
+        currentVersion: '0.3.11',
+        latestVersion: '0.4.0',
+        hasUpdate: true,
+        notes: 'Release highlights',
+        releaseUrl: 'https://github.com/sakullla/LightInk/releases/tag/v0.4.0',
+        publishedAt: '2026-12-23T12:00:00Z',
+      });
+    const service = createUpdateService({
+      storage: null,
+      getPlatformInfo: async () => ({
+        platform: 'macos',
+        inAppInstallSupported: false,
+        releasePageUrl: 'https://github.com/sakullla/LightInk/releases/latest',
+      }),
+      checkGithubRelease,
+    });
+    const onOpenUpdateDialog = vi.fn();
+
+    openAbout({ updateService: service, onOpenUpdateDialog });
+
+    // 切换自动检测开关
+    const toggle = document.querySelector<HTMLInputElement>('[data-about-action="toggle-auto-check"]');
+    expect(toggle?.checked).toBe(true);
+    if (toggle) {
+      toggle.checked = false;
+      toggle.dispatchEvent(new Event('change'));
+    }
+    expect(service.getState().autoCheck).toBe(false);
+
+    // 首次手动检查失败 → 内联显示错误与重试按钮
+    actionButton('check-update').click();
+    await flushMicrotasks();
+    const status = document.querySelector<HTMLElement>('[data-about-row="updates"] [role="status"]');
+    expect(status?.dataset.updateStatus).toBe('error');
+    expect(status?.textContent).toContain('Network offline');
+    expect(actionButton('retry-update').hidden).toBe(false);
+
+    // 点击重试 → 发现新版本并展示查看更新按钮
+    actionButton('retry-update').click();
+    await flushMicrotasks();
+    expect(status?.dataset.updateStatus).toBe('available');
+    expect(status?.textContent).toContain('0.4.0');
+    expect(actionButton('view-update').hidden).toBe(false);
+
+    actionButton('view-update').click();
+    expect(onOpenUpdateDialog).toHaveBeenCalledWith(expect.objectContaining({ version: '0.4.0' }));
+    service.destroy();
   });
 });

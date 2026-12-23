@@ -29,6 +29,8 @@
     "@milkdown/utils": "^7.22.0",
     "@tauri-apps/api": "^2.12.0",
     "@tauri-apps/plugin-dialog": "^2.8.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "@zip.js/zip.js": "^2.8.41",
     "dompurify": "^3.4.13",
     "emojilib": "^4.0.3",

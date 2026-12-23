@@ -1,26 +1,32 @@
 /**
- * `about-dialog` — 关于对话框（R2 / ADR-3）。
+ * `about-dialog` — 关于对话框（R1 / R2 / ADR-1 / ADR-2）。
  *
- * 版本号走 Tauri app API（`plugin:app|version`，`core:default` 已授权），
- * 运行时取 `tauri.conf.json` 的 version（发布流程与 `package.json` 一致）；
- * 非 Tauri 环境（单测 / capture fixture / IPC 不可用或返回空值）一律回退
- * `(dev)` 字面量，不弹错。
- *
- * 项目主页不引入 plugin-opener：点击复制 URL（`ui/clipboard` 既有封装，
- * 含 execCommand 兜底）。复制确认是按钮旁的内联 `role=status` 反馈
- * （短暂显示「已复制」后回到复制提示）：toast 分层低于模态遮罩
- * （toast.css / theme.css 的 z 契约），在自身 overlay 打开时会被压暗且
- * 不可点，故此处不弹 toast；复制失败静默降级（URL 文本仍可选中）。
- *
- * 打开通道：document CustomEvent `'lightink:open-about'`（同引导/指南先
- * 例），由 main.ts 监听后以 i18n labels 挂载；语言切换经 `retranslate()`
- * 覆盖，已解析的版本号不被重置。
+ * - 版本号走 Tauri app API（`plugin:app|version`，`core:default` 已授权），
+ *   非 Tauri 环境一律回退 `(dev)` 字面量，不弹错；
+ * - 项目主页同时提供「在浏览器打开」（经 Rust `open_in_browser` 白名单
+ *   校验后唤起系统浏览器）与「复制链接」（`ui/clipboard`，按钮旁内联
+ *   `role=status` 反馈，不弹 toast 以免被本模态遮罩压暗）；
+ * - 内联「软件更新」区：展示「自动检测更新」开关与「立即检查更新」按钮，
+ *   检查中 / 已是最新 / 发现新版本（直达更新详情）/ 失败与重试均内联呈现；
+ * - 打开通道：document CustomEvent `'lightink:open-about'`，语言切换经
+ *   `retranslate()` 覆盖且保留已解析版本号与更新状态。
  */
 
 import { adoptDialogSurfaceTheme, inferDialogThemeHost } from './confirm-dialog.js';
 import { labelModal, mountModalFocus } from './modal-focus.js';
 import { writeClipboardText } from './clipboard.js';
 import type { TranslateFn } from './help-guide.js';
+import {
+  defaultUpdateDialogLabels,
+  openUpdateDialog,
+  type UpdateUiLocale,
+} from './update-dialog.js';
+import {
+  createUpdateService,
+  type UpdateAvailableInfo,
+  type UpdateService,
+  type UpdateServiceState,
+} from './update-service.js';
 
 /** 帮助菜单「关于」打开对话框的 document CustomEvent 名（单一来源）。 */
 export const OPEN_ABOUT_EVENT = 'lightink:open-about';
@@ -34,7 +40,7 @@ export const ABOUT_COPY_FEEDBACK_MS = 1500;
 /** 开源许可（单一权威；About 展示与未来它处复用）。 */
 export const APP_LICENSE = 'GPL-3.0';
 
-/** 项目主页（README/落地页同一仓库地址；点击复制，不在线跳转）。 */
+/** 项目主页（README/落地页同一仓库地址）。 */
 export const PROJECT_REPOSITORY_URL = 'https://github.com/sakullla/LightInk';
 
 /**
@@ -53,6 +59,11 @@ export async function resolveAppVersion(): Promise<string> {
   }
 }
 
+async function defaultOpenExternalUrl(url: string): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('open_in_browser', { url });
+}
+
 export interface AboutDialogLabels {
   readonly title: string;
   readonly close: string;
@@ -62,18 +73,78 @@ export interface AboutDialogLabels {
   readonly copyHint: string;
   /** 复制成功内联反馈的文案（复用 `code.copied`）。 */
   readonly copied: string;
+  readonly openInBrowser?: string;
+  readonly copyLink?: string;
+  readonly updatesLabel?: string;
+  readonly autoCheckLabel?: string;
+  readonly checkForUpdates?: string;
+  readonly checkingUpdates?: string;
+  readonly upToDate?: string;
+  readonly updateAvailable?: (version: string) => string;
+  readonly viewUpdate?: string;
+  readonly retry?: string;
 }
 
-/** 由 messages.ts 目录构造关于文案。 */
-export function buildAboutDialogLabels(t: TranslateFn): AboutDialogLabels {
+function inferLocaleFromTitle(title: string): UpdateUiLocale {
+  return /[\u4e00-\u9fff]/.test(title) ? 'zh-CN' : 'en';
+}
+
+function defaultExtraLabels(locale: UpdateUiLocale): Required<
+  Pick<
+    AboutDialogLabels,
+    | 'openInBrowser'
+    | 'copyLink'
+    | 'updatesLabel'
+    | 'autoCheckLabel'
+    | 'checkForUpdates'
+    | 'checkingUpdates'
+    | 'upToDate'
+    | 'updateAvailable'
+    | 'viewUpdate'
+    | 'retry'
+  >
+> {
+  if (locale === 'en') {
+    return {
+      openInBrowser: 'Open in Browser',
+      copyLink: 'Copy Link',
+      updatesLabel: 'Software Updates',
+      autoCheckLabel: 'Check for updates automatically',
+      checkForUpdates: 'Check for Updates',
+      checkingUpdates: 'Checking for updates…',
+      upToDate: 'You’re up to date.',
+      updateAvailable: (version) => `Update available: v${version}`,
+      viewUpdate: 'View Update',
+      retry: 'Retry',
+    };
+  }
   return {
-    title: t('about.title'),
+    openInBrowser: '在浏览器打开',
+    copyLink: '复制链接',
+    updatesLabel: '软件更新',
+    autoCheckLabel: '自动检测更新',
+    checkForUpdates: '立即检查更新',
+    checkingUpdates: '正在检查更新…',
+    upToDate: '当前已是最新版本。',
+    updateAvailable: (version) => `发现新版本 v${version}`,
+    viewUpdate: '查看更新',
+    retry: '重试',
+  };
+}
+
+/** 由 messages.ts 目录构造关于文案（对新增更新/浏览器直达字段提供双语回退）。 */
+export function buildAboutDialogLabels(t: TranslateFn): AboutDialogLabels {
+  const title = t('about.title');
+  const extras = defaultExtraLabels(inferLocaleFromTitle(title));
+  return {
+    title,
     close: t('dialog.close'),
     versionLabel: t('about.version'),
     licenseLabel: t('about.license'),
     repositoryLabel: t('about.repository'),
     copyHint: t('about.copyHint'),
     copied: t('code.copied'),
+    ...extras,
   };
 }
 
@@ -85,6 +156,12 @@ export interface AboutDialogOptions {
   readonly fetchVersion?: () => Promise<string>;
   /** 复制动作（测试注入；缺省 `ui/clipboard` 封装）。 */
   readonly copyText?: (text: string) => Promise<boolean>;
+  /** 外部浏览器打开动作（测试注入；缺省 Rust `open_in_browser`）。 */
+  readonly openExternalUrl?: (url: string) => Promise<void>;
+  /** 共享更新服务（宿主注入；缺省按需创建局部实例）。 */
+  readonly updateService?: UpdateService;
+  /** 点击「查看更新」时的宿主回调（缺省打开内建 `openUpdateDialog`）。 */
+  readonly onOpenUpdateDialog?: (update: UpdateAvailableInfo) => void;
 }
 
 export interface AboutDialogHandle {
@@ -94,7 +171,7 @@ export interface AboutDialogHandle {
   close(): void;
   /** 宿主卸载用：只拆除。 */
   destroy(): void;
-  /** 语言切换后按当前 labels 重渲染（已解析版本保留）。 */
+  /** 语言切换后按当前 labels 重渲染（已解析版本与更新状态保留）。 */
   retranslate(): void;
 }
 
@@ -103,6 +180,13 @@ export function openAboutDialog(doc: Document, options: AboutDialogOptions): Abo
   let closed = false;
   let releaseModal: (() => void) | null = null;
   let resolvedVersion: string | null = null;
+  let ownsUpdateService = false;
+  const updateService =
+    options.updateService ??
+    (() => {
+      ownsUpdateService = true;
+      return createUpdateService();
+    })();
 
   // ── DOM ────────────────────────────────────────────────────────────
   const overlay = doc.createElement('div');
@@ -142,7 +226,7 @@ export function openAboutDialog(doc: Document, options: AboutDialogOptions): Abo
   const versionRow = row('version');
   const licenseRow = row('license');
 
-  // 项目主页：链接外观的按钮，点击复制而非打开浏览器。
+  // 项目主页：提供在浏览器打开 + 复制链接，并保留按钮旁内联 status 反馈。
   const repository = doc.createElement('div');
   repository.className = 'lightink-about-row lightink-about-row--repository';
   repository.dataset.aboutRow = 'repository';
@@ -150,20 +234,68 @@ export function openAboutDialog(doc: Document, options: AboutDialogOptions): Abo
   repositoryLabel.className = 'lightink-about-row-label';
   const repositoryValue = doc.createElement('span');
   repositoryValue.className = 'lightink-about-row-value';
-  const repositoryButton = doc.createElement('button');
-  repositoryButton.type = 'button';
-  repositoryButton.className = 'lightink-about-repository';
-  repositoryButton.dataset.aboutAction = 'copy-repository';
-  repositoryButton.textContent = PROJECT_REPOSITORY_URL;
+  const repositoryOpenButton = doc.createElement('button');
+  repositoryOpenButton.type = 'button';
+  repositoryOpenButton.className = 'lightink-about-repository';
+  repositoryOpenButton.dataset.aboutAction = 'open-repository';
+  repositoryOpenButton.textContent = PROJECT_REPOSITORY_URL;
+  const repoActions = doc.createElement('span');
+  repoActions.className = 'lightink-about-repo-actions';
+  const copyButton = doc.createElement('button');
+  copyButton.type = 'button';
+  copyButton.className = 'lightink-about-inline-btn';
+  copyButton.dataset.aboutAction = 'copy-repository';
   const copyHint = doc.createElement('span');
   copyHint.className = 'lightink-about-copy-hint';
-  // 内联复制反馈的 live region：挂载即存在（先于文案变更），成功复制时
-  // 短暂切换为「已复制」并被读屏播报（同 assistant-panel 惯例）。
   copyHint.setAttribute('role', 'status');
   copyHint.setAttribute('aria-live', 'polite');
-  repositoryValue.append(repositoryButton, copyHint);
+  repoActions.append(copyButton, copyHint);
+  repositoryValue.append(repositoryOpenButton, repoActions);
   repository.append(repositoryLabel, repositoryValue);
   body.appendChild(repository);
+
+  // 软件更新区：自动检测开关 + 立即检查按钮 + 内联状态与重试（不被遮罩遮挡）。
+  const updatesRow = doc.createElement('div');
+  updatesRow.className = 'lightink-about-row lightink-about-row--updates';
+  updatesRow.dataset.aboutRow = 'updates';
+
+  const updatesHeader = doc.createElement('div');
+  updatesHeader.className = 'lightink-about-updates-header';
+  const updatesLabel = doc.createElement('span');
+  updatesLabel.className = 'lightink-about-row-label';
+  const checkUpdateBtn = doc.createElement('button');
+  checkUpdateBtn.type = 'button';
+  checkUpdateBtn.className = 'lightink-about-inline-btn';
+  checkUpdateBtn.dataset.aboutAction = 'check-update';
+  updatesHeader.append(updatesLabel, checkUpdateBtn);
+
+  const autoCheckLabel = doc.createElement('label');
+  autoCheckLabel.className = 'lightink-about-updates-toggle';
+  const autoCheckInput = doc.createElement('input');
+  autoCheckInput.type = 'checkbox';
+  autoCheckInput.dataset.aboutAction = 'toggle-auto-check';
+  const autoCheckText = doc.createElement('span');
+  autoCheckLabel.append(autoCheckInput, autoCheckText);
+
+  const updateStatusRow = doc.createElement('div');
+  updateStatusRow.className = 'lightink-about-updates-status';
+  updateStatusRow.setAttribute('role', 'status');
+  updateStatusRow.setAttribute('aria-live', 'polite');
+  const updateStatusText = doc.createElement('span');
+  const viewUpdateBtn = doc.createElement('button');
+  viewUpdateBtn.type = 'button';
+  viewUpdateBtn.className = 'lightink-about-inline-btn';
+  viewUpdateBtn.dataset.aboutAction = 'view-update';
+  viewUpdateBtn.hidden = true;
+  const retryUpdateBtn = doc.createElement('button');
+  retryUpdateBtn.type = 'button';
+  retryUpdateBtn.className = 'lightink-about-inline-btn';
+  retryUpdateBtn.dataset.aboutAction = 'retry-update';
+  retryUpdateBtn.hidden = true;
+  updateStatusRow.append(updateStatusText, viewUpdateBtn, retryUpdateBtn);
+
+  updatesRow.append(updatesHeader, autoCheckLabel, updateStatusRow);
+  body.appendChild(updatesRow);
 
   const footer = doc.createElement('div');
   footer.className = 'lightink-modal-actions lightink-about-footer';
@@ -177,13 +309,21 @@ export function openAboutDialog(doc: Document, options: AboutDialogOptions): Abo
   overlay.appendChild(dialog);
   labelModal(dialog, title);
 
-  // ── 复制反馈：内联 status（按钮旁），不弹 toast（分层低于本遮罩）───
+  const resolvedLabels = () => {
+    const l = options.labels();
+    const extras = defaultExtraLabels(inferLocaleFromTitle(l.title));
+    return {
+      ...extras,
+      ...l,
+    };
+  };
+
+  // ── 复制与浏览器打开 ──────────────────────────────────────────────
   let copyFeedbackActive = false;
   let copyFeedbackTimer: number | null = null;
   const renderCopyHint = (): void => {
-    copyHint.textContent = copyFeedbackActive
-      ? options.labels().copied
-      : options.labels().copyHint;
+    const l = resolvedLabels();
+    copyHint.textContent = copyFeedbackActive ? l.copied : l.copyHint;
     if (copyFeedbackActive) {
       copyHint.dataset.aboutCopyState = 'copied';
     } else {
@@ -205,12 +345,90 @@ export function openAboutDialog(doc: Document, options: AboutDialogOptions): Abo
       }, ABOUT_COPY_FEEDBACK_MS);
     });
   };
-  repositoryButton.addEventListener('click', copyRepository);
+  const openRepository = (): void => {
+    const openUrl = options.openExternalUrl ?? defaultOpenExternalUrl;
+    void openUrl(PROJECT_REPOSITORY_URL).catch(() => undefined);
+  };
+  repositoryOpenButton.addEventListener('click', openRepository);
+  copyButton.addEventListener('click', copyRepository);
+
+  // ── 软件更新交互 ──────────────────────────────────────────────────
+  const renderUpdateState = (state: UpdateServiceState = updateService.getState()): void => {
+    const l = resolvedLabels();
+    updatesLabel.textContent = l.updatesLabel;
+    autoCheckText.textContent = l.autoCheckLabel;
+    autoCheckInput.checked = state.autoCheck;
+    checkUpdateBtn.textContent = state.checking ? l.checkingUpdates : l.checkForUpdates;
+    checkUpdateBtn.disabled = state.checking;
+    viewUpdateBtn.textContent = l.viewUpdate;
+    retryUpdateBtn.textContent = l.retry;
+
+    viewUpdateBtn.hidden = true;
+    retryUpdateBtn.hidden = true;
+
+    if (state.checking) {
+      updateStatusRow.dataset.updateStatus = 'checking';
+      updateStatusText.textContent = l.checkingUpdates;
+      return;
+    }
+    if (state.availableUpdate !== null) {
+      updateStatusRow.dataset.updateStatus = 'available';
+      updateStatusText.textContent = l.updateAvailable(state.availableUpdate.version);
+      viewUpdateBtn.hidden = false;
+      return;
+    }
+    if (state.lastCheck?.kind === 'up-to-date') {
+      updateStatusRow.dataset.updateStatus = 'up-to-date';
+      updateStatusText.textContent = l.upToDate;
+      return;
+    }
+    if (state.lastCheck?.kind === 'error') {
+      updateStatusRow.dataset.updateStatus = 'error';
+      updateStatusText.textContent = state.lastCheck.message;
+      retryUpdateBtn.hidden = false;
+      return;
+    }
+    delete updateStatusRow.dataset.updateStatus;
+    updateStatusText.textContent = '';
+  };
+
+  autoCheckInput.addEventListener('change', () => {
+    updateService.setAutoCheck(autoCheckInput.checked);
+  });
+  checkUpdateBtn.addEventListener('click', () => {
+    void updateService.checkForUpdates({ source: 'manual' });
+  });
+  retryUpdateBtn.addEventListener('click', () => {
+    void updateService.checkForUpdates({ source: 'manual' });
+  });
+  viewUpdateBtn.addEventListener('click', () => {
+    const update = updateService.getState().availableUpdate;
+    if (update === null) return;
+    if (options.onOpenUpdateDialog) {
+      options.onOpenUpdateDialog(update);
+      return;
+    }
+    const locale = inferLocaleFromTitle(options.labels().title);
+    openUpdateDialog(doc, {
+      service: updateService,
+      update,
+      labels: () => defaultUpdateDialogLabels(locale),
+      themeHost: options.themeHost,
+    });
+  });
+
+  const unsubscribeUpdates = updateService.subscribe((next) => {
+    if (!closed) renderUpdateState(next);
+  });
 
   // ── 关闭路径 ──────────────────────────────────────────────────────
   const close = (): void => {
     if (closed) return;
     closed = true;
+    unsubscribeUpdates();
+    if (ownsUpdateService) {
+      updateService.destroy();
+    }
     if (copyFeedbackTimer !== null) {
       window.clearTimeout(copyFeedbackTimer);
       copyFeedbackTimer = null;
@@ -229,7 +447,7 @@ export function openAboutDialog(doc: Document, options: AboutDialogOptions): Abo
 
   // ── 渲染（labels getter → retranslate 覆盖；版本随解析结果更新）───
   function render(): void {
-    const l = options.labels();
+    const l = resolvedLabels();
     title.textContent = l.title;
     dismiss.setAttribute('aria-label', l.close);
     dismiss.title = l.close;
@@ -238,10 +456,16 @@ export function openAboutDialog(doc: Document, options: AboutDialogOptions): Abo
     licenseRow.label.textContent = l.licenseLabel;
     licenseRow.value.textContent = APP_LICENSE;
     repositoryLabel.textContent = l.repositoryLabel;
-    repositoryButton.setAttribute('aria-label', `${l.repositoryLabel}: ${PROJECT_REPOSITORY_URL}`);
-    repositoryButton.title = l.copyHint;
-    // 反馈驻留中的 retranslate 保持「已复制」（换当前语言），不闪回提示。
+    repositoryOpenButton.setAttribute(
+      'aria-label',
+      `${l.openInBrowser}: ${PROJECT_REPOSITORY_URL}`,
+    );
+    repositoryOpenButton.title = l.openInBrowser;
+    copyButton.textContent = l.copyLink;
+    copyButton.setAttribute('aria-label', `${l.copyLink}: ${PROJECT_REPOSITORY_URL}`);
+    copyButton.title = l.copyHint;
     renderCopyHint();
+    renderUpdateState();
     closeBtn.textContent = l.close;
   }
 

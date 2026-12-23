@@ -9,6 +9,8 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
+use crate::locale::pick;
+
 pub const MAX_TEXT_FILE_BYTES: u64 = 32 * 1024 * 1024;
 /// Whole-file cap for import, size checks, and full-file reads. Comic/EPUB
 /// readers stream by range and must not materialize this budget in the WebView.
@@ -26,17 +28,36 @@ fn ensure_file_size(actual: u64, limit: u64) -> Result<(), String> {
 }
 
 fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
-    let file = File::open(path).map_err(|e| format!("无法读取文件 {}: {}", path.display(), e))?;
+    let file = File::open(path).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取文件", "Failed to read file"),
+            path.display(),
+            e
+        )
+    })?;
     let size = file
         .metadata()
-        .map_err(|e| format!("无法读取文件信息 {}: {}", path.display(), e))?
+        .map_err(|e| {
+            format!(
+                "{} {}: {}",
+                pick("无法读取文件信息", "Failed to read file metadata"),
+                path.display(),
+                e
+            )
+        })?
         .len();
     ensure_file_size(size, limit)?;
 
     let mut bytes = Vec::with_capacity(size.min(limit) as usize);
-    file.take(limit + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("无法读取文件 {}: {}", path.display(), e))?;
+    file.take(limit + 1).read_to_end(&mut bytes).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取文件", "Failed to read file"),
+            path.display(),
+            e
+        )
+    })?;
     ensure_file_size(bytes.len() as u64, limit)?;
     Ok(bytes)
 }
@@ -60,7 +81,7 @@ fn reader_limit_for_path(path: &Path) -> u64 {
 /// 读取 UTF-8 文本文件。io 错误映射为可读的中文错误信息。
 pub fn read_file_impl(path: &Path) -> Result<String, String> {
     String::from_utf8(read_bounded(path, MAX_TEXT_FILE_BYTES)?)
-        .map_err(|_| "文件不是有效的 UTF-8 文本".to_string())
+        .map_err(|_| pick("文件不是有效的 UTF-8 文本", "File is not valid UTF-8 text").to_string())
 }
 
 /// 原子写入：先写同目录临时文件并 flush/sync，再 rename 覆盖目标。
@@ -74,18 +95,51 @@ pub fn write_file_impl(path: &Path, content: &str) -> Result<(), String> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| format!("无效的保存路径: {}", path.display()))?;
-    fs::create_dir_all(parent).map_err(|e| format!("无法创建目录 {}: {}", parent.display(), e))?;
+        .ok_or_else(|| {
+            format!(
+                "{}: {}",
+                pick("无效的保存路径", "Invalid save path"),
+                path.display()
+            )
+        })?;
+    fs::create_dir_all(parent).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法创建目录", "Failed to create directory"),
+            parent.display(),
+            e
+        )
+    })?;
 
-    let mut tmp =
-        tempfile::NamedTempFile::new_in(parent).map_err(|e| format!("无法创建临时文件: {}", e))?;
-    tmp.write_all(content.as_bytes())
-        .map_err(|e| format!("写入临时文件失败: {}", e))?;
-    tmp.as_file()
-        .sync_all()
-        .map_err(|e| format!("同步临时文件失败: {}", e))?;
-    tmp.persist(path)
-        .map_err(|e| format!("无法保存到 {}: {}", path.display(), e.error))?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(|e| {
+        format!(
+            "{}: {}",
+            pick("无法创建临时文件", "Failed to create temporary file"),
+            e
+        )
+    })?;
+    tmp.write_all(content.as_bytes()).map_err(|e| {
+        format!(
+            "{}: {}",
+            pick("写入临时文件失败", "Failed to write temporary file"),
+            e
+        )
+    })?;
+    tmp.as_file().sync_all().map_err(|e| {
+        format!(
+            "{}: {}",
+            pick("同步临时文件失败", "Failed to sync temporary file"),
+            e
+        )
+    })?;
+    tmp.persist(path).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法保存到", "Failed to save to"),
+            path.display(),
+            e.error
+        )
+    })?;
     Ok(())
 }
 
@@ -126,21 +180,43 @@ fn fingerprint_reader(mut reader: impl Read) -> Result<String, std::io::Error> {
 /// 取文件的修改时间、大小与内容指纹。读不到文件/修改时间时报可读中文错误
 /// （R13 失败行为：stat 失败 → 前端提示文件不可读，不做自动动作）。
 pub fn stat_file_impl(path: &Path) -> Result<FileStat, String> {
-    let file =
-        File::open(path).map_err(|e| format!("无法读取文件信息 {}: {}", path.display(), e))?;
-    let meta = file
-        .metadata()
-        .map_err(|e| format!("无法读取文件信息 {}: {}", path.display(), e))?;
-    let mtime = meta
-        .modified()
-        .map_err(|e| format!("无法读取修改时间 {}: {}", path.display(), e))?;
+    let file = File::open(path).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取文件信息", "Failed to read file metadata"),
+            path.display(),
+            e
+        )
+    })?;
+    let meta = file.metadata().map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取文件信息", "Failed to read file metadata"),
+            path.display(),
+            e
+        )
+    })?;
+    let mtime = meta.modified().map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取修改时间", "Failed to read modification time"),
+            path.display(),
+            e
+        )
+    })?;
     // mtime 早于 UNIX_EPOCH（极端情况）视为 0；正常文件不会触发。
     let mtime_ms = mtime
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    let fingerprint = fingerprint_reader(file)
-        .map_err(|e| format!("无法计算文件指纹 {}: {}", path.display(), e))?;
+    let fingerprint = fingerprint_reader(file).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法计算文件指纹", "Failed to compute file fingerprint"),
+            path.display(),
+            e
+        )
+    })?;
     Ok(FileStat {
         mtime_ms,
         size: meta.len(),
@@ -163,23 +239,47 @@ pub fn read_file_bytes_impl(path: &Path) -> Result<Vec<u8>, String> {
 /// 超限仍 FILE_TOO_LARGE），分配按实际窗口大小有界（length 经 size-offset 收敛，
 /// 调用方无法借超大 length 触发超额分配）。
 pub fn read_file_chunk_impl(path: &Path, offset: u64, length: u64) -> Result<Vec<u8>, String> {
-    let mut file =
-        File::open(path).map_err(|e| format!("无法读取文件 {}: {}", path.display(), e))?;
+    let mut file = File::open(path).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取文件", "Failed to read file"),
+            path.display(),
+            e
+        )
+    })?;
     let size = file
         .metadata()
-        .map_err(|e| format!("无法读取文件信息 {}: {}", path.display(), e))?
+        .map_err(|e| {
+            format!(
+                "{} {}: {}",
+                pick("无法读取文件信息", "Failed to read file metadata"),
+                path.display(),
+                e
+            )
+        })?
         .len();
     ensure_file_size(size, reader_limit_for_path(path))?;
     if offset >= size {
         return Ok(Vec::new());
     }
     let window = length.min(size - offset);
-    file.seek(SeekFrom::Start(offset))
-        .map_err(|e| format!("无法读取文件 {}: {}", path.display(), e))?;
+    file.seek(SeekFrom::Start(offset)).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取文件", "Failed to read file"),
+            path.display(),
+            e
+        )
+    })?;
     let mut bytes = Vec::with_capacity(window as usize);
-    file.take(window)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("无法读取文件 {}: {}", path.display(), e))?;
+    file.take(window).read_to_end(&mut bytes).map_err(|e| {
+        format!(
+            "{} {}: {}",
+            pick("无法读取文件", "Failed to read file"),
+            path.display(),
+            e
+        )
+    })?;
     Ok(bytes)
 }
 
@@ -188,7 +288,14 @@ pub fn read_file_chunk_impl(path: &Path, offset: u64, length: u64) -> Result<Vec
 /// random access can start without a redundant full-file read.
 pub fn reader_file_size_impl(path: &Path) -> Result<u64, String> {
     let size = fs::metadata(path)
-        .map_err(|e| format!("无法读取文件信息 {}: {}", path.display(), e))?
+        .map_err(|e| {
+            format!(
+                "{} {}: {}",
+                pick("无法读取文件信息", "Failed to read file metadata"),
+                path.display(),
+                e
+            )
+        })?
         .len();
     ensure_file_size(size, reader_limit_for_path(path))?;
     Ok(size)
@@ -216,7 +323,11 @@ pub fn read_file_bytes(
         (None, None) => read_file_bytes_impl(Path::new(&path))?,
         (Some(offset), Some(length)) => read_file_chunk_impl(Path::new(&path), offset, length)?,
         _ => {
-            return Err("read_file_bytes 分块读取需要同时提供 offset 与 length".to_string());
+            return Err(pick(
+                "read_file_bytes 分块读取需要同时提供 offset 与 length",
+                "read_file_bytes chunked reading requires both offset and length",
+            )
+            .to_string());
         }
     };
     Ok(tauri::ipc::Response::new(bytes))

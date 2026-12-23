@@ -20,6 +20,9 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcut, GlobalShortcutExt, Shortcut, ShortcutState};
 
+#[cfg(test)]
+use crate::locale::locale_tag_is_chinese;
+use crate::locale::{is_chinese, pick};
 use crate::window_chrome;
 
 /// 主窗口 label（tauri.conf.json 中唯一窗口）。
@@ -263,11 +266,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 fn classify_combo(raw: &str) -> Result<Shortcut, &'static str> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("组合不能为空");
+        return Err(pick("组合不能为空", "Shortcut cannot be empty"));
     }
-    trimmed
-        .parse::<Shortcut>()
-        .map_err(|_| "无效组合或仅修饰键")
+    trimmed.parse::<Shortcut>().map_err(|_| {
+        pick(
+            "无效组合或仅修饰键",
+            "Invalid shortcut or modifier-only combination",
+        )
+    })
 }
 
 /// 两键归一化比较：按解析后的 HotKey（mods+key）相等判定，
@@ -451,8 +457,7 @@ struct TrayTexts {
     quit: &'static str,
 }
 
-/// 托盘文案跟随系统 UI 语言（前端 i18n 触达不了 Rust 托盘；应用内语言
-/// 覆盖无法同步到此处，系统语言是最近似的可用信号）。
+/// 托盘文案按应用内语言决定（未显式设置时回退系统 UI 语言）。
 fn tray_texts(chinese: bool) -> TrayTexts {
     if chinese {
         TrayTexts {
@@ -467,52 +472,6 @@ fn tray_texts(chinese: bool) -> TrayTexts {
             quit: "Quit",
         }
     }
-}
-
-fn locale_tag_is_chinese(tag: &str) -> bool {
-    tag.trim().to_lowercase().starts_with("zh")
-}
-
-/// 系统默认 locale 的 BCP-47 风格标签（如 zh-CN / en-US）。三平台统一为
-/// “取标签再判定”，托盘文案逻辑只有一份。
-#[cfg(windows)]
-fn system_locale_tag() -> String {
-    // 返回值含结尾 NUL 的字符数；失败（缓冲不足等）返回 0 或负数。
-    const LOCALE_NAME_MAX_LENGTH: usize = 85;
-    let mut buffer = [0u16; LOCALE_NAME_MAX_LENGTH];
-    let written = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut buffer) };
-    if written <= 0 {
-        return String::new();
-    }
-    let end = (written as usize).min(buffer.len());
-    String::from_utf16_lossy(&buffer[..end])
-        .trim_end_matches('\0')
-        .to_string()
-}
-
-#[cfg(target_os = "macos")]
-fn system_locale_tag() -> String {
-    objc2_foundation::NSLocale::currentLocale()
-        .languageCode()
-        .to_string()
-}
-
-#[cfg(any(
-    target_os = "linux",
-    target_os = "dragonfly",
-    target_os = "freebsd",
-    target_os = "netbsd",
-    target_os = "openbsd"
-))]
-fn system_locale_tag() -> String {
-    // Linux 无统一 UI 语言 API；LANG/LC_ALL 是桌面会话的既成事实来源。
-    std::env::var("LC_ALL")
-        .or_else(|_| std::env::var("LANG"))
-        .unwrap_or_default()
-}
-
-fn system_locale_is_chinese() -> bool {
-    locale_tag_is_chinese(&system_locale_tag())
 }
 
 /// macOS 托盘双击合成：两次单击间隔 ≤500ms 判为双击；时钟回拨（NTP 调整）
@@ -624,10 +583,27 @@ fn register_group(
     primary: Shortcut,
     secondary: Shortcut,
 ) -> Result<(), (BossSlot, String)> {
-    gs.unregister_all()
-        .map_err(|e| (BossSlot::Primary, format!("注销旧组合失败：{e}")))?;
-    register_combo(gs, primary, |app, _, _| handle_boss_primary(app))
-        .map_err(|e| (BossSlot::Primary, format!("系统拒绝注册：{e}")))?;
+    gs.unregister_all().map_err(|e| {
+        (
+            BossSlot::Primary,
+            format!(
+                "{}{e}",
+                pick(
+                    "注销旧组合失败：",
+                    "Failed to unregister previous shortcut: "
+                )
+            ),
+        )
+    })?;
+    register_combo(gs, primary, |app, _, _| handle_boss_primary(app)).map_err(|e| {
+        (
+            BossSlot::Primary,
+            format!(
+                "{}{e}",
+                pick("系统拒绝注册：", "System rejected shortcut registration: ")
+            ),
+        )
+    })?;
     register_combo(gs, secondary, |app, _, _| {
         // R4：老板键 2 → 前端统一编排（先落快照再退出），后端不直接杀进程。
         let _ = app.emit_to(
@@ -638,7 +614,15 @@ fn register_group(
             },
         );
     })
-    .map_err(|e| (BossSlot::Secondary, format!("系统拒绝注册：{e}")))?;
+    .map_err(|e| {
+        (
+            BossSlot::Secondary,
+            format!(
+                "{}{e}",
+                pick("系统拒绝注册：", "System rejected shortcut registration: ")
+            ),
+        )
+    })?;
     Ok(())
 }
 
@@ -671,7 +655,15 @@ fn register_previous_group(
             })
         }
         .map_err(|e| {
-            first_error.get_or_insert_with(|| format!("恢复上一组合失败：{e}"));
+            first_error.get_or_insert_with(|| {
+                format!(
+                    "{}{e}",
+                    pick(
+                        "恢复上一组合失败：",
+                        "Failed to restore previous shortcut: "
+                    )
+                )
+            });
         })
     };
     let _ = attach(&previous.primary, true);
@@ -711,7 +703,8 @@ pub fn conceal_register_boss_keys(
     };
     if let (Some(p), Some(s)) = (primary_combo, secondary_combo) {
         if combos_same(&p, &s) {
-            status.secondary_error = Some("与老板键 1 相同".to_string());
+            status.secondary_error =
+                Some(pick("与老板键 1 相同", "Must differ from Boss Key 1").to_string());
         }
     }
     // 任一键不合法：不注销旧组、不注册新组（失败的修改不触发任何 R3/R4）。
@@ -746,7 +739,13 @@ pub fn conceal_register_boss_keys(
                 }
                 Err(rollback_error) => {
                     *lock(&state.boss) = BossRegistration::default();
-                    let honest = format!("{reason}；恢复上一组合也失败：{rollback_error}");
+                    let honest = format!(
+                        "{reason}{}{rollback_error}",
+                        pick(
+                            "；恢复上一组合也失败：",
+                            "; also failed to restore previous shortcut: "
+                        )
+                    );
                     ConcealBossKeysStatus {
                         primary: None,
                         secondary: None,
@@ -765,9 +764,12 @@ pub fn conceal_unregister_boss_keys(
     app: AppHandle,
     state: State<'_, ConcealState>,
 ) -> Result<(), String> {
-    app.global_shortcut()
-        .unregister_all()
-        .map_err(|e| format!("注销组合失败：{e}"))?;
+    app.global_shortcut().unregister_all().map_err(|e| {
+        format!(
+            "{}{e}",
+            pick("注销组合失败：", "Failed to unregister shortcuts: ")
+        )
+    })?;
     *lock(&state.boss) = BossRegistration::default();
     Ok(())
 }
@@ -813,7 +815,7 @@ fn wait_for_unmaximize_blocking(
             return Ok(());
         }
         if start.elapsed() >= timeout {
-            return Err("窗口状态未稳定".to_string());
+            return Err(pick("窗口状态未稳定", "Window state did not settle").to_string());
         }
         match rx {
             Some(channel) => {
@@ -876,7 +878,8 @@ pub async fn conceal_set_mini_window(
             .map_err(|e| e.to_string())?;
             *lock(&state.resize_wake) = rx;
             // 超时：开关回退（不记 rect、不改尺寸），错误文本固定。
-            outcome.map_err(|_| "窗口状态未稳定".to_string())?;
+            outcome
+                .map_err(|_| pick("窗口状态未稳定", "Window state did not settle").to_string())?;
             pre_maximized = true;
         }
         let scale = window.scale_factor().map_err(|e| e.to_string())?;
@@ -885,11 +888,15 @@ pub async fn conceal_set_mini_window(
         let Some(pre) =
             RectLogical::from_physical((position.x, position.y), (size.width, size.height), scale)
         else {
-            return Err("窗口状态未稳定".to_string());
+            return Err(pick("窗口状态未稳定", "Window state did not settle").to_string());
         };
         let target = mini_target_size(pre.width, pre.height);
         if !mini_shrink_allowed((pre.width, pre.height), target) {
-            return Err("窗口已过小，无法再缩小".to_string());
+            return Err(pick(
+                "窗口已过小，无法再缩小",
+                "Window is already too small to shrink further",
+            )
+            .to_string());
         }
         window
             .set_size(tauri::LogicalSize::new(target.0, target.1))
@@ -943,7 +950,10 @@ fn disable_click_through(state: &ConcealState, window: &WebviewWindow, errors: &
     // set_ignore_cursor_events 要派发主线程执行，不得持 click 锁等待，
     // 否则与主线程上的取锁方互等成 ABBA 死锁（整窗冻结）。
     if let Err(error) = window.set_ignore_cursor_events(false) {
-        errors.push(format!("恢复指针接收失败：{error}"));
+        errors.push(format!(
+            "{}{error}",
+            pick("恢复指针接收失败：", "Failed to restore pointer input: ")
+        ));
     }
 }
 
@@ -966,12 +976,18 @@ pub async fn conceal_restore_window_baseline(
             }
             BaselineStep::AlwaysOnTopOff => {
                 if let Err(error) = window.set_always_on_top(false) {
-                    errors.push(format!("取消置顶失败：{error}"));
+                    errors.push(format!(
+                        "{}{error}",
+                        pick("取消置顶失败：", "Failed to disable always-on-top: ")
+                    ));
                 }
             }
             BaselineStep::TransparentOff => {
                 if let Err(error) = apply_window_transparent(&window, false) {
-                    errors.push(format!("关闭透明失败：{error}"));
+                    errors.push(format!(
+                        "{}{error}",
+                        pick("关闭透明失败：", "Failed to disable transparency: ")
+                    ));
                 }
             }
             BaselineStep::RestoreMiniRect => {
@@ -979,7 +995,10 @@ pub async fn conceal_restore_window_baseline(
                 // 恢复成败都清理 mini 状态，避免失败后 active 残留失步。
                 let snapshot = *lock(&state.mini);
                 if let Err(error) = restore_mini_rect(&window, &snapshot) {
-                    errors.push(format!("恢复窗口几何失败：{error}"));
+                    errors.push(format!(
+                        "{}{error}",
+                        pick("恢复窗口几何失败：", "Failed to restore window geometry: ")
+                    ));
                 }
                 let mut mini = lock(&state.mini);
                 mini.active = false;
@@ -994,7 +1013,7 @@ pub async fn conceal_restore_window_baseline(
     if errors.is_empty() {
         Ok(())
     } else {
-        Err(errors.join("；"))
+        Err(errors.join(pick("；", "; ")))
     }
 }
 
@@ -1153,7 +1172,7 @@ pub async fn conceal_set_click_through(
     bottom_visible: bool,
 ) -> Result<(), String> {
     let Some(window) = main_window(&app) else {
-        return Err("主窗口不存在".to_string());
+        return Err(pick("主窗口不存在", "Main window is unavailable").to_string());
     };
     if !enabled {
         let mut click = lock(&state.click);
@@ -1173,7 +1192,11 @@ pub async fn conceal_set_click_through(
         std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
         std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
     ) {
-        return Err("当前会话不支持点击穿透".to_string());
+        return Err(pick(
+            "当前会话不支持点击穿透",
+            "Click-through is not supported in this display session",
+        )
+        .to_string());
     }
     let generation = {
         let mut click = lock(&state.click);
@@ -1196,20 +1219,42 @@ pub async fn conceal_set_click_through(
 
 // ── R14 托盘与退出 ──────────────────────────────────────────────────
 
-fn build_tray(app: &AppHandle) -> Result<(), String> {
+fn build_tray_menu(
+    app: &AppHandle,
+    texts: &TrayTexts,
+) -> Result<tauri::menu::Menu<tauri::Wry>, String> {
     use tauri::menu::{Menu, MenuItem};
-    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-
-    let texts = tray_texts(system_locale_is_chinese());
     let toggle = MenuItem::with_id(app, TRAY_MENU_TOGGLE, texts.toggle, true, None::<&str>)
         .map_err(|e| e.to_string())?;
     let quit = MenuItem::with_id(app, TRAY_MENU_QUIT, texts.quit, true, None::<&str>)
         .map_err(|e| e.to_string())?;
-    let menu = Menu::with_items(app, &[&toggle, &quit]).map_err(|e| e.to_string())?;
-    let icon = app
-        .default_window_icon()
-        .cloned()
-        .ok_or_else(|| "缺少默认窗口图标，无法创建托盘".to_string())?;
+    Menu::with_items(app, &[&toggle, &quit]).map_err(|e| e.to_string())
+}
+
+/// R11：应用内切换语言时立即同步系统托盘右键菜单与悬停提示文案。
+pub fn refresh_tray_locale(app: &AppHandle) {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    let texts = tray_texts(is_chinese());
+    if let Ok(menu) = build_tray_menu(app, &texts) {
+        let _ = tray.set_menu(Some(menu));
+    }
+    let _ = tray.set_tooltip(Some(texts.tooltip));
+}
+
+fn build_tray(app: &AppHandle) -> Result<(), String> {
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+    let texts = tray_texts(is_chinese());
+    let menu = build_tray_menu(app, &texts)?;
+    let icon = app.default_window_icon().cloned().ok_or_else(|| {
+        pick(
+            "缺少默认窗口图标，无法创建托盘",
+            "Missing default window icon; unable to create system tray",
+        )
+        .to_string()
+    })?;
 
     // 左键不弹菜单（Windows/Linux 左键=切换显隐，macOS 左键留给双击合成，
     // 菜单经右键打开），菜单事件与图标事件共用显隐切换与退出编排。

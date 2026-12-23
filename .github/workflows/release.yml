@@ -167,10 +167,24 @@ jobs:
             echo "EOF"
           } >> "$GITHUB_ENV"
 
+      - name: Verify desktop updater signing secrets
+        if: matrix.platform != 'android'
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY secret is not configured"
+            exit 1
+          fi
+
       - name: Build and upload to draft release
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ matrix.platform != 'android' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ matrix.platform != 'android' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'LightInk ${{ github.ref_name }}'
@@ -178,6 +192,7 @@ jobs:
           releaseDraft: true
           prerelease: false
           retryAttempts: 3
+          updaterJsonPreferNsis: true
           mobile: ${{ matrix.mobile }}
           # `--verbose` exposes the underlying WiX LGHT/ICE error in Actions logs.
           args: ${{ matrix.args }}
@@ -269,7 +284,7 @@ jobs:
           ASSETS=$(jq -r '.assets[].name' <<< "$RELEASE_JSON")
           echo "$ASSETS"
 
-          for PATTERN in '\.msi$' '\.exe$' '\.dmg$' '\.deb$' '\.AppImage$'; do
+          for PATTERN in '\.msi$' '\.exe$' '\.exe\.sig$' '\.dmg$' '\.deb$' '\.AppImage$' '\.AppImage\.sig$'; do
             if ! grep -Eq "$PATTERN" <<< "$ASSETS"; then
               echo "::error::Release ${GITHUB_REF_NAME} is missing an asset matching ${PATTERN}"
               exit 1
@@ -287,6 +302,114 @@ jobs:
           fi
 
           echo "RELEASE_ID=$(jq -r '.id' <<< "$RELEASE_JSON")" >> "$GITHUB_ENV"
+
+      - name: Synthesize and verify authoritative latest.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          RELEASE_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}")
+          VERSION="${GITHUB_REF_NAME#v}"
+          NOTES=$(jq -r '.body // ""' <<< "$RELEASE_JSON")
+          PUB_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          asset_url() {
+            local asset_name="$1"
+            local encoded
+            encoded=$(jq -rn --arg s "$asset_name" '$s | @uri')
+            printf 'https://github.com/%s/releases/download/%s/%s' \
+              "${GITHUB_REPOSITORY}" "${GITHUB_REF_NAME}" "$encoded"
+          }
+
+          fetch_sig() {
+            local sig_name="$1"
+            local sig_id
+            sig_id=$(jq -r --arg name "$sig_name" '.assets[] | select(.name == $name) | .id' <<< "$RELEASE_JSON" | head -1)
+            if [ -z "$sig_id" ] || [ "$sig_id" = "null" ]; then
+              echo "::error::Missing signature asset ${sig_name}"
+              exit 1
+            fi
+            local sig_content
+            sig_content=$(gh api -H "Accept: application/octet-stream" \
+              "repos/${GITHUB_REPOSITORY}/releases/assets/${sig_id}" | tr -d '\r\n')
+            if [ -z "$sig_content" ]; then
+              echo "::error::Empty signature content for ${sig_name}"
+              exit 1
+            fi
+            printf '%s' "$sig_content"
+          }
+
+          WIN_EXE=$(jq -r '.assets[].name | select(test("\\.exe$"))' <<< "$RELEASE_JSON" | head -1)
+          WIN_SIG=$(fetch_sig "${WIN_EXE}.sig")
+          WIN_URL=$(asset_url "$WIN_EXE")
+
+          LINUX_APPIMAGE=$(jq -r '.assets[].name | select(test("\\.AppImage$"))' <<< "$RELEASE_JSON" | head -1)
+          LINUX_SIG=$(fetch_sig "${LINUX_APPIMAGE}.sig")
+          LINUX_URL=$(asset_url "$LINUX_APPIMAGE")
+
+          PLATFORMS=$(jq -n \
+            --arg win_sig "$WIN_SIG" \
+            --arg win_url "$WIN_URL" \
+            --arg linux_sig "$LINUX_SIG" \
+            --arg linux_url "$LINUX_URL" \
+            '{
+              "windows-x86_64": { signature: $win_sig, url: $win_url },
+              "linux-x86_64": { signature: $linux_sig, url: $linux_url }
+            }')
+
+          MAC_TARBALL=$(jq -r '.assets[].name | select(test("\\.app\\.tar\\.gz$"))' <<< "$RELEASE_JSON" | head -1 || true)
+          if [ -n "$MAC_TARBALL" ] && jq -e --arg name "${MAC_TARBALL}.sig" '.assets[] | select(.name == $name)' <<< "$RELEASE_JSON" > /dev/null; then
+            MAC_SIG=$(fetch_sig "${MAC_TARBALL}.sig")
+            MAC_URL=$(asset_url "$MAC_TARBALL")
+            PLATFORMS=$(jq \
+              --arg mac_sig "$MAC_SIG" \
+              --arg mac_url "$MAC_URL" \
+              '. + { "darwin-aarch64": { signature: $mac_sig, url: $mac_url } }' <<< "$PLATFORMS")
+          fi
+
+          jq -n \
+            --arg version "$VERSION" \
+            --arg notes "$NOTES" \
+            --arg pub_date "$PUB_DATE" \
+            --argjson platforms "$PLATFORMS" \
+            '{ version: $version, notes: $notes, pub_date: $pub_date, platforms: $platforms }' \
+            > latest.json
+
+          # Validate synthesized manifest before uploading.
+          jq -e \
+            --arg version "$VERSION" \
+            --arg prefix "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/" \
+            '
+              .version == $version
+              and (.pub_date | length > 0)
+              and (.platforms["windows-x86_64"].signature | length > 0)
+              and (.platforms["windows-x86_64"].url | startswith($prefix))
+              and (.platforms["linux-x86_64"].signature | length > 0)
+              and (.platforms["linux-x86_64"].url | startswith($prefix))
+            ' latest.json > /dev/null
+
+          # Remove any partial latest.json uploaded by parallel matrix jobs to prevent races.
+          while IFS= read -r OLD_ASSET_ID; do
+            if [ -n "$OLD_ASSET_ID" ]; then
+              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${OLD_ASSET_ID}"
+            fi
+          done < <(jq -r '.assets[] | select(.name == "latest.json") | .id' <<< "$RELEASE_JSON")
+
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data-binary @latest.json \
+            "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=latest.json" \
+            > /dev/null
+
+          # Confirm latest.json is present on the draft release.
+          VERIFIED_ASSETS=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" | jq -r '.assets[].name')
+          if ! grep -qx 'latest.json' <<< "$VERIFIED_ASSETS"; then
+            echo "::error::Authoritative latest.json was not found on draft release ${GITHUB_REF_NAME}"
+            exit 1
+          fi
+          echo "Uploaded and verified authoritative latest.json for ${GITHUB_REF_NAME}"
 
       - name: Publish verified release
         shell: bash
