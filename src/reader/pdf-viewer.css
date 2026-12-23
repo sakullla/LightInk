@@ -119,13 +119,76 @@
   --pdfViewer-padding-bottom:0;
   --page-margin:0 auto 1rem;
   --page-border:0px solid transparent;
+  --spreadHorizontalWrapped-margin-LR:6px;
   --loading-icon-delay:400ms;
 
   @media screen and (forced-colors: active){
     --pdfViewer-padding-bottom:9px;
     --page-margin:8px auto -1px;
     --page-border:1px solid CanvasText;
+    --spreadHorizontalWrapped-margin-LR:3.5px;
   }
+}
+
+/* R6：补回官方 pdf_viewer.css 的 singlePageView 与 spread 样式块，保持
+   --page-border: 0px 确保 .canvasWrapper 与 .textLayer 像素级对齐。 */
+.pdfViewer.singlePageView{
+  display:block;
+  text-align:center;
+}
+
+.pdfViewer.singlePageView .page{
+  margin:0 auto;
+  border:var(--page-border);
+}
+
+.pdfViewer:is(.scrollHorizontal, .scrollWrapped),
+.pdfViewer .spread{
+  margin-inline:4px;
+  text-align:center;
+}
+
+.pdfViewer.scrollHorizontal,
+.pdfViewer .spread{
+  white-space:nowrap;
+}
+
+.pdfViewer:is(.scrollHorizontal, .scrollWrapped) .spread{
+  margin-inline:0;
+}
+
+.pdfViewer .spread :is(.page, .dummyPage),
+.pdfViewer:is(.scrollHorizontal, .scrollWrapped) :is(.page, .spread){
+  display:inline-block;
+  vertical-align:middle;
+}
+
+.pdfViewer .spread .page,
+.pdfViewer:is(.scrollHorizontal, .scrollWrapped) .page{
+  margin-inline:var(--spreadHorizontalWrapped-margin-LR);
+  margin-bottom:1rem;
+}
+
+/* R6 护眼滤镜：仅作用于 .canvasWrapper（呈现层），绝不触碰 .textLayer，
+   确保划选高亮、复制与全文搜索完全保真；原色模式不挂 data-pdf-filter。 */
+.lightink-reader-pages[data-pdf-filter='sepia'] .pdfViewer .page,
+.pdfViewer[data-pdf-filter='sepia'] .page{
+  --page-bg-color:#f4ebd8;
+}
+
+.lightink-reader-pages[data-pdf-filter='sepia'] .pdfViewer .page .canvasWrapper,
+.pdfViewer[data-pdf-filter='sepia'] .page .canvasWrapper{
+  filter:sepia(0.32) contrast(0.95) brightness(0.96);
+}
+
+.lightink-reader-pages[data-pdf-filter='night'] .pdfViewer .page,
+.pdfViewer[data-pdf-filter='night'] .page{
+  --page-bg-color:#1c212b;
+}
+
+.lightink-reader-pages[data-pdf-filter='night'] .pdfViewer .page .canvasWrapper,
+.pdfViewer[data-pdf-filter='night'] .page .canvasWrapper{
+  filter:invert(0.88) hue-rotate(180deg) contrast(0.92) brightness(0.95);
 }
 
 /* 官方 6237-6252：页级联变量与布局。`--scale-round-x/y` 在此定义，
@@ -393,4 +456,29 @@
   color:transparent;
   box-shadow:inset 0 0 0 1px var(--lightink-fg);
   overflow-anchor:none;
+}
+
+/* R10 深链回跳脉冲高亮（1.8s，不污染持久化标注）。 */
+@keyframes lightink-pdf-jump-pulse{
+  0%{
+    box-shadow:0 0 0 3px color-mix(in srgb, var(--lightink-accent, #9a5828) 72%, transparent);
+  }
+  70%{
+    box-shadow:0 0 0 2px color-mix(in srgb, var(--lightink-accent, #9a5828) 38%, transparent);
+  }
+  100%{
+    box-shadow:0 0 0 0 transparent;
+  }
+}
+
+.pdfViewer .page.lightink-reader-jump-pulse{
+  animation:lightink-pdf-jump-pulse 1.8s ease-out both;
+}
+
+.pdfViewer .textLayer .lightink-reader-jump-pulse{
+  position:initial;
+  background:color-mix(in srgb, var(--lightink-accent, #9a5828) 38%, transparent);
+  color:transparent;
+  border-radius:2px;
+  animation:lightink-pdf-jump-pulse 1.8s ease-out both;
 }

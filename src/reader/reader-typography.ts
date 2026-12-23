@@ -76,12 +76,42 @@ export const MIN_READER_MEASURE_REM = 16;
 export const MAX_READER_MEASURE_REM = 32;
 export const DEFAULT_READER_MEASURE_REM = DEFAULT_READING_MEASURE_REM;
 
+export const READER_PARAGRAPH_SPACINGS = ['compact', 'normal', 'relaxed', 'loose'] as const;
+export type ReaderParagraphSpacing = (typeof READER_PARAGRAPH_SPACINGS)[number];
+export const DEFAULT_READER_PARAGRAPH_SPACING: ReaderParagraphSpacing = 'normal';
+
+export const READER_PARAGRAPH_SPACING_EM: Readonly<Record<ReaderParagraphSpacing, string>> = {
+  compact: '0.35em',
+  normal: '0.65em',
+  relaxed: '1em',
+  loose: '1.4em',
+};
+
+export const READER_TEXT_ALIGNS = ['left', 'justify'] as const;
+export type ReaderTextAlign = (typeof READER_TEXT_ALIGNS)[number];
+export const DEFAULT_READER_TEXT_ALIGN: ReaderTextAlign = 'left';
+
+export const READER_PAGE_MARGINS = ['narrow', 'normal', 'wide'] as const;
+export type ReaderPageMargin = (typeof READER_PAGE_MARGINS)[number];
+export const DEFAULT_READER_PAGE_MARGIN: ReaderPageMargin = 'normal';
+
+export const READER_PAGE_MARGIN_MULTIPLIER: Readonly<Record<ReaderPageMargin, number>> = {
+  narrow: 0.65,
+  normal: 1,
+  wide: 1.45,
+};
+
 export const READER_TYPOGRAPHY_VARS = {
   fontFamily: '--lightink-reader-font-family',
   fontScale: '--lightink-reader-font-scale',
   lineHeight: '--lightink-reader-line-height',
   measureRem: '--lightink-reader-measure-rem',
   measure: '--lightink-reader-measure',
+  paragraphSpacing: '--lightink-reader-paragraph-spacing',
+  paragraphSpacingPreset: '--lightink-reader-paragraph-spacing-preset',
+  textIndent: '--lightink-reader-text-indent',
+  textAlign: '--lightink-reader-text-align',
+  pageMargin: '--lightink-reader-page-margin',
 } as const;
 
 export interface ReaderTypography {
@@ -93,6 +123,14 @@ export interface ReaderTypography {
   readonly fontScaleStep: number;
   readonly lineHeight: number;
   readonly measureRem: number;
+  /** 段落间距档位（R5）。 */
+  readonly paragraphSpacing: ReaderParagraphSpacing;
+  /** 中文首行缩进 2em 开关（R5）。 */
+  readonly textIndent: boolean;
+  /** 正文对齐方式：左对齐 / 两端对齐（R5）。 */
+  readonly textAlign: ReaderTextAlign;
+  /** 页边距档位（R5）。 */
+  readonly pageMargin: ReaderPageMargin;
   /** 阅读态下完全隐藏底部状态栏（编辑器状态栏不受影响）。 */
   readonly hideStatusBar: boolean;
 }
@@ -102,6 +140,10 @@ export const DEFAULT_READER_TYPOGRAPHY: ReaderTypography = {
   fontScaleStep: DEFAULT_FONT_SCALE,
   lineHeight: DEFAULT_READER_LINE_HEIGHT,
   measureRem: DEFAULT_READER_MEASURE_REM,
+  paragraphSpacing: DEFAULT_READER_PARAGRAPH_SPACING,
+  textIndent: false,
+  textAlign: DEFAULT_READER_TEXT_ALIGN,
+  pageMargin: DEFAULT_READER_PAGE_MARGIN,
   hideStatusBar: false,
 };
 
@@ -152,7 +194,27 @@ export interface ReaderTypographyInput {
   readonly fontScaleStep?: number;
   readonly lineHeight?: number;
   readonly measureRem?: number;
+  readonly paragraphSpacing?: ReaderParagraphSpacing;
+  readonly textIndent?: boolean;
+  readonly textAlign?: ReaderTextAlign;
+  readonly pageMargin?: ReaderPageMargin;
   readonly hideStatusBar?: boolean;
+}
+
+export function normalizeParagraphSpacing(value: unknown): ReaderParagraphSpacing {
+  return value === 'compact' || value === 'normal' || value === 'relaxed' || value === 'loose'
+    ? value
+    : DEFAULT_READER_PARAGRAPH_SPACING;
+}
+
+export function normalizeTextAlign(value: unknown): ReaderTextAlign {
+  return value === 'justify' ? 'justify' : DEFAULT_READER_TEXT_ALIGN;
+}
+
+export function normalizePageMargin(value: unknown): ReaderPageMargin {
+  return value === 'narrow' || value === 'normal' || value === 'wide'
+    ? value
+    : DEFAULT_READER_PAGE_MARGIN;
 }
 
 export function normalizeReaderTypography(
@@ -173,6 +235,11 @@ export function normalizeReaderTypography(
     measureRem: snapReaderMeasureRem(
       typeof value.measureRem === 'number' ? value.measureRem : fallback.measureRem,
     ),
+    paragraphSpacing: normalizeParagraphSpacing(value.paragraphSpacing),
+    textIndent:
+      typeof value.textIndent === 'boolean' ? value.textIndent : fallback.textIndent,
+    textAlign: normalizeTextAlign(value.textAlign),
+    pageMargin: normalizePageMargin(value.pageMargin),
     hideStatusBar:
       typeof value.hideStatusBar === 'boolean' ? value.hideStatusBar : fallback.hideStatusBar,
   };
@@ -192,6 +259,15 @@ export function parseReaderTypography(raw: string | null | undefined): ReaderTyp
       fontScaleStep: typeof parsed.fontScaleStep === 'number' ? parsed.fontScaleStep : undefined,
       lineHeight: typeof parsed.lineHeight === 'number' ? parsed.lineHeight : undefined,
       measureRem: typeof parsed.measureRem === 'number' ? parsed.measureRem : undefined,
+      paragraphSpacing:
+        typeof parsed.paragraphSpacing === 'string'
+          ? (parsed.paragraphSpacing as ReaderParagraphSpacing)
+          : undefined,
+      textIndent: typeof parsed.textIndent === 'boolean' ? parsed.textIndent : undefined,
+      textAlign:
+        typeof parsed.textAlign === 'string' ? (parsed.textAlign as ReaderTextAlign) : undefined,
+      pageMargin:
+        typeof parsed.pageMargin === 'string' ? (parsed.pageMargin as ReaderPageMargin) : undefined,
       hideStatusBar: typeof parsed.hideStatusBar === 'boolean' ? parsed.hideStatusBar : undefined,
     });
   } catch {
@@ -242,6 +318,17 @@ export function applyReaderTypography(
   root.style.setProperty(READER_TYPOGRAPHY_VARS.lineHeight, String(next.lineHeight));
   root.style.setProperty(READER_TYPOGRAPHY_VARS.measureRem, String(next.measureRem));
   root.style.setProperty(READER_TYPOGRAPHY_VARS.measure, `${next.measureRem}rem`);
+  root.style.setProperty(
+    READER_TYPOGRAPHY_VARS.paragraphSpacing,
+    READER_PARAGRAPH_SPACING_EM[next.paragraphSpacing],
+  );
+  root.style.setProperty(READER_TYPOGRAPHY_VARS.paragraphSpacingPreset, next.paragraphSpacing);
+  root.style.setProperty(READER_TYPOGRAPHY_VARS.textIndent, next.textIndent ? '2em' : '0');
+  root.style.setProperty(READER_TYPOGRAPHY_VARS.textAlign, next.textAlign);
+  root.style.setProperty(READER_TYPOGRAPHY_VARS.pageMargin, next.pageMargin);
+  if ('dataset' in root && root.dataset != null) {
+    (root as { dataset: DOMStringMap }).dataset.readerPageMargin = next.pageMargin;
+  }
   return next;
 }
 

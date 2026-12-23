@@ -30,7 +30,11 @@ import {
   removeAnnotationMarks,
   type AnnotationMarkSpec,
 } from '../annotation-render.js';
-import { createAnnotationPanel } from '../annotation-panel.js';
+import { createAnnotationPanel, annotationLocationText } from '../annotation-panel.js';
+import {
+  formatCompanionQuoteMarkdown,
+  isPortableBookId,
+} from '../book-deep-link.js';
 import {
   createSelectionToolbar,
   selectionClientRect,
@@ -105,6 +109,11 @@ export interface ReaderAnnotationSurface {
   ): void;
   addAnnotation(kind: AnnotationKind): void;
   jumpToAnnotation(annotation: Annotation): void;
+  /** R10：深链回跳引擎（精准跳章/跳页/定位文本并可选 1.8s 脉冲高亮）。 */
+  jumpToLocator(
+    locator: Locator,
+    options?: { readonly highlight?: boolean },
+  ): Promise<boolean>;
   ensureSidebar(): void;
   renderSidebarAnnotations(): void;
   pinSidebarOverlay(): void;
@@ -681,6 +690,39 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
           void navigator.clipboard?.writeText(pending.quote).catch(() => undefined);
           return;
         }
+        if (action === 'insertQuote') {
+          clearSourceSelection();
+          const rawBookId = ctx.deps.bookId?.() ?? ctx.sessionAnnotation.contentHash();
+          const portableBookId = isPortableBookId(rawBookId) ? rawBookId : null;
+          const locationLabel = annotationLocationText(
+            {
+              id: '',
+              kind: 'highlight',
+              locator: pending.locator,
+              quote: pending.quote,
+              createdAt: 0,
+            },
+            ctx.t,
+          );
+          const locale = readerAidLocale(ctx.t);
+          const markdown = formatCompanionQuoteMarkdown({
+            quote: pending.quote,
+            locator: pending.locator,
+            bookId: portableBookId,
+            bookTitle: ctx.loadedTitle,
+            locationLabel,
+            locale,
+          });
+          ctx.deps.onInsertCompanionQuote?.({
+            quote: pending.quote,
+            locator: pending.locator,
+            bookId: portableBookId,
+            bookTitle: ctx.loadedTitle,
+            locationLabel,
+            markdown,
+          });
+          return;
+        }
         if (action === 'note') {
           void (async () => {
             const generation = ctx.sessionLoad.generation();
@@ -802,7 +844,7 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
   /** 翻页分栏用 scrollLeft 对齐；滚动模式仍走 scrollIntoView。 */
   const revealFlowAnnotationTarget = (target: HTMLElement): void => {
     if (!ctx.flowIsPaginated()) {
-      target.scrollIntoView({ block: 'center' });
+      target.scrollIntoView?.({ block: 'center' });
       return;
     }
     const frameElement = target.ownerDocument.defaultView?.frameElement;
@@ -820,7 +862,7 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
     ) {
       return;
     }
-    target.scrollIntoView({ block: 'center' });
+    target.scrollIntoView?.({ block: 'center' });
   };
 
   /** 跳到标注位置（面板行跳转与进度轨书签刻度共用）：pdf/cbz 按页，flow/text 优先定位 mark。 */
@@ -914,6 +956,171 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
     }
   };
 
+  const JUMP_PULSE_MS = 1800;
+
+  const pulseElement = (target: HTMLElement | null | undefined): void => {
+    if (target === null || target === undefined) {
+      return;
+    }
+    target.classList.remove('lightink-reader-jump-pulse');
+    void target.offsetWidth;
+    target.classList.add('lightink-reader-jump-pulse');
+    setTimeout(() => {
+      target.classList.remove('lightink-reader-jump-pulse');
+    }, JUMP_PULSE_MS);
+  };
+
+  const pulseRangeInRoot = (range: Range): HTMLElement | null => {
+    try {
+      const doc = range.startContainer.ownerDocument;
+      if (doc === null) return null;
+      if (range.startContainer === range.endContainer && range.startContainer.nodeType === 3) {
+        const span = doc.createElement('span');
+        span.className = 'lightink-reader-jump-pulse';
+        range.surroundContents(span);
+        setTimeout(() => {
+          const parent = span.parentNode;
+          if (parent === null) return;
+          while (span.firstChild !== null) {
+            parent.insertBefore(span.firstChild, span);
+          }
+          span.remove();
+        }, JUMP_PULSE_MS);
+        return span;
+      }
+      const boundary = range.startContainer;
+      const el = boundary instanceof HTMLElement ? boundary : boundary.parentElement;
+      pulseElement(el);
+      return el;
+    } catch {
+      const boundary = range.startContainer;
+      const el = boundary instanceof HTMLElement ? boundary : boundary.parentElement;
+      pulseElement(el);
+      return el;
+    }
+  };
+
+  const waitForChapterFrameReady = (
+    chapter: number,
+    timeoutMs = 1200,
+  ): Promise<HTMLIFrameElement | null> => {
+    const existing = ctx.dom.chapterFrame(chapter);
+    if (existing !== null && existing.dataset.frameReady === 'true') {
+      return Promise.resolve(existing);
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(ctx.dom.chapterFrame(chapter));
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      ctx.history.whenReady(chapter, finish);
+    });
+  };
+
+  const jumpToLocator = async (
+    locator: Locator,
+    options?: { readonly highlight?: boolean },
+  ): Promise<boolean> => {
+    if (ctx.destroyed) {
+      return false;
+    }
+    const highlight = options?.highlight !== false;
+    if (locator.format === 'pdf') {
+      if (ctx.pdfHandle === null) {
+        return false;
+      }
+      const total = ctx.pdfHandle.controller.totalPages;
+      if (total <= 0) {
+        return false;
+      }
+      const page = Math.min(total, Math.max(1, Math.floor(locator.page) || 1));
+      ctx.pdfHandle.scrollToPage(page);
+      ctx.paged.syncPageState();
+      if (highlight) {
+        const layer = ctx.pageHost.querySelector<HTMLElement>(
+          `.pdfViewer .page[data-page-number="${page}"] .textLayer`,
+        );
+        const anchor = locator.anchor;
+        const range =
+          layer !== null && anchor !== undefined && (anchor.quote ?? '').trim() !== ''
+            ? resolveTextQuoteRange(layer, anchor)
+            : null;
+        if (range !== null) {
+          const target = pulseRangeInRoot(range);
+          target?.scrollIntoView({ block: 'center' });
+        } else {
+          const pageEl = ctx.pageHost.querySelector<HTMLElement>(
+            `.pdfViewer .page[data-page-number="${page}"]`,
+          );
+          pulseElement(pageEl);
+        }
+      }
+      return true;
+    }
+    if (locator.format === 'cbz') {
+      if (ctx.cbzHandle === null || ctx.cbzHandle.totalPages <= 0) {
+        return false;
+      }
+      const page = Math.min(ctx.cbzHandle.totalPages, Math.max(1, Math.floor(locator.page) || 1));
+      ctx.cbzHandle.scrollToPage(page);
+      ctx.paged.syncPageState();
+      if (highlight) {
+        const slot = ctx.pageHost.querySelector<HTMLElement>(
+          `.lightink-reader-cbz-slot[data-page-index="${page - 1}"]`,
+        );
+        pulseElement(slot);
+      }
+      return true;
+    }
+    if (ctx.flowChapterCount <= 0) {
+      return false;
+    }
+    const rawChapter = locator.chapter ?? 0;
+    const chapter = Math.min(ctx.flowChapterCount - 1, Math.max(0, Math.floor(rawChapter)));
+    ctx.flowRenderer.ensureChapter(chapter);
+    if (ctx.flowIsPaginated()) {
+      ctx.flow.setActiveChapter(chapter);
+    }
+    const frame = await waitForChapterFrameReady(chapter);
+    if (ctx.destroyed) {
+      return false;
+    }
+    const body = frame?.contentDocument?.body ?? null;
+    if (body !== null && (locator.quote ?? '').trim() !== '') {
+      const range = resolveTextQuoteRange(body, locator);
+      if (range !== null) {
+        const target = highlight
+          ? pulseRangeInRoot(range)
+          : range.startContainer instanceof HTMLElement
+            ? range.startContainer
+            : range.startContainer.parentElement;
+        if (target !== null) {
+          revealFlowAnnotationTarget(target);
+          ctx.flow.syncFlowState();
+          return true;
+        }
+      }
+    }
+    const article = ctx.scrollHost.querySelector<HTMLElement>(
+      `.lightink-reader-chapter[data-chapter-index="${chapter}"]`,
+    );
+    if (article !== null) {
+      if (!ctx.flowIsPaginated()) {
+        article.scrollIntoView({ block: 'center' });
+      }
+      if (highlight) {
+        pulseElement(body?.querySelector<HTMLElement>('p, h1, h2, h3') ?? article);
+      }
+      ctx.flow.syncFlowState();
+      return true;
+    }
+    return false;
+  };
+
   const ensureSidebar = (): void => {
     if (ctx.sidebar !== null) {
       return;
@@ -933,8 +1140,10 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
             onExport: (select, options, clearFilters) => {
               const generation = ctx.sessionLoad.generation();
               const scope = select();
+              const rawBookId = ctx.deps.bookId?.() ?? ctx.sessionAnnotation.contentHash();
               return ctx.deps.exportAnnotations?.({
                 title: ctx.loadedTitle,
+                bookId: isPortableBookId(rawBookId) ? rawBookId : null,
                 annotations: scope.matches,
                 scope,
                 options,
@@ -1192,6 +1401,7 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
         canRemoveHighlight: existingMark !== null,
         aiTranslateEnabled: aiConfigured,
         aiAssistEnabled: aiConfigured,
+        companionEnabled: ctx.companionActive || ctx.deps.isCompanionActive?.() === true,
       },
     );
     setSelectionToolbarOpen(true);
@@ -1243,6 +1453,7 @@ export function setupReaderAnnotationSurface(ctx: ReaderViewContext): ReaderAnno
     appendAnnotation,
     addAnnotation,
     jumpToAnnotation,
+    jumpToLocator,
     ensureSidebar,
     renderSidebarAnnotations,
     pinSidebarOverlay,

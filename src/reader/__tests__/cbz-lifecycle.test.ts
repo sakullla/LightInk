@@ -3196,7 +3196,7 @@ describe('CBZ chrome overlay and system bars (R4)', () => {
     await handle.destroy();
   });
 
-  it('suspends chrome auto-hide while hovering topbar/bottombar and resumes on leave', async () => {
+  it('keeps comic chrome visible across idle time and toggles explicitly via immersive button or center click (R8)', async () => {
     const container = document.createElement('div');
     sizeCanvas(container);
     const handle = await renderCbzInto(await buildCbz(4), container, undefined, {
@@ -3204,41 +3204,31 @@ describe('CBZ chrome overlay and system bars (R4)', () => {
     });
     const topbar = container.querySelector<HTMLElement>('.lightink-reader-comic-topbar')!;
     const bottombar = container.querySelector<HTMLElement>('.lightink-reader-comic-bottombar')!;
+    const immersiveBtn = container.querySelector<HTMLButtonElement>(
+      '.lightink-reader-comic-immersive',
+    )!;
+    expect(immersiveBtn).not.toBeNull();
     vi.useFakeTimers();
     try {
-      // Hovering topbar suspends the 2800ms auto-hide timer.
+      // R8: desktop comic chrome does not auto-hide after 2800ms idle or pointer leave.
       topbar.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-      vi.advanceTimersByTime(6000);
-      expect(container.dataset.comicChrome).toBe('visible');
-
-      // Leaving topbar reschedules auto-hide and hides after idle delay.
       topbar.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
-      vi.advanceTimersByTime(3000);
-      expect(container.dataset.comicChrome).toBe('hidden');
-
-      // Hovering bottombar reveals and suspends auto-hide until pointer leaves.
-      bottombar.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-      expect(container.dataset.comicChrome).toBe('visible');
+      bottombar.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
       vi.advanceTimersByTime(6000);
       expect(container.dataset.comicChrome).toBe('visible');
 
-      bottombar.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
-      vi.advanceTimersByTime(3000);
+      // Explicit immersive button hides chrome; center click restores it.
+      immersiveBtn.click();
       expect(container.dataset.comicChrome).toBe('hidden');
-
-      // Touch pointerenter does not stick hover lock.
       clickCanvas(container, 500);
       expect(container.dataset.comicChrome).toBe('visible');
-      topbar.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'touch' }));
-      vi.advanceTimersByTime(3000);
-      expect(container.dataset.comicChrome).toBe('hidden');
     } finally {
       vi.useRealTimers();
     }
     await handle.destroy();
   });
 
-  it('suspends chrome auto-hide while an external overlay (bookmarks/typography) is open', async () => {
+  it('keeps comic chrome visible while an external overlay (bookmarks/typography) opens and closes (R8)', async () => {
     let overlayOpen = false;
     const container = document.createElement('div');
     sizeCanvas(container);
@@ -3254,28 +3244,20 @@ describe('CBZ chrome overlay and system bars (R4)', () => {
     });
     vi.useFakeTimers();
     try {
-      // Opening typography via topbar button suspends auto-hide while overlay stays open.
       container.querySelector<HTMLButtonElement>('.lightink-reader-comic-typography')!.click();
       vi.advanceTimersByTime(6000);
       expect(container.dataset.comicChrome).toBe('visible');
 
-      // Closing external overlay and re-arming resumes auto-hide.
       overlayOpen = false;
       handle.scheduleChromeHide?.();
-      vi.advanceTimersByTime(3000);
-      expect(container.dataset.comicChrome).toBe('hidden');
-
-      // External overlay opening after chrome reveal also prevents already-armed timer from hiding.
-      clickCanvas(container, 500);
-      expect(container.dataset.comicChrome).toBe('visible');
-      overlayOpen = true;
       vi.advanceTimersByTime(6000);
       expect(container.dataset.comicChrome).toBe('visible');
 
-      overlayOpen = false;
-      handle.scheduleChromeHide?.();
-      vi.advanceTimersByTime(3000);
+      // toggleChrome() switches immersive visibility explicitly.
+      expect(handle.toggleChrome?.()).toBe(false);
       expect(container.dataset.comicChrome).toBe('hidden');
+      expect(handle.toggleChrome?.()).toBe(true);
+      expect(container.dataset.comicChrome).toBe('visible');
     } finally {
       vi.useRealTimers();
     }

@@ -68,8 +68,16 @@ function comicPrefs(value: {
   fit: 'screen' | 'width' | 'height' | 'original';
   cropMargins?: boolean;
   spreadOffset?: boolean;
+  stripWidth?: 'full' | 'wide' | 'medium' | 'narrow';
+  stripGap?: 'none' | 'compact' | 'normal';
 }): ComicPreferences {
-  return { cropMargins: false, spreadOffset: false, ...value };
+  return {
+    cropMargins: false,
+    spreadOffset: false,
+    stripWidth: 'wide',
+    stripGap: 'none',
+    ...value,
+  };
 }
 
 describe('comic page model', () => {

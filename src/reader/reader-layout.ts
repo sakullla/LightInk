@@ -19,7 +19,13 @@ import {
   type ReadingColumnLayoutOptions,
   type ReadingLayout,
 } from '../ui/reading-layout.js';
-import { DEFAULT_READER_MEASURE_REM, type ReaderTypography } from './reader-typography.js';
+import {
+  DEFAULT_READER_MEASURE_REM,
+  DEFAULT_READER_PAGE_MARGIN,
+  READER_PAGE_MARGIN_MULTIPLIER,
+  type ReaderPageMargin,
+  type ReaderTypography,
+} from './reader-typography.js';
 
 export const READER_FLOW_LAYOUT_STORAGE_KEY = 'lightink.reader.flow.layout';
 
@@ -200,6 +206,7 @@ export function readerPageSpread(
   fontSizePx: number,
   measureRem: number,
   compact?: boolean,
+  pageMargin: ReaderPageMargin = DEFAULT_READER_PAGE_MARGIN,
 ): ReaderPageSpread {
   const size = Number.isFinite(fontSizePx) && fontSizePx > 0 ? fontSizePx : 16;
   const measurePx = Math.max(1, Math.round(measureRem * size));
@@ -210,7 +217,7 @@ export function readerPageSpread(
     Number.isFinite(containerWidth) && containerWidth > 0 ? Math.max(1, Math.round(containerWidth)) : 1;
   const forceSingle =
     compact === true || (compact !== false && readerSurfaceIsCompact());
-  const pad = readerPageInnerPadPx(size, forceSingle);
+  const pad = readerPageInnerPadPx(size, forceSingle, pageMargin);
   if (!forceSingle && pageWidth >= 2 * minColumnPx + pairGap) {
     // 双栏等宽，步进公式依赖该不变量。
     const fillColumn = Math.max(1, Math.floor((pageWidth - pairGap) / 2));
@@ -246,21 +253,34 @@ export function readerFlowSpreadFromTypography(
   typography: ReaderTypography,
   compact?: boolean,
 ): ReaderPageSpread {
-  return readerPageSpread(containerWidth, fontSizePx, typography.measureRem, compact);
+  return readerPageSpread(
+    containerWidth,
+    fontSizePx,
+    typography.measureRem,
+    compact,
+    typography.pageMargin ?? DEFAULT_READER_PAGE_MARGIN,
+  );
 }
 
 /**
  * Outer page inset. Compact stays near one em (Kindle Narrow).
  * Desktop is about 2em with a 36–64px band: enough to keep the text off the
  * window edge, not the old 2.5em/40px floor that stacked on top of a centered
- * short measure.
+ * short measure. Page margin tiers scale this base while staying bounded.
  */
-export function readerPageInnerPadPx(fontPx: number, compact = false): number {
+export function readerPageInnerPadPx(
+  fontPx: number,
+  compact = false,
+  pageMargin: ReaderPageMargin = DEFAULT_READER_PAGE_MARGIN,
+): number {
   const size = Number.isFinite(fontPx) && fontPx > 0 ? fontPx : 16;
+  const factor = READER_PAGE_MARGIN_MULTIPLIER[pageMargin] ?? 1;
   if (compact) {
-    return Math.max(14, Math.round(size * 1.05));
+    const base = Math.max(14, Math.round(size * 1.05));
+    return Math.min(36, Math.max(10, Math.round(base * factor)));
   }
-  return Math.min(64, Math.max(36, Math.round(size * 2.25)));
+  const base = Math.min(64, Math.max(36, Math.round(size * 2.25)));
+  return Math.min(96, Math.max(20, Math.round(base * factor)));
 }
 
 export function readerSurfaceIsCompact(root?: ParentNode | null): boolean {

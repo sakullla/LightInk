@@ -35,7 +35,10 @@ import {
   type ReaderChromePanelCopy,
   type ReaderTocPdfPages,
   type ReaderTypographyComicControls,
+  type ReaderTypographyPdfControls,
 } from '../reader-chrome-panels.js';
+import { formatReadingDuration } from '../reading-stats.js';
+import { PDF_SCALE_STEPS } from '../formats/pdf.js';
 import { concealSheet, revealSheet } from '../../ui/touch/sheet-transition.js';
 import {
   formatReaderLocation,
@@ -464,6 +467,23 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       ctx.t,
     );
     const chapterNav = resolveChapterNavigation();
+    const durations = ctx.sessionProgress.getReadingDurations();
+    const locale: 'zh-CN' | 'en' =
+      ctx.t('reader.chrome.bookmark') === 'Bookmark' ? 'en' : 'zh-CN';
+    const readingDuration =
+      durations.todayMs >= 60_000
+        ? locale === 'en'
+          ? `Today ${formatReadingDuration(durations.todayMs, 'en')}`
+          : `今日 ${formatReadingDuration(durations.todayMs, 'zh-CN')}`
+        : durations.totalMs >= 60_000
+          ? formatReadingDuration(durations.totalMs, locale)
+          : '';
+    const readingDurationTitle =
+      durations.totalMs > 0
+        ? locale === 'en'
+          ? `Today: ${formatReadingDuration(durations.todayMs, 'en')} · Total: ${formatReadingDuration(durations.totalMs, 'en')}`
+          : `今日阅读 ${formatReadingDuration(durations.todayMs, 'zh-CN')} · 累计 ${formatReadingDuration(durations.totalMs, 'zh-CN')}`
+        : '';
     ctx.readerChrome?.setProgress({
       chapterTitle: resolveReaderChapterTitle(ctx.readerState, ctx.readerOutline, locationFallback),
       bookTitle: ctx.loadedTitle,
@@ -476,6 +496,8 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       canNextChapter: chapterNav.canNext,
       prevChapterLabel: chapterNav.prevLabel,
       nextChapterLabel: chapterNav.nextLabel,
+      readingDuration,
+      readingDurationTitle,
     });
     // T7：流式按章节总数 / PDF 按页总数派生"还剩"。漫画与无效输入由
     // remainingText 返 null。chapter 计数与 PDF 页数都来自当前 state，
@@ -1080,6 +1102,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       return;
     }
     if (!active) {
+      ctx.sessionProgress.pauseTiming();
       ctx.annotation.hideLookupPanel();
       ctx.annotation.hideSelectionToolbar();
       closeAssistantPanel();
@@ -1093,6 +1116,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       }
       return;
     }
+    ctx.sessionProgress.resumeTiming();
     // 切回标签时未完成的恢复重新计数重试（无待恢复时为空操作）。
     ctx.sessionProgress.retryPending();
     // 切回阅读标签：按当前 chrome 显隐重推系统栏（chrome 藏起则回沉浸态）。
@@ -1113,7 +1137,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
 
   const returnToShelf = (): void => {
     ctx.history.cancel();
-    ctx.sessionProgress.persistNow();
+    ctx.sessionProgress.pauseTiming();
     ctx.annotation.hideLookupPanel();
     closeAssistantPanel();
     closeChromePanel();
@@ -1253,6 +1277,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       rightToLeft: ctx.t('reader.comic.rtl'),
       singlePage: ctx.t('reader.comic.single'),
       doublePage: ctx.t('reader.comic.double'),
+      autoPage: extraComicLabels.autoPage,
       fit: extraComicLabels.fit,
       fitWidth: ctx.t('reader.comic.fitWidth'),
       fitScreen: extraComicLabels.fitScreen,
@@ -1327,6 +1352,71 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     };
   };
 
+  /** R6: Map PDF typography controls onto the live pdf handle. */
+  const pdfTypographyControls = (): ReaderTypographyPdfControls | null => {
+    const handle = ctx.pdfHandle;
+    if (handle === null) {
+      return null;
+    }
+    const minScale = PDF_SCALE_STEPS[0] ?? 0.5;
+    const maxScale = PDF_SCALE_STEPS[PDF_SCALE_STEPS.length - 1] ?? 3;
+    return {
+      scalePercent: handle.getScalePercent?.() ?? Math.round(handle.controller.scale * 100),
+      fitMode: handle.getFitMode?.() ?? 'width',
+      viewMode: handle.getViewMode?.() ?? 'scroll',
+      effectiveViewMode: handle.getEffectiveViewMode?.() ?? 'scroll',
+      rotation: handle.getRotation?.() ?? 0,
+      filter: handle.getFilter?.() ?? 'original',
+      canZoomIn: handle.controller.scale < maxScale,
+      canZoomOut: handle.controller.scale > minScale,
+      onZoomIn: () => {
+        const changed = handle.zoomIn?.() ?? handle.controller.zoomIn();
+        if (changed) {
+          ctx.paged.syncPageState();
+          void handle.rerender();
+          renderTypographyPanel();
+        }
+      },
+      onZoomOut: () => {
+        const changed = handle.zoomOut?.() ?? handle.controller.zoomOut();
+        if (changed) {
+          ctx.paged.syncPageState();
+          void handle.rerender();
+          renderTypographyPanel();
+        }
+      },
+      onResetScale: () => {
+        if (handle.resetScale !== undefined) {
+          handle.resetScale();
+        } else {
+          handle.controller.resetScale();
+        }
+        ctx.paged.syncPageState();
+        void handle.rerender();
+        renderTypographyPanel();
+      },
+      onFitMode: (mode) => {
+        handle.setFitMode?.(mode);
+        ctx.paged.syncPageState();
+        renderTypographyPanel();
+      },
+      onViewMode: (mode) => {
+        handle.setViewMode?.(mode);
+        ctx.paged.syncPageState();
+        renderTypographyPanel();
+      },
+      onRotateCw: () => {
+        handle.rotateCw?.();
+        ctx.paged.syncPageState();
+        renderTypographyPanel();
+      },
+      onFilter: (filter) => {
+        handle.setFilter?.(filter);
+        renderTypographyPanel();
+      },
+    };
+  };
+
   const syncTypographySummary = (): void => {
     const summary = ctx.typePanel.querySelector('.lightink-reader-type-actions [role="status"]');
     if (!summary || readerFormatKind() !== 'flow') return;
@@ -1369,6 +1459,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       applyFlowLayout,
       readerFormatKind(),
       comicTypographyControls(),
+      pdfTypographyControls(),
     );
     if (readerFormatKind() === 'flow') {
       const zh = ctx.t('annotation.highlight') === '高亮';
@@ -1522,6 +1613,25 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       onNextChapter: () => {
         goToNextChapter();
       },
+      pageJumpRange: () => {
+        const pdf = ctx.pdfHandle;
+        if (pdf === null || pdf.controller.totalPages <= 0) {
+          return null;
+        }
+        return { current: pdf.controller.page, total: pdf.controller.totalPages };
+      },
+      onJumpToPage: (page) => {
+        const pdf = ctx.pdfHandle;
+        if (pdf === null) {
+          return;
+        }
+        ctx.history.jump({ page }, () => {
+          pdf.scrollToPage(page);
+          ctx.paged.syncPageState();
+          ctx.sessionProgress.schedulePersist();
+        });
+      },
+      isCompanionOpen: () => ctx.companionActive || ctx.deps.isCompanionActive?.() === true,
       // Android 16 edge-to-edge：chrome 藏起时同步隐藏系统栏进入沉浸阅读，
       // 唤出时恢复。漫画会话的系统栏由 comic chrome 自己成对管理，跳过防双写；
       // 标签不活跃时（切走）保持系统栏显示，由 setTabActive 统一恢复。

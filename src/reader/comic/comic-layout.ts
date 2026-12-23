@@ -10,6 +10,8 @@ import {
   comicCroppedSize,
 } from '../comic-model.js';
 import {
+  COMIC_STRIP_GAP_CSS,
+  COMIC_STRIP_WIDTH_CSS,
   comicSpreadStart,
   comicVisiblePages,
   type ComicFit,
@@ -114,25 +116,32 @@ export function applySlotFit(session: ComicSession, index: number): void {
     slot.style.flex = '0 0 auto';
     slot.style.minHeight = '0';
     slot.style.background = 'transparent';
+    const stripMaxWidth = COMIC_STRIP_WIDTH_CSS[preferences.stripWidth] ?? '960px';
+    const constrainedMaxWidth =
+      stripMaxWidth === '100%' ? '100%' : `min(100%, ${stripMaxWidth})`;
     if (preferences.fit === 'original') {
       const width = displayWidth(session, index);
       slot.style.width = width === undefined ? 'auto' : `${width}px`;
       slot.style.maxWidth = 'none';
       slot.style.height = 'auto';
+      slot.style.marginInline = 'auto';
     } else if (preferences.fit === 'height') {
       slot.style.width = 'auto';
-      slot.style.maxWidth = '100%';
+      slot.style.maxWidth = constrainedMaxWidth;
       slot.style.height = 'auto';
       slot.style.maxHeight = '100%';
+      slot.style.marginInline = 'auto';
     } else if (preferences.fit === 'screen') {
       slot.style.width = 'auto';
-      slot.style.maxWidth = '100%';
+      slot.style.maxWidth = constrainedMaxWidth;
       slot.style.height = 'auto';
       slot.style.maxHeight = '100%';
+      slot.style.marginInline = 'auto';
     } else {
       slot.style.width = '100%';
-      slot.style.maxWidth = '100%';
+      slot.style.maxWidth = constrainedMaxWidth;
       slot.style.height = 'auto';
+      slot.style.marginInline = 'auto';
       slot.style.removeProperty('max-height');
     }
     applyPageFit(page, preferences.fit === 'screen' ? 'width' : preferences.fit);
@@ -189,6 +198,10 @@ export function applySlotFit(session: ComicSession, index: number): void {
 
 export function applySurfaceMetrics(session: ComicSession): void {
   const { container, pagesRoot, preferences } = session;
+  const stripMaxWidth = COMIC_STRIP_WIDTH_CSS[preferences.stripWidth] ?? '960px';
+  const stripGap = COMIC_STRIP_GAP_CSS[preferences.stripGap] ?? '0px';
+  container.style.setProperty('--lightink-comic-strip-max-width', stripMaxWidth);
+  container.style.setProperty('--lightink-comic-strip-gap', stripGap);
   if (preferences.mode === 'strip') {
     container.style.minHeight = '0';
     container.style.height = '100%';
@@ -197,7 +210,8 @@ export function applySurfaceMetrics(session: ComicSession): void {
     pagesRoot.style.height = '100%';
     pagesRoot.style.flex = '1';
     pagesRoot.style.width = '100%';
-    pagesRoot.style.alignItems = preferences.fit === 'width' ? 'stretch' : 'center';
+    pagesRoot.style.alignItems = 'center';
+    pagesRoot.style.gap = stripGap;
     return;
   }
   container.style.minHeight = '0';
@@ -213,6 +227,7 @@ export function applySurfaceMetrics(session: ComicSession): void {
     pagesRoot.scrollLeft = 0;
   }
   pagesRoot.style.removeProperty('flex');
+  pagesRoot.style.removeProperty('gap');
   pagesRoot.style.alignItems = preferences.fit === 'width' ? 'flex-start' : 'center';
 }
 
@@ -237,6 +252,8 @@ export function applyLayout(session: ComicSession, notify = true): void {
   container.dataset.comicFit = preferences.fit;
   container.dataset.comicFitWidth = String(preferences.fit === 'width');
   container.dataset.comicCropMargins = String(preferences.cropMargins);
+  container.dataset.comicStripWidth = preferences.stripWidth;
+  container.dataset.comicStripGap = preferences.stripGap;
   container.dataset.comicVisible = String(
     preferences.mode === 'paged'
       ? comicVisiblePages(currentIndex, session.images.length, spreadPrefs, session.landscapePages)

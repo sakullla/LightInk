@@ -6,6 +6,30 @@ export type ComicReadingDirection = 'ltr' | 'rtl';
 export type ComicSpread = 'single' | 'double' | 'auto';
 export type ComicResolvedSpread = 'single' | 'double';
 export type ComicFit = 'screen' | 'width' | 'height' | 'original';
+export type ComicStripWidth = 'full' | 'wide' | 'medium' | 'narrow';
+export type ComicStripGap = 'none' | 'compact' | 'normal';
+
+export const COMIC_STRIP_WIDTHS: readonly ComicStripWidth[] = [
+  'full',
+  'wide',
+  'medium',
+  'narrow',
+];
+
+export const COMIC_STRIP_WIDTH_CSS: Readonly<Record<ComicStripWidth, string>> = {
+  full: '100%',
+  wide: '960px',
+  medium: '780px',
+  narrow: '640px',
+};
+
+export const COMIC_STRIP_GAPS: readonly ComicStripGap[] = ['none', 'compact', 'normal'];
+
+export const COMIC_STRIP_GAP_CSS: Readonly<Record<ComicStripGap, string>> = {
+  none: '0px',
+  compact: '8px',
+  normal: '18px',
+};
 
 export interface ComicPreferences {
   readonly mode: ComicReadingMode;
@@ -15,6 +39,10 @@ export interface ComicPreferences {
   readonly cropMargins: boolean;
   /** 双页配对偏移一页（封面不独占）；缺省 false = 封面独占（现状默认）。 */
   readonly spreadOffset: boolean;
+  /** 条漫连续滚动版心最大宽度（R7）；缺省 wide (960px) 避免宽屏过度放大。 */
+  readonly stripWidth: ComicStripWidth;
+  /** 条漫页间缝隙（R7）；缺省 none (无缝拼接)。 */
+  readonly stripGap: ComicStripGap;
 }
 
 export type ComicSpreadPreferences = Pick<ComicPreferences, 'mode' | 'spread'> & {
@@ -50,6 +78,8 @@ export function defaultComicPreferences(
     fit: 'screen',
     cropMargins: false,
     spreadOffset: false,
+    stripWidth: 'wide',
+    stripGap: 'none',
   };
 }
 
@@ -78,6 +108,8 @@ export function parseComicPreferences(
     fit: parseFit(value),
     cropMargins: value.cropMargins === true,
     spreadOffset: value.spreadOffset === true,
+    stripWidth: parseStripWidth(value.stripWidth),
+    stripGap: parseStripGap(value.stripGap),
   };
 }
 
@@ -302,7 +334,23 @@ function normalizeComicPreferences(preferences: ComicPreferences): ComicPreferen
     fit: parseFit({ fit: preferences.fit }),
     cropMargins: preferences.cropMargins === true,
     spreadOffset: preferences.spreadOffset === true,
+    stripWidth: parseStripWidth(preferences.stripWidth),
+    stripGap: parseStripGap(preferences.stripGap),
   };
+}
+
+function parseStripWidth(value: unknown): ComicStripWidth {
+  if (value === 'full' || value === 'wide' || value === 'medium' || value === 'narrow') {
+    return value;
+  }
+  return 'wide';
+}
+
+function parseStripGap(value: unknown): ComicStripGap {
+  if (value === 'none' || value === 'compact' || value === 'normal') {
+    return value;
+  }
+  return 'none';
 }
 
 function readStoredObject(raw: string | null | undefined): Record<string, unknown> | null {

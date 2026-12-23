@@ -565,7 +565,8 @@
 }
 
 .lightink-reader-type-font,
-.lightink-reader-type-mode {
+.lightink-reader-type-mode,
+.lightink-reader-type-seg-btn {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -608,7 +609,8 @@
 }
 
 .lightink-reader-type-font.is-active,
-.lightink-reader-type-mode.is-active {
+.lightink-reader-type-mode.is-active,
+.lightink-reader-type-seg-btn.is-active {
   background: var(--lightink-reader-seg-active);
   box-shadow: var(--lightink-reader-seg-shadow);
   color: var(--lightink-fg);
@@ -823,13 +825,74 @@
 }
 
 .lightink-reader-type-comic-choice {
-  min-height: 2.4rem;
-  padding: 0.4rem 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.32rem;
+  min-height: 2.2rem;
+  padding: 0.35rem 0.7rem;
   border: 1px solid color-mix(in srgb, var(--lightink-border) 80%, transparent);
   border-radius: 999px;
   background: color-mix(in srgb, var(--lightink-fg) 3%, var(--lightink-bg-elevated));
   color: var(--lightink-muted);
   cursor: pointer;
+}
+
+.lightink-reader-type-comic-icon {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex: 0 0 auto;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* R6：PDF 排版面板控件（缩放步进/百分比复位、视图、旋转 90°）。 */
+.lightink-reader-pdf-zoom-row {
+  display: grid;
+  grid-template-columns: 2.4rem minmax(0, 1fr) 2.4rem;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.4rem;
+}
+
+.lightink-reader-pdf-zoom-percent {
+  min-height: 2.1rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 78%, transparent);
+  border-radius: var(--lightink-radius-control);
+  background: color-mix(in srgb, var(--lightink-fg) 4%, var(--lightink-bg-elevated));
+  color: var(--lightink-fg);
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.lightink-reader-pdf-zoom-percent:hover,
+.lightink-reader-pdf-rotate-btn:hover {
+  background: color-mix(in srgb, var(--lightink-fg) 8%, var(--lightink-bg-elevated));
+}
+
+.lightink-reader-pdf-rotate-btn {
+  width: 100%;
+  min-height: 2rem;
+  margin-top: 0.4rem;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 78%, transparent);
+  border-radius: var(--lightink-radius-control);
+  background: color-mix(in srgb, var(--lightink-fg) 4%, var(--lightink-bg-elevated));
+  color: var(--lightink-fg);
+  font-size: 0.76rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.lightink-reader-type-segmented .lightink-reader-type-seg-btn {
+  min-height: 1.95rem;
+  font-size: 0.73rem;
 }
 
 .lightink-reader-type-comic-choice.is-active {
@@ -1291,12 +1354,25 @@
   font-size: 0.9375rem;
 }
 
-/* 当前章节：accent 左竖条 + 着色加粗 + 轻染背景（不再是整块灰底）。 */
+/* 当前章节：accent 左直边竖条 + 着色加粗 + 轻染背景（用 ::before 替代 inset box-shadow，消除圆弧畸变）。 */
 .lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-toc-item.is-current {
+  position: relative;
   background: color-mix(in srgb, var(--lightink-accent) 9%, transparent);
   color: var(--lightink-accent);
   font-weight: 600;
-  box-shadow: inset 3px 0 0 var(--lightink-accent);
+  box-shadow: none;
+}
+
+.lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-toc-item.is-current::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--lightink-accent);
+  pointer-events: none;
 }
 
 .lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-toc-modes {

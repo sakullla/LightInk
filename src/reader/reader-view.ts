@@ -36,6 +36,7 @@ import { CONCEAL_PAGE_BACKGROUND_EVENT } from '../conceal/conceal-controller.js'
 import { ParseError, type ReaderContent } from './formats/types.js';
 import { sanitizeReaderCss } from './sanitize-css.js';
 import { escapeHtml } from './html-escape.js';
+import type { Locator } from './annotations.js';
 import type { AnnotationOutputRequest } from './annotation-output.js';
 import { createReaderSessionSearch } from './session/session-search.js';
 import type {
@@ -170,6 +171,19 @@ export interface ReaderViewDeps {
    * 按钮（与 search deps 缺省同模式）。
    */
   exportAnnotations?: (payload: AnnotationOutputRequest) => void | Promise<void>;
+  /** R10：提供当前书可移植 ID（如 managed:<sha256> / item.id），用于生成无本机路径的回跳深链。 */
+  bookId?: () => string | null;
+  /** R9：伴读分屏是否激活（影响划选「插入引用」显示与沉浸单击防误触）。 */
+  isCompanionActive?: () => boolean;
+  /** R9/R10：伴读划选「插入引用」回调，将引用块与回跳深链追加至右侧伴读笔记。 */
+  onInsertCompanionQuote?: (payload: {
+    readonly quote: string;
+    readonly locator: Locator;
+    readonly bookId: string | null;
+    readonly bookTitle: string;
+    readonly locationLabel: string | null;
+    readonly markdown: string;
+  }) => void;
 }
 
 /**
@@ -280,7 +294,7 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
   ctx.advanceReading = (direction: 1 | -1, navKey?: string): boolean => {
     ctx.history.cancel();
     const moved = ctx.sessionNavigation.advance(direction, navKey);
-    if (moved && ctx.flowIsPaginated() && !ctx.chrome.isExternalOverlayOpen()) {
+    if (moved && readerChromeTouchMode() && ctx.flowIsPaginated() && !ctx.chrome.isExternalOverlayOpen()) {
       ctx.readerChrome?.dismiss();
     }
     return moved;
@@ -315,7 +329,31 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
     // 必须重算（透明模式下应为 transparent），复用主题重涂路径。
     document.addEventListener(CONCEAL_PAGE_BACKGROUND_EVENT, ctx.chrome.onThemeChange);
   }
+  // R8：窗口失焦/隐藏切后台时暂停阅读时长计时并立即落盘，避免后台挂机虚增时长。
+  const onVisibilityChange = (): void => {
+    if (ctx.destroyed) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      ctx.sessionProgress.pauseTiming();
+    } else if (ctx.sessionAnnotation.tabActive()) {
+      ctx.sessionProgress.resumeTiming();
+    }
+  };
+  const onWindowBlur = (): void => {
+    if (ctx.destroyed) return;
+    ctx.sessionProgress.pauseTiming();
+  };
+  const onWindowFocus = (): void => {
+    if (ctx.destroyed) return;
+    if (ctx.sessionAnnotation.tabActive() && (typeof document === 'undefined' || !document.hidden)) {
+      ctx.sessionProgress.resumeTiming();
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
   if (typeof window !== 'undefined') {
+    window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('focus', onWindowFocus);
     window.addEventListener('resize', ctx.zoom.onWindowResize);
     window.visualViewport?.addEventListener('resize', ctx.zoom.onWindowResize);
   }
@@ -354,6 +392,24 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
       ctx.chrome.dismissReaderOverlayStep()
     ) {
       event.preventDefault();
+      return;
+    }
+    // R8：快捷键 F（非输入态、无修饰键）显式切换沉浸阅读模式（文本 / PDF / 漫画统一）。
+    if (
+      !event.isComposing &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !pagingShouldIgnoreTarget(event.target) &&
+      (event.key === 'f' || event.key === 'F')
+    ) {
+      event.preventDefault();
+      if (ctx.cbzHandle !== null) {
+        ctx.cbzHandle.toggleChrome?.();
+      } else {
+        ctx.readerChrome?.toggle();
+        ctx.chrome.syncChromeRevealAttr();
+      }
       return;
     }
     if (
@@ -617,11 +673,16 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
       layoutRootObserver?.disconnect();
       ctx.zoom.cancelViewportRefresh();
       if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         document.removeEventListener('keydown', ctx.chrome.onDocumentEscapeCapture, true);
         document.removeEventListener('lightink:font-scale', ctx.zoom.onFontScaleChange);
         document.removeEventListener('lightink:pdf-user-zoom', ctx.zoom.onPdfUserZoom);
         document.removeEventListener('lightink:theme-change', ctx.chrome.onThemeChange);
         document.removeEventListener(CONCEAL_PAGE_BACKGROUND_EVENT, ctx.chrome.onThemeChange);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('blur', onWindowBlur);
+        window.removeEventListener('focus', onWindowFocus);
       }
       ctx.annotation.closeOpenNoteDialog();
       ctx.dom.setReaderPhase('destroyed', true);
@@ -665,6 +726,12 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
     adjustDisplayScale: (action: 'in' | 'out' | 'reset') => ctx.zoom.applyDisplayScale(action),
     getOutline: () => ctx.readerOutline,
     jumpToOutlineItem: (item) => ctx.jumpToOutlineItem(item),
+    jumpToLocator: (locator, options) => ctx.annotation.jumpToLocator(locator, options),
+    flushReadingStats: () => ctx.sessionProgress.flush(),
+    setCompanionActive: (active: boolean) => {
+      ctx.companionActive = active;
+      ctx.selectionToolbar?.setCompanionEnabled(active);
+    },
     isAnnotationEnabled: () => ctx.sessionAnnotation.enabled(),
     getExportHtml: async (mode = 'blob') => {
       if (ctx.exportChapters.length === 0) {

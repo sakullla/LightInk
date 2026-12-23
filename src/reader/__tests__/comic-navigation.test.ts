@@ -265,7 +265,7 @@ describe('comic scrub bubble', () => {
     await handle.destroy();
   });
 
-  it('suspends chrome auto-hide while dragging and reschedules on release', async () => {
+  it('keeps chrome visible during and after scrubbing without forced auto-hide (R8)', async () => {
     const { container, handle } = await renderComic(6, {
       mode: 'strip',
       direction: 'ltr',
@@ -283,14 +283,14 @@ describe('comic scrub bubble', () => {
       slider.dispatchEvent(new Event('input'));
       slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
       vi.advanceTimersByTime(6000);
-      expect(container.dataset.comicChrome).toBe('hidden');
+      expect(container.dataset.comicChrome).toBe('visible');
     } finally {
       vi.useRealTimers();
     }
     await handle.destroy();
   });
 
-  it('hides bubble and resumes chrome auto-hide when pointer is released outside the slider track', async () => {
+  it('hides bubble cleanly when pointer is released outside the slider track or chrome hides', async () => {
     const { container, handle } = await renderComic(6, {
       mode: 'strip',
       direction: 'ltr',
@@ -305,7 +305,7 @@ describe('comic scrub bubble', () => {
     const bubble = bubbleOf(container);
     vi.useFakeTimers();
     try {
-      // 1. Off-track window pointerup finishes scrubbing and resumes auto-hide.
+      // 1. Off-track window pointerup finishes scrubbing and hides bubble.
       slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       expect(bubble.hidden).toBe(false);
       vi.advanceTimersByTime(6000);
@@ -313,48 +313,34 @@ describe('comic scrub bubble', () => {
 
       window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
       expect(bubble.hidden).toBe(true);
-      vi.advanceTimersByTime(3000);
-      expect(container.dataset.comicChrome).toBe('hidden');
+      expect(container.dataset.comicChrome).toBe('visible');
 
       // 2. Off-track window pointercancel also finishes scrubbing.
-      container.dispatchEvent(new MouseEvent('click', { clientX: 500, clientY: 400, bubbles: true }));
-      expect(container.dataset.comicChrome).toBe('visible');
       slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       expect(bubble.hidden).toBe(false);
       window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
       expect(bubble.hidden).toBe(true);
-      vi.advanceTimersByTime(3000);
-      expect(container.dataset.comicChrome).toBe('hidden');
 
       // 3. Slider change and blur also reset scrubbing even if pointerup never arrives.
-      container.dispatchEvent(new MouseEvent('click', { clientX: 500, clientY: 400, bubbles: true }));
       slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       slider.value = '3';
       slider.dispatchEvent(new Event('change'));
       expect(bubble.hidden).toBe(true);
-      vi.advanceTimersByTime(3000);
-      expect(container.dataset.comicChrome).toBe('hidden');
 
-      container.dispatchEvent(new MouseEvent('click', { clientX: 500, clientY: 400, bubbles: true }));
       slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       slider.dispatchEvent(new FocusEvent('blur'));
       expect(bubble.hidden).toBe(true);
-      vi.advanceTimersByTime(3000);
-      expect(container.dataset.comicChrome).toBe('hidden');
 
       // 4. hideChrome during an active drag resets scrubbing and hides the bubble.
-      container.dispatchEvent(new MouseEvent('click', { clientX: 500, clientY: 400, bubbles: true }));
       slider.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       expect(bubble.hidden).toBe(false);
       expect(handle.hideChrome()).toBe(true);
       expect(container.dataset.comicChrome).toBe('hidden');
       expect(bubble.hidden).toBe(true);
 
-      // Subsequent reveal is not permanently stuck by stale scrubbing state.
+      // Subsequent center click reveals chrome cleanly.
       container.dispatchEvent(new MouseEvent('click', { clientX: 500, clientY: 400, bubbles: true }));
       expect(container.dataset.comicChrome).toBe('visible');
-      vi.advanceTimersByTime(3000);
-      expect(container.dataset.comicChrome).toBe('hidden');
     } finally {
       vi.useRealTimers();
     }

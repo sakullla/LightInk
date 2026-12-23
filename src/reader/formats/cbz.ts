@@ -68,6 +68,7 @@ import {
   revealChrome,
   scheduleChromeHide,
   setChromeVisible,
+  setComicProgressBanner,
   syncComicBookmarkButton,
   updateToolbar,
 } from '../comic/comic-chrome.js';
@@ -157,6 +158,8 @@ export interface CbzRenderHandle {
   previousPage(): boolean;
   setPreferences(patch: ComicPreferencesPatch): void;
   hideChrome(): boolean;
+  /** R8：切换漫画沉浸态（返回切换后是否处于可见态）。 */
+  toggleChrome?(): boolean;
   adjustZoom(action: 'in' | 'out' | 'reset'): void;
   /**
    * T4（ADR-6）：打开页码跳转对话框（与顶栏 pageButton 同入口，G 键消费）。
@@ -288,6 +291,17 @@ function mergeComicPreferences(
       patch.spreadOffset === true || patch.spreadOffset === false
         ? patch.spreadOffset
         : current.spreadOffset,
+    stripWidth:
+      patch.stripWidth === 'full' ||
+      patch.stripWidth === 'wide' ||
+      patch.stripWidth === 'medium' ||
+      patch.stripWidth === 'narrow'
+        ? patch.stripWidth
+        : current.stripWidth,
+    stripGap:
+      patch.stripGap === 'none' || patch.stripGap === 'compact' || patch.stripGap === 'normal'
+        ? patch.stripGap
+        : current.stripGap,
   };
 }
 
@@ -542,6 +556,11 @@ export async function renderCbzInto(
       bookmarkButton: dom.bookmarkButton,
       bookmarksButton: dom.bookmarksButton,
       typographyButton: dom.typographyButton,
+      immersiveButton: dom.immersiveButton,
+      progressBanner: dom.progressBanner,
+      progressLabel: dom.progressLabel,
+      progressFill: dom.progressFill,
+      loadingBannerTimer: null,
       directionBadge: dom.directionBadge,
       pagesRoot: dom.pagesRoot,
       scroller: dom.pagesRoot,
@@ -617,6 +636,31 @@ export async function renderCbzInto(
       lastTap: null,
     };
 
+    // R7：固实 RAR/7z 顺序解码进度同步到画布内轻量进度条（跨桌面与触屏一致）。
+    const onProviderProgress = (progress: ArchiveReadProgress): void => {
+      if (session.destroyed) return;
+      if (progress.phase === 'sequential' && progress.currentEntry < progress.targetEntry) {
+        const current = progress.currentEntry + 1;
+        const target = Math.max(1, progress.targetEntry + 1);
+        const chinese = session.labels.paged === '横向翻页';
+        setComicProgressBanner(session, {
+          label: chinese
+            ? `正在解码归档 ${current} / ${target}…`
+            : `Decoding archive ${current} / ${target}…`,
+          percent: Math.round((current / target) * 100),
+        });
+      } else {
+        setComicProgressBanner(session, null);
+      }
+    };
+    for (const provider of openedProviders) {
+      const unsubscribe = provider.subscribeProgress?.(onProviderProgress);
+      if (unsubscribe !== undefined) unsubscribeProgress.push(unsubscribe);
+    }
+
+    session.immersiveButton.addEventListener('click', () => {
+      setChromeVisible(session, !session.chromeVisible);
+    });
     const slots = session.slots;
     for (const [index, page] of images.entries()) {
       const slot = createComicSlot(session, page, index);
@@ -810,6 +854,10 @@ export async function renderCbzInto(
       cancelZoomRasterCommit(session); // 停顿提交定时器随销毁取消
       unpinZoomRaster(session); // 钉住的内联几何对称摘除
       if (session.chromeTimer !== null) clearTimeout(session.chromeTimer);
+      if (session.loadingBannerTimer !== null) {
+        clearTimeout(session.loadingBannerTimer);
+        session.loadingBannerTimer = null;
+      }
       cancelPendingTap(session);
       resetDragTurn(session); // 在飞缓动帧、邻居槽、transform 对称清理
       try {
@@ -913,6 +961,20 @@ export async function renderCbzInto(
         scrubNav.reset();
         setChromeVisible(session, false);
         return true;
+      },
+      toggleChrome() {
+        if (pageJump.isOpen()) {
+          pageJump.close();
+          return session.chromeVisible;
+        }
+        const next = !session.chromeVisible;
+        if (!next) {
+          hoveredChromeParts.clear();
+          session.chromeHovered = false;
+          scrubNav.reset();
+        }
+        setChromeVisible(session, next);
+        return next;
       },
       adjustZoom(action) {
         if (action === 'reset') {

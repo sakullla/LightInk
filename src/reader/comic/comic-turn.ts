@@ -15,7 +15,7 @@ import {
   type ReaderPageTurnEffect,
 } from '../reader-prefs.js';
 import { comicLayoutSpreadPrefs, type ComicSession } from './comic-session.js';
-import { loadPage, syncComicPageLoading } from './comic-pages.js';
+import { loadPage, syncComicLoadingBanner, syncComicPageLoading } from './comic-pages.js';
 import { refreshCacheWindow } from './comic-cache.js';
 import { applySlotFit } from './comic-layout.js';
 import { commitZoomRaster, unpinZoomRaster } from './comic-zoom.js';
@@ -166,6 +166,7 @@ export function showPagedSpread(
     pagesRoot.scrollTop = 0;
     pagesRoot.scrollLeft = 0;
     commitZoomRaster(session); // 放大中的换屏落位后，新 spread 以布局尺寸承接放大
+    syncComicLoadingBanner(session);
     return entering;
   };
   const commit = (): void => {
@@ -248,6 +249,7 @@ export function showPagedSpread(
     commit();
     return;
   }
+  syncComicLoadingBanner(session);
   const holdDeadline = new Promise<void>((resolve) => {
     setTimeout(resolve, COMIC_TURN_HOLD_MS);
   });

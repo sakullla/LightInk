@@ -20,7 +20,6 @@ import {
   type ComicSession,
 } from './comic-session.js';
 import {
-  revealChrome,
   scheduleChromeHide,
   setChromeVisible,
   updateToolbar,
@@ -136,7 +135,7 @@ function syncCurrentPage(session: ComicSession): void {
 }
 
 export function createComicGestureHandlers(session: ComicSession): ComicGestureHandlers {
-  const { container, chrome, pagesRoot } = session;
+  const { container, pagesRoot } = session;
 
   const onSurfaceClick = (event: MouseEvent): void => {
     if (!(event.target instanceof Element)) return;
@@ -338,17 +337,8 @@ export function createComicGestureHandlers(session: ComicSession): ComicGestureH
     }
   };
 
-  const onHoverPointerMove = (event: PointerEvent): void => {
-    if (event.pointerType === 'touch') return;
-    const target = event.target;
-    if (target instanceof Element && chrome.contains(target)) {
-      revealChrome(session);
-      return;
-    }
-    const rect = container.getBoundingClientRect();
-    if (rect.height < 8) return;
-    const y = event.clientY - rect.top;
-    if (y <= 72 || y >= rect.height - 96) revealChrome(session);
+  const onHoverPointerMove = (_event: PointerEvent): void => {
+    // R8: disable edge-hover auto-reveal; chrome toggles via center click, F, or topbar button.
   };
 
   const stopChromeBubble = (event: Event): void => event.stopPropagation();

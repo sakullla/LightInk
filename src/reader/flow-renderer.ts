@@ -76,7 +76,10 @@ import {
   READER_TYPOGRAPHY_VARS,
   applyReaderTypography,
   loadReaderTypography,
+  normalizePageMargin,
+  normalizeParagraphSpacing,
   normalizeReaderTypography,
+  normalizeTextAlign,
   readerTypographyFontSizePx,
   resolveReaderFontFamily,
   type ReaderTypography,
@@ -131,16 +134,79 @@ body {
   line-height: var(--lightink-reader-line-height, 1.8);
   -webkit-touch-callout: none;
 }
-p { margin: 0 0 0.55em; }
-h1, h2, h3 {
+/* R5 受控覆盖出版商正文样式：p/li/dd/blockquote 稳定响应用户的字号、行距、
+   段间距、首行缩进与对齐偏好，同时显式保护标题、代码、表格与插图结构。 */
+body p,
+body li,
+body dd,
+body blockquote {
+  font-family: var(--lightink-reader-font-family, inherit) !important;
+  font-size: 1em !important;
+  line-height: var(--lightink-reader-line-height, 1.8) !important;
+}
+body p {
+  margin-top: 0 !important;
+  margin-bottom: var(--lightink-reader-paragraph-spacing, 0.65em) !important;
+  text-align: var(--lightink-reader-text-align, left) !important;
+  text-indent: var(--lightink-reader-text-indent, 0) !important;
+}
+body li,
+body dd {
+  margin-bottom: calc(var(--lightink-reader-paragraph-spacing, 0.65em) * 0.6);
+  text-align: var(--lightink-reader-text-align, left);
+}
+body blockquote {
+  margin: 0.9em 0;
+  padding-left: 1em;
+  border-left: 2px solid color-mix(in srgb, currentColor 24%, transparent);
+  text-align: var(--lightink-reader-text-align, left);
+}
+p:has(> img:only-child),
+p:has(> svg:only-child),
+figure p,
+figcaption {
+  text-indent: 0 !important;
+  text-align: center !important;
+}
+h1, h2, h3, h4, h5, h6 {
   font-weight: 600;
   line-height: 1.35;
   text-align: center;
-  text-indent: 0;
+  text-indent: 0 !important;
 }
 h1 { font-size: 1.18em; margin: 1.8em 0 1em; }
 h2 { font-size: 1.06em; margin: 1.6em 0 0.85em; }
 h3 { font-size: 1em; margin: 1.4em 0 0.7em; }
+pre, code, kbd, samp {
+  font-family: var(--lightink-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace) !important;
+  text-indent: 0 !important;
+  text-align: left !important;
+}
+pre code {
+  font-size: 0.92em !important;
+  line-height: 1.55 !important;
+}
+table, th, td {
+  text-indent: 0 !important;
+}
+@keyframes lightink-reader-jump-pulse {
+  0% {
+    background-color: color-mix(in srgb, var(--lightink-accent, #9a5828) 46%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--lightink-accent, #9a5828) 55%, transparent);
+  }
+  70% {
+    background-color: color-mix(in srgb, var(--lightink-accent, #9a5828) 24%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--lightink-accent, #9a5828) 30%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+.lightink-reader-jump-pulse {
+  border-radius: 3px;
+  animation: lightink-reader-jump-pulse 1.8s ease-out both;
+}
 html[data-reading-layout='scroll'],
 html[data-reading-layout='scroll'] body {
   box-sizing: border-box;
@@ -659,6 +725,20 @@ function resolveReaderTypography(root: HTMLElement): ReaderTypography {
   const computed = getComputedStyle(root);
   const read = (name: string): string =>
     inline.getPropertyValue(name).trim() || computed.getPropertyValue(name).trim();
+  const indentRaw = read(READER_TYPOGRAPHY_VARS.textIndent);
+  const spacingPresetRaw = read(READER_TYPOGRAPHY_VARS.paragraphSpacingPreset);
+  const spacingRaw = read(READER_TYPOGRAPHY_VARS.paragraphSpacing);
+  const paragraphSpacing =
+    spacingPresetRaw !== ''
+      ? normalizeParagraphSpacing(spacingPresetRaw)
+      : spacingRaw === '0.35em'
+        ? 'compact'
+        : spacingRaw === '1em'
+          ? 'relaxed'
+          : spacingRaw === '1.4em'
+            ? 'loose'
+            : undefined;
+  const pageMarginRaw = read(READER_TYPOGRAPHY_VARS.pageMargin) || root.dataset.readerPageMargin || '';
   return normalizeReaderTypography({
     fontFamily: read(READER_TYPOGRAPHY_VARS.fontFamily) || undefined,
     fontScaleStep: Number.parseFloat(read(READER_TYPOGRAPHY_VARS.fontScale)),
@@ -666,6 +746,12 @@ function resolveReaderTypography(root: HTMLElement): ReaderTypography {
     measureRem: Number.parseFloat(
       read(READER_TYPOGRAPHY_VARS.measureRem) || read(READER_TYPOGRAPHY_VARS.measure),
     ),
+    paragraphSpacing,
+    textIndent: indentRaw !== '' ? indentRaw !== '0' && indentRaw !== '0px' && indentRaw !== '0em' : undefined,
+    textAlign: read(READER_TYPOGRAPHY_VARS.textAlign)
+      ? normalizeTextAlign(read(READER_TYPOGRAPHY_VARS.textAlign))
+      : undefined,
+    pageMargin: pageMarginRaw !== '' ? normalizePageMargin(pageMarginRaw) : undefined,
   });
 }
 
@@ -999,13 +1085,14 @@ function resolveFlowPageSpread(
         ? Math.min(viewport.width, containerWidth)
         : viewport.width;
   const pageWidth = compact ? resolveReaderVisualPageWidth(root) : desktopPageWidth;
-  const pad = readerPageInnerPadPx(viewport.fontPx, compact);
+  const typography = resolveReaderTypography(root);
+  const pad = readerPageInnerPadPx(viewport.fontPx, compact, typography.pageMargin);
   const widthUsable = Number.isFinite(pageWidth) && pageWidth > 1;
   const innerWidth = widthUsable ? Math.max(1, pageWidth - pad * 2) : Number.NaN;
   const layout = readerFlowSpreadFromTypography(
     innerWidth,
     viewport.fontPx,
-    resolveReaderTypography(root),
+    typography,
     compact,
   );
   return { compact, pageWidth, innerWidth, widthUsable, pad, layout };
@@ -1027,6 +1114,7 @@ export function applyFlowTypography(
   const ink = computed.color || computed.getPropertyValue('--lightink-fg').trim() || 'inherit';
   const selection = computed.getPropertyValue('--lightink-selection').trim();
   const accent = computed.getPropertyValue('--lightink-accent').trim();
+  const monoFont = computed.getPropertyValue('--lightink-font-mono').trim();
   applyReaderTypography(frameDocument.documentElement, typography);
   frameDocument.documentElement.style.setProperty('--lightink-bg', paper);
   frameDocument.documentElement.style.setProperty('--lightink-fg', ink);
@@ -1035,6 +1123,9 @@ export function applyFlowTypography(
   }
   if (accent !== '') {
     frameDocument.documentElement.style.setProperty('--lightink-accent', accent);
+  }
+  if (monoFont !== '') {
+    frameDocument.documentElement.style.setProperty('--lightink-font-mono', monoFont);
   }
   frameDocument.documentElement.style.background = paper;
   frameDocument.documentElement.style.color = ink;
@@ -1322,6 +1413,8 @@ export interface FlowRendererHooks {
   /** 帧内快捷键 `[` / `]` 直达上一章 / 下一章。 */
   goToPrevChapter?(): boolean;
   goToNextChapter?(): boolean;
+  /** R8：帧内快捷键 `F` 显式切换沉浸阅读模式。 */
+  toggleImmersive?(): void;
   /** 流式滚动容器（帧内滚动模式 wheel 转发目标，reader-view flowScrollContainer）。 */
   scrollContainer(): HTMLElement;
   /** iframe 内指针移动：映射到宿主坐标后揭示顶栏（图片挡住宿主 pointermove）。 */
@@ -2492,6 +2585,18 @@ export function createFlowRenderer(
             if (moved) {
               event.preventDefault();
             }
+            return;
+          }
+          if (
+            !event.isComposing &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            !pagingShouldIgnoreTarget(event.target) &&
+            (event.key === 'f' || event.key === 'F')
+          ) {
+            event.preventDefault();
+            hooks.toggleImmersive?.();
             return;
           }
           if (!event.ctrlKey && !event.metaKey && !event.altKey && isReadingNavKey(event.key)) {

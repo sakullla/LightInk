@@ -140,7 +140,7 @@ describe('selection-toolbar SVG 图标（T2 / R16）', () => {
     const rect = { left: 100, top: 100, width: 80, height: 20 };
     toolbar.showAt(rect, { canRemoveHighlight: false });
     const hidden = toolbar.element.querySelectorAll<HTMLButtonElement>('button[hidden]');
-    expect(hidden).toHaveLength(4);
+    expect(hidden).toHaveLength(5);
     hidden.forEach((button) => {
       expect(button.disabled).toBe(true);
       button.click();
@@ -148,9 +148,15 @@ describe('selection-toolbar SVG 图标（T2 / R16）', () => {
     expect(dispatched).toEqual([]);
     toolbar.setAiAssistEnabled(true);
     toolbar.setAiTranslateEnabled(true);
+    expect(toolbar.element.querySelectorAll('button[hidden]')).toHaveLength(2);
+    toolbar.setCompanionEnabled(true);
     expect(toolbar.element.querySelectorAll('button[hidden]')).toHaveLength(1);
-    toolbar.showAt(rect, { canRemoveHighlight: true });
+    toolbar.showAt(rect, { canRemoveHighlight: true, companionEnabled: true });
     expect(toolbar.element.querySelectorAll('button[hidden], button:disabled')).toHaveLength(0);
+    toolbar.element
+      .querySelector<HTMLButtonElement>('.lightink-reader-selection-action--insertQuote')!
+      .click();
+    expect(dispatched).toEqual(['insertQuote']);
     toolbar.destroy();
   });
 

@@ -285,6 +285,7 @@ export function setupReaderPagedStage(ctx: ReaderViewContext): ReaderPagedStageS
     ctx.annotation.ensureSelectionToolbar();
     ctx.selectionToolbar?.showAt(rect, {
       canRemoveHighlight: existingMark !== null,
+      companionEnabled: ctx.companionActive || ctx.deps.isCompanionActive?.() === true,
     });
     ctx.annotation.setSelectionToolbarOpen(true);
   };
@@ -493,7 +494,9 @@ export function setupReaderPagedStage(ctx: ReaderViewContext): ReaderPagedStageS
       if (ext === 'pdf') {
         if (pageSource === null) throw new ParseError('PDF 字节源不可用');
         stagedHost.dataset.readerFormat = 'pdf';
-        const pdf = await renderPdfInto(pageSource, stagedHost, signal);
+        const pdf = await renderPdfInto(pageSource, stagedHost, signal, {
+          preferenceStorage: ctx.preferenceStorage,
+        });
         // 页渲染器接管字节源（随句柄 destroy 关闭）。
         if (context.remote.source !== null) {
           context.remote.release();

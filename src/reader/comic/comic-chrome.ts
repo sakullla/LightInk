@@ -14,20 +14,58 @@ import type { CbzRenderOptions, ComicToolbarLabels } from '../formats/cbz.js';
 import { syncSystemBarsVisible } from '../system-bars.js';
 import { comicLayoutSpreadPrefs, type ComicSession } from './comic-session.js';
 
-const COMIC_CHROME_IDLE_MS = 2800;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+const COMIC_CHIP_ICONS: Readonly<Record<string, string>> = {
+  paged:
+    '<rect x="3" y="5" width="8" height="14" rx="1.2" /><rect x="13" y="5" width="8" height="14" rx="1.2" />',
+  strip:
+    '<rect x="6" y="3" width="12" height="5" rx="1" /><rect x="6" y="10" width="12" height="5" rx="1" /><rect x="6" y="17" width="12" height="4" rx="1" />',
+  ltr: '<path d="M5 12h14m-5-5 5 5-5 5" />',
+  rtl: '<path d="M19 12H5m5-5-5 5 5 5" />',
+  single: '<rect x="6" y="4" width="12" height="16" rx="1.5" />',
+  double: '<rect x="3" y="5" width="8" height="14" rx="1.2" /><rect x="13" y="5" width="8" height="14" rx="1.2" />',
+  auto: '<rect x="3" y="6" width="10" height="12" rx="1.2" /><path d="M16 9h5M16 12h5M16 15h3" />',
+  offset: '<rect x="4" y="6" width="7" height="12" rx="1" /><rect x="13" y="4" width="7" height="12" rx="1" />',
+  fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />',
+  crop: '<path d="M6 3v12a3 3 0 0 0 3 3h12M3 6h12a3 3 0 0 1 3 3v12" />',
+};
 
 function toolbarButton(
   symbol: string,
   label: string,
   className = '',
+  iconKey?: keyof typeof COMIC_CHIP_ICONS,
 ): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = `lightink-reader-comic-tool ${className}`.trim();
-  button.textContent = symbol;
+  if (iconKey !== undefined && COMIC_CHIP_ICONS[iconKey] !== undefined) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    svg.classList.add('lightink-reader-comic-chip-icon');
+    svg.innerHTML = COMIC_CHIP_ICONS[iconKey]!;
+    const text = document.createElement('span');
+    text.className = 'lightink-reader-comic-chip-label';
+    text.textContent = symbol;
+    button.append(svg, text);
+  } else {
+    button.textContent = symbol;
+  }
   button.title = label;
   button.setAttribute('aria-label', label);
   return button;
+}
+
+function setChipButtonText(button: HTMLButtonElement, text: string): void {
+  const label = button.querySelector<HTMLElement>('.lightink-reader-comic-chip-label');
+  if (label !== null) {
+    label.textContent = text;
+  } else {
+    button.textContent = text;
+  }
 }
 
 function comicTitle(metadata: ComicMetadata, fallback: string): string {
@@ -63,6 +101,12 @@ export interface ComicChromeDom {
   readonly bookmarksButton: HTMLButtonElement;
   /** 顶栏排版/阅读设置入口（与文字/PDF 阅读器一致，位于书签列表之后）。 */
   readonly typographyButton: HTMLButtonElement;
+  /** R8 顶栏显式沉浸模式按钮。 */
+  readonly immersiveButton: HTMLButtonElement;
+  /** R7 画布内轻量加载/固实解码进度条。 */
+  readonly progressBanner: HTMLElement;
+  readonly progressLabel: HTMLElement;
+  readonly progressFill: HTMLElement;
   /** 标题行内的阅读方向徽标（ui-redesign §3.9）：RTL 才显示，updateToolbar 同步。 */
   readonly directionBadge: HTMLElement;
   readonly pagesRoot: HTMLElement;
@@ -171,6 +215,27 @@ export function buildComicChrome(
     labels.typography ?? (chineseChrome ? '排版' : 'Typography'),
     'lightink-reader-comic-typography',
   );
+  // R8 显式沉浸开关：桌面不强行自动隐栏，点击进入/退出纯净暗室观图态。
+  const immersiveButton = toolbarButton(
+    '',
+    labels.toggleChrome,
+    'lightink-reader-comic-immersive',
+  );
+  immersiveButton.setAttribute('aria-pressed', 'false');
+  // R7 画布内轻量进度条：固实 RAR/7z 解码、内层归档展开或远程慢速加载反馈。
+  const progressBanner = document.createElement('div');
+  progressBanner.className = 'lightink-reader-comic-progress';
+  progressBanner.setAttribute('role', 'status');
+  progressBanner.setAttribute('aria-live', 'polite');
+  progressBanner.hidden = true;
+  const progressLabel = document.createElement('span');
+  progressLabel.className = 'lightink-reader-comic-progress-label';
+  const progressTrack = document.createElement('div');
+  progressTrack.className = 'lightink-reader-comic-progress-track';
+  const progressFill = document.createElement('div');
+  progressFill.className = 'lightink-reader-comic-progress-fill';
+  progressTrack.appendChild(progressFill);
+  progressBanner.append(progressLabel, progressTrack);
   const bottombar = document.createElement('div');
   bottombar.className = 'lightink-reader-comic-bottombar';
   bottombar.setAttribute('role', 'toolbar');
@@ -194,10 +259,11 @@ export function buildComicChrome(
     bookmarkButton,
     bookmarksButton,
     typographyButton,
+    immersiveButton,
   );
   bottombar.append(scrub, modes);
   chrome.append(topbar, bottombar);
-  container.append(chrome, pagesRoot);
+  container.append(chrome, pagesRoot, progressBanner);
 
   const previousButton = toolbarButton('‹', labels.previous, 'lightink-reader-comic-nav');
   const nextButton = toolbarButton('›', labels.next, 'lightink-reader-comic-nav');
@@ -211,22 +277,26 @@ export function buildComicChrome(
   const sliderWrap = document.createElement('div');
   sliderWrap.className = 'lightink-reader-comic-slider-wrap';
   sliderWrap.appendChild(pageSlider);
-  const chip = (visible: string, label: string): HTMLButtonElement =>
-    toolbarButton(visible, label, 'lightink-reader-comic-chip');
+  const chip = (
+    visible: string,
+    label: string,
+    iconKey?: keyof typeof COMIC_CHIP_ICONS,
+  ): HTMLButtonElement => toolbarButton(visible, label, 'lightink-reader-comic-chip', iconKey);
   const stripLabel = labels.strip ?? labels.vertical;
-  const verticalButton = chip(chineseChrome ? '连续' : 'Strip', stripLabel);
-  const pagedButton = chip(chineseChrome ? '翻页' : 'Pages', labels.paged);
-  const ltrButton = chip(chineseChrome ? '左到右' : 'LTR', labels.leftToRight);
-  const rtlButton = chip(chineseChrome ? '右到左' : 'RTL', labels.rightToLeft);
-  const singleButton = chip(chineseChrome ? '单页' : '1', labels.singlePage);
-  const doubleButton = chip(chineseChrome ? '双页' : '2', labels.doublePage);
-  const autoButton = chip(chineseChrome ? '自动' : 'Auto', labels.autoPage ?? labels.doublePage);
+  const verticalButton = chip(chineseChrome ? '连续' : 'Strip', stripLabel, 'strip');
+  const pagedButton = chip(chineseChrome ? '翻页' : 'Pages', labels.paged, 'paged');
+  const ltrButton = chip(chineseChrome ? '左到右' : 'LTR', labels.leftToRight, 'ltr');
+  const rtlButton = chip(chineseChrome ? '右到左' : 'RTL', labels.rightToLeft, 'rtl');
+  const singleButton = chip(chineseChrome ? '单页' : '1', labels.singlePage, 'single');
+  const doubleButton = chip(chineseChrome ? '双页' : '2', labels.doublePage, 'double');
+  const autoButton = chip(chineseChrome ? '自动' : 'Auto', labels.autoPage ?? labels.doublePage, 'auto');
   const offsetButton = chip(
     chineseChrome ? '偏移' : 'Offset',
     labels.spreadOffset ?? labels.doublePage,
+    'offset',
   );
-  const fitButton = chip(fitChipFor(labels, preferences.fit), fitLabelFor(labels, preferences.fit));
-  const cropButton = chip(chineseChrome ? '裁边' : 'Crop', labels.cropMargins);
+  const fitButton = chip(fitChipFor(labels, preferences.fit), fitLabelFor(labels, preferences.fit), 'fit');
+  const cropButton = chip(chineseChrome ? '裁边' : 'Crop', labels.cropMargins, 'crop');
   const group = (...buttons: HTMLButtonElement[]): HTMLDivElement => {
     const element = document.createElement('div');
     element.className = 'lightink-reader-comic-tool-group';
@@ -252,6 +322,10 @@ export function buildComicChrome(
     bookmarkButton,
     bookmarksButton,
     typographyButton,
+    immersiveButton,
+    progressBanner,
+    progressLabel,
+    progressFill,
     directionBadge,
     pagesRoot,
     scrubContainer: scrub,
@@ -295,7 +369,7 @@ export function updateToolbar(session: ComicSession): void {
   session.doubleButton.setAttribute('aria-pressed', String(preferences.spread === 'double'));
   session.autoButton.setAttribute('aria-pressed', String(preferences.spread === 'auto'));
   session.fitButton.removeAttribute('aria-pressed');
-  session.fitButton.textContent = fitChipFor(labels, preferences.fit);
+  setChipButtonText(session.fitButton, fitChipFor(labels, preferences.fit));
   session.fitButton.title = fitLabelFor(labels, preferences.fit);
   session.fitButton.setAttribute('aria-label', fitLabelFor(labels, preferences.fit));
   session.cropButton.setAttribute('aria-pressed', String(preferences.cropMargins));
@@ -377,6 +451,35 @@ export function isComicChromeHideSuspended(session: ComicSession): boolean {
   );
 }
 
+/** R7：更新或隐藏漫画画布内的轻量加载/固实解码进度条。 */
+export function setComicProgressBanner(
+  session: ComicSession,
+  state: { readonly label: string; readonly percent?: number | null } | null,
+): void {
+  if (session.destroyed) return;
+  if (session.loadingBannerTimer !== null) {
+    clearTimeout(session.loadingBannerTimer);
+    session.loadingBannerTimer = null;
+  }
+  if (state === null) {
+    session.progressBanner.hidden = true;
+    session.progressBanner.removeAttribute('data-indeterminate');
+    session.progressLabel.textContent = '';
+    session.progressFill.style.width = '0%';
+    return;
+  }
+  session.progressBanner.hidden = false;
+  session.progressLabel.textContent = state.label;
+  if (typeof state.percent === 'number' && Number.isFinite(state.percent)) {
+    const clamped = Math.min(100, Math.max(0, Math.round(state.percent)));
+    session.progressBanner.removeAttribute('data-indeterminate');
+    session.progressFill.style.width = `${clamped}%`;
+  } else {
+    session.progressBanner.dataset.indeterminate = 'true';
+    session.progressFill.style.width = '40%';
+  }
+}
+
 export function setChromeVisible(session: ComicSession, visible: boolean): void {
   const changed = session.chromeVisible !== visible;
   session.chromeVisible = visible;
@@ -391,6 +494,7 @@ export function setChromeVisible(session: ComicSession, visible: boolean): void 
     session.container.dataset.comicChrome = state;
   }
   session.chrome.setAttribute('aria-hidden', String(!visible));
+  session.immersiveButton?.setAttribute('aria-pressed', String(!visible));
   if (visible) {
     session.topbar.setAttribute('data-tauri-drag-region', '');
   } else {
@@ -399,34 +503,18 @@ export function setChromeVisible(session: ComicSession, visible: boolean): void 
   if (changed) notifyComicSystemBars(session, visible);
 }
 
-const chromeIdleArmed = new WeakSet<ComicSession>();
-
-/** 首页 loadPage 完成后再允许 2800ms 空闲隐藏；此前保持 chrome 可感知。 */
-export function armComicChromeIdle(session: ComicSession): void {
-  chromeIdleArmed.add(session);
-  scheduleChromeHide(session);
+/** R8：取消强制自动隐栏；由顶栏沉浸按钮、F 键或画布中央单击显式切换。 */
+export function armComicChromeIdle(_session: ComicSession): void {
+  // No-op: chrome stays visible until explicitly toggled into immersive mode.
 }
 
 export function scheduleChromeHide(session: ComicSession): void {
-  if (!chromeIdleArmed.has(session)) return;
   if (session.chromeTimer !== null) {
     clearTimeout(session.chromeTimer);
     session.chromeTimer = null;
   }
-  if (isComicChromeHideSuspended(session)) return;
-  session.chromeTimer = setTimeout(() => {
-    session.chromeTimer = null;
-    if (
-      !session.destroyed &&
-      !session.chrome.contains(document.activeElement) &&
-      !isComicChromeHideSuspended(session)
-    ) {
-      setChromeVisible(session, false);
-    }
-  }, COMIC_CHROME_IDLE_MS);
 }
 
 export function revealChrome(session: ComicSession): void {
   setChromeVisible(session, true);
-  scheduleChromeHide(session);
 }

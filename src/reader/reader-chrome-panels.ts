@@ -27,15 +27,33 @@ export {
 } from '../outline/outline-model.js';
 import {
   READER_FONT_FAMILY_PRESETS,
+  READER_PAGE_MARGINS,
+  READER_PARAGRAPH_SPACINGS,
   READER_QUICK_SIZE_STEPS,
+  READER_TEXT_ALIGNS,
   readerQuickSizeLabelPx,
   resolveReaderFontFamily,
   type ReaderFontFamilyPreset,
+  type ReaderPageMargin,
+  type ReaderParagraphSpacing,
+  type ReaderTextAlign,
   type ReaderTypography,
 } from './reader-typography.js';
 import type { ReaderFlowLayout } from './reader-layout.js';
 import { READER_THEMES, type ReaderThemeId } from './reader-theme.js';
-import type { ComicPreferences } from './comic-preferences.js';
+import {
+  COMIC_STRIP_GAPS,
+  COMIC_STRIP_WIDTHS,
+  type ComicPreferences,
+  type ComicStripGap,
+  type ComicStripWidth,
+} from './comic-preferences.js';
+import type {
+  PdfEyeFilter,
+  PdfFitMode,
+  PdfRotation,
+  PdfViewMode,
+} from './pdf-prefs.js';
 import { PDF_THUMB_MAX_EDGE } from './formats/pdf.js';
 import { observeLoadMore } from './search-panel.js';
 
@@ -87,6 +105,25 @@ export interface ReaderTypographyComicControls {
   readonly onPreferences: (patch: Partial<ComicPreferences>) => void;
 }
 
+/** R6: PDF typography/view capabilities injected by the reader. */
+export interface ReaderTypographyPdfControls {
+  readonly scalePercent: number;
+  readonly fitMode: PdfFitMode;
+  readonly viewMode: PdfViewMode;
+  readonly effectiveViewMode?: PdfViewMode;
+  readonly rotation: PdfRotation;
+  readonly filter: PdfEyeFilter;
+  readonly canZoomIn?: boolean;
+  readonly canZoomOut?: boolean;
+  readonly onZoomIn: () => void;
+  readonly onZoomOut: () => void;
+  readonly onResetScale: () => void;
+  readonly onFitMode: (mode: 'width' | 'page') => void;
+  readonly onViewMode: (mode: PdfViewMode) => void;
+  readonly onRotateCw: () => void;
+  readonly onFilter: (filter: PdfEyeFilter) => void;
+}
+
 export interface ReaderChromePanelComicCopy {
   direction: string;
   spread: string;
@@ -98,6 +135,10 @@ export interface ReaderChromePanelComicCopy {
   rightToLeft: string;
   singlePage: string;
   doublePage: string;
+  autoPage?: string;
+  spreadOffset?: string;
+  coverAlone?: string;
+  coverPaired?: string;
   fit?: string;
   fitWidth: string;
   fitScreen?: string;
@@ -106,6 +147,8 @@ export interface ReaderChromePanelComicCopy {
   cropMargins?: string;
   keepMargins?: string;
   margins?: string;
+  stripWidth?: string;
+  stripGap?: string;
 }
 
 export interface ReaderChromePanelCopy {
@@ -923,6 +966,7 @@ export function fillReaderTypographyPanel(
   onLayout: (next: ReaderFlowLayout) => void = () => undefined,
   formatKind: ReaderTypographyFormatKind = 'flow',
   comic: ReaderTypographyComicControls | null = null,
+  pdf: ReaderTypographyPdfControls | null = null,
 ): void {
   const sheetHandle = takeSheetHandle(panel);
   panel.replaceChildren();
@@ -942,9 +986,12 @@ export function fillReaderTypographyPanel(
     return;
   }
   const flowOnly = kind === 'flow';
+  const english = copy.layout === 'Layout' || copy.theme === 'Paper';
 
   if (flowOnly) {
     appendSizeSection(panel, typography, theme, copy, onSize, onTypography);
+  } else if (kind === 'pdf' && pdf !== null) {
+    appendPdfTypographySections(panel, pdf, english);
   }
 
   const themeSection = section(copy.theme, 'theme', true);
@@ -1022,6 +1069,263 @@ export function fillReaderTypographyPanel(
         selected: typography.measureRem === measureRem,
         apply: () => onTypography({ measureRem }),
         glyph: measureGlyph(index + 1),
+      })),
+    ),
+  );
+  appendFlowExtraTypographySections(panel, typography, onTypography, english);
+}
+
+function segmentedSection(
+  label: string,
+  kind: string,
+  choices: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly selected: boolean;
+    readonly apply: () => void;
+    readonly dataAttr?: readonly [string, string];
+  }[],
+): HTMLElement {
+  const block = section(label, kind);
+  const group = document.createElement('div');
+  group.className = 'lightink-reader-type-modes lightink-reader-type-segmented';
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', label);
+  for (const choice of choices) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'lightink-reader-type-choice lightink-reader-type-seg-btn';
+    button.textContent = choice.label;
+    button.setAttribute('aria-pressed', choice.selected ? 'true' : 'false');
+    button.classList.toggle('is-active', choice.selected);
+    if (choice.dataAttr !== undefined) {
+      button.dataset[choice.dataAttr[0]] = choice.dataAttr[1];
+    }
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      choice.apply();
+    });
+    group.appendChild(button);
+  }
+  block.appendChild(group);
+  return block;
+}
+
+/** R5：可重排文本四项新增排版控制（段间距 / 首行缩进 / 对齐方式 / 页边距）。 */
+function appendFlowExtraTypographySections(
+  panel: HTMLElement,
+  typography: ReaderTypography,
+  onTypography: (patch: Partial<ReaderTypography>) => void,
+  english: boolean,
+): void {
+  const spacingLabels: Record<ReaderParagraphSpacing, string> = english
+    ? { compact: 'Compact', normal: 'Normal', relaxed: 'Relaxed', loose: 'Loose' }
+    : { compact: '紧', normal: '适中', relaxed: '宽', loose: '更宽' };
+  panel.appendChild(
+    segmentedSection(
+      english ? 'Paragraph spacing' : '段间距',
+      'paragraph-spacing',
+      READER_PARAGRAPH_SPACINGS.map((preset) => ({
+        id: preset,
+        label: spacingLabels[preset],
+        selected: typography.paragraphSpacing === preset,
+        dataAttr: ['paragraphSpacing', preset],
+        apply: () => onTypography({ paragraphSpacing: preset }),
+      })),
+    ),
+  );
+
+  const alignLabels: Record<ReaderTextAlign, string> = english
+    ? { left: 'Left', justify: 'Justify' }
+    : { left: '左对齐', justify: '两端对齐' };
+  panel.appendChild(
+    segmentedSection(
+      english ? 'Alignment' : '对齐方式',
+      'text-align',
+      READER_TEXT_ALIGNS.map((align) => ({
+        id: align,
+        label: alignLabels[align],
+        selected: typography.textAlign === align,
+        dataAttr: ['textAlign', align],
+        apply: () => onTypography({ textAlign: align }),
+      })),
+    ),
+  );
+
+  panel.appendChild(
+    segmentedSection(english ? 'First-line indent' : '首行缩进', 'text-indent', [
+      {
+        id: 'off',
+        label: english ? 'Off' : '关闭',
+        selected: typography.textIndent !== true,
+        dataAttr: ['textIndent', 'false'],
+        apply: () => onTypography({ textIndent: false }),
+      },
+      {
+        id: 'on',
+        label: english ? '2em' : '缩进两字',
+        selected: typography.textIndent === true,
+        dataAttr: ['textIndent', 'true'],
+        apply: () => onTypography({ textIndent: true }),
+      },
+    ]),
+  );
+
+  const marginLabels: Record<ReaderPageMargin, string> = english
+    ? { narrow: 'Narrow', normal: 'Normal', wide: 'Wide' }
+    : { narrow: '窄', normal: '适中', wide: '宽' };
+  panel.appendChild(
+    segmentedSection(
+      english ? 'Page margin' : '页边距',
+      'page-margin',
+      READER_PAGE_MARGINS.map((margin) => ({
+        id: margin,
+        label: marginLabels[margin],
+        selected: typography.pageMargin === margin,
+        dataAttr: ['pageMargin', margin],
+        apply: () => onTypography({ pageMargin: margin }),
+      })),
+    ),
+  );
+}
+
+/** R6：PDF 阅读器专属排版面板（缩放/适配、视图/旋转、护眼滤镜）。 */
+function appendPdfTypographySections(
+  panel: HTMLElement,
+  pdf: ReaderTypographyPdfControls,
+  english: boolean,
+): void {
+  const zoomBlock = section(english ? 'Zoom & fit' : '缩放与适配', 'pdf-zoom');
+  const zoomRow = document.createElement('div');
+  zoomRow.className = 'lightink-reader-pdf-zoom-row';
+  const zoomOut = document.createElement('button');
+  zoomOut.type = 'button';
+  zoomOut.className = 'lightink-reader-type-choice lightink-reader-type-step';
+  zoomOut.textContent = '−';
+  zoomOut.dataset.pdfAction = 'zoom-out';
+  zoomOut.setAttribute('aria-label', english ? 'Zoom out' : '缩小');
+  zoomOut.disabled = pdf.canZoomOut === false;
+  zoomOut.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    pdf.onZoomOut();
+  });
+
+  const zoomReset = document.createElement('button');
+  zoomReset.type = 'button';
+  zoomReset.className = 'lightink-reader-type-choice lightink-reader-pdf-zoom-percent';
+  zoomReset.dataset.pdfAction = 'zoom-reset';
+  zoomReset.textContent = `${Math.round(pdf.scalePercent)}%`;
+  zoomReset.title = english ? 'Reset zoom' : '复位缩放';
+  zoomReset.setAttribute(
+    'aria-label',
+    english ? `Reset zoom (${Math.round(pdf.scalePercent)}%)` : `复位缩放（${Math.round(pdf.scalePercent)}%）`,
+  );
+  zoomReset.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    pdf.onResetScale();
+  });
+
+  const zoomIn = document.createElement('button');
+  zoomIn.type = 'button';
+  zoomIn.className = 'lightink-reader-type-choice lightink-reader-type-step';
+  zoomIn.textContent = '+';
+  zoomIn.dataset.pdfAction = 'zoom-in';
+  zoomIn.setAttribute('aria-label', english ? 'Zoom in' : '放大');
+  zoomIn.disabled = pdf.canZoomIn === false;
+  zoomIn.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    pdf.onZoomIn();
+  });
+  zoomRow.append(zoomOut, zoomReset, zoomIn);
+
+  const fitGroup = document.createElement('div');
+  fitGroup.className = 'lightink-reader-type-modes lightink-reader-pdf-fit-group';
+  fitGroup.setAttribute('role', 'group');
+  fitGroup.setAttribute('aria-label', english ? 'Page fit' : '页面适配');
+  for (const mode of ['width', 'page'] as const) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'lightink-reader-type-choice lightink-reader-type-seg-btn';
+    btn.dataset.pdfFit = mode;
+    btn.textContent =
+      mode === 'width'
+        ? english
+          ? 'Fit width'
+          : '适合页宽'
+        : english
+          ? 'Fit page'
+          : '适合整页';
+    const selected = pdf.fitMode === mode;
+    btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    btn.classList.toggle('is-active', selected);
+    btn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      pdf.onFitMode(mode);
+    });
+    fitGroup.appendChild(btn);
+  }
+  zoomBlock.append(zoomRow, fitGroup);
+  panel.appendChild(zoomBlock);
+
+  const viewBlock = section(english ? 'View & rotation' : '视图与方向', 'pdf-view');
+  const viewModes = document.createElement('div');
+  viewModes.className = 'lightink-reader-type-modes';
+  viewModes.setAttribute('role', 'group');
+  viewModes.setAttribute('aria-label', english ? 'View mode' : '视图模式');
+  const viewEntries: readonly { mode: PdfViewMode; label: string }[] = [
+    { mode: 'scroll', label: english ? 'Scroll' : '连续滚动' },
+    { mode: 'single', label: english ? 'Single' : '单页' },
+    { mode: 'double', label: english ? 'Double' : '双页' },
+  ];
+  for (const entry of viewEntries) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'lightink-reader-type-choice lightink-reader-type-seg-btn';
+    btn.dataset.pdfView = entry.mode;
+    btn.textContent = entry.label;
+    const selected = pdf.viewMode === entry.mode;
+    btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    btn.classList.toggle('is-active', selected);
+    btn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      pdf.onViewMode(entry.mode);
+    });
+    viewModes.appendChild(btn);
+  }
+  const rotateBtn = document.createElement('button');
+  rotateBtn.type = 'button';
+  rotateBtn.className = 'lightink-reader-type-choice lightink-reader-pdf-rotate-btn';
+  rotateBtn.dataset.pdfAction = 'rotate-cw';
+  rotateBtn.textContent = english
+    ? `Rotate 90° (${pdf.rotation}°)`
+    : `顺时针旋转 90°（${pdf.rotation}°）`;
+  rotateBtn.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    pdf.onRotateCw();
+  });
+  viewBlock.append(viewModes, rotateBtn);
+  panel.appendChild(viewBlock);
+
+  const filterLabels: Record<PdfEyeFilter, string> = english
+    ? { original: 'Original', sepia: 'Sepia', night: 'Night' }
+    : { original: '原色', sepia: '羊皮纸', night: '暗色' };
+  panel.appendChild(
+    segmentedSection(
+      english ? 'Eye-care filter' : '护眼滤镜',
+      'pdf-filter',
+      (['original', 'sepia', 'night'] as const).map((filter) => ({
+        id: filter,
+        label: filterLabels[filter],
+        selected: pdf.filter === filter,
+        dataAttr: ['pdfFilter', filter],
+        apply: () => pdf.onFilter(filter),
       })),
     ),
   );
@@ -1206,7 +1510,7 @@ function appendFontSection(
 }
 
 /**
- * Comic sheet: ComicPreferences (mode, direction, spread, fit, cropMargins).
+ * Comic sheet: ComicPreferences (mode, direction, spread, spreadOffset, stripWidth, stripGap, fit, cropMargins).
  * No flow controls, and hidden items are not rendered — no disabled placeholders.
  */
 function fillComicTypographySections(
@@ -1218,6 +1522,7 @@ function fillComicTypographySections(
   const defaults = defaultReaderChromePanelComicCopy();
   const preferences = comic.preferences;
   const stripLabel = comicCopy.strip ?? comicCopy.vertical;
+  const english = copy.layout === 'Layout' || copy.theme === 'Paper' || comicCopy.paged !== '横向翻页';
 
   const layoutSection = section(copy.layout, 'layout');
   const modes = document.createElement('div');
@@ -1240,11 +1545,13 @@ function fillComicTypographySections(
       {
         label: comicCopy.leftToRight,
         selected: preferences.direction === 'ltr',
+        icon: '<path d="M5 12h14m-5-5 5 5-5 5" />',
         apply: () => comic.onPreferences({ direction: 'ltr' }),
       },
       {
         label: comicCopy.rightToLeft,
         selected: preferences.direction === 'rtl',
+        icon: '<path d="M19 12H5m5-5-5 5 5 5" />',
         apply: () => comic.onPreferences({ direction: 'rtl' }),
       },
     ]),
@@ -1254,15 +1561,75 @@ function fillComicTypographySections(
       {
         label: comicCopy.singlePage,
         selected: preferences.spread === 'single',
+        icon: '<rect x="6" y="4" width="12" height="16" rx="1.5" />',
         apply: () => comic.onPreferences({ spread: 'single' }),
       },
       {
         label: comicCopy.doublePage,
         selected: preferences.spread === 'double',
+        icon: '<rect x="3" y="5" width="8" height="14" rx="1.2" /><rect x="13" y="5" width="8" height="14" rx="1.2" />',
         apply: () => comic.onPreferences({ spread: 'double' }),
+      },
+      {
+        label: comicCopy.autoPage ?? (english ? 'Auto' : '自动'),
+        selected: preferences.spread === 'auto',
+        icon: '<rect x="3" y="6" width="10" height="12" rx="1.2" /><path d="M16 9h5M16 12h5M16 15h3" />',
+        apply: () => comic.onPreferences({ spread: 'auto' }),
       },
     ]),
   );
+  if (preferences.mode === 'paged' && preferences.spread !== 'single') {
+    panel.appendChild(
+      comicChoiceSection(
+        comicCopy.spreadOffset ?? (english ? 'Cover pairing' : '双页封面偏移'),
+        'comic-spread-offset',
+        [
+          {
+            label: comicCopy.coverAlone ?? (english ? 'Cover solo' : '封面单独'),
+            selected: preferences.spreadOffset !== true,
+            apply: () => comic.onPreferences({ spreadOffset: false }),
+          },
+          {
+            label: comicCopy.coverPaired ?? (english ? 'Offset +1' : '偏移配对'),
+            selected: preferences.spreadOffset === true,
+            apply: () => comic.onPreferences({ spreadOffset: true }),
+          },
+        ],
+      ),
+    );
+  }
+  if (preferences.mode === 'strip') {
+    const widthLabels: Record<ComicStripWidth, string> = english
+      ? { full: 'Full', wide: 'Wide', medium: 'Medium', narrow: 'Narrow' }
+      : { full: '全宽', wide: '宽', medium: '适中', narrow: '窄' };
+    panel.appendChild(
+      comicChoiceSection(
+        comicCopy.stripWidth ?? (english ? 'Strip width' : '条漫版心'),
+        'comic-strip-width',
+        COMIC_STRIP_WIDTHS.map((width) => ({
+          label: widthLabels[width],
+          selected: preferences.stripWidth === width,
+          dataAttr: ['comicStripWidth', width],
+          apply: () => comic.onPreferences({ stripWidth: width }),
+        })),
+      ),
+    );
+    const gapLabels: Record<ComicStripGap, string> = english
+      ? { none: 'Seamless', compact: 'Compact', normal: 'Spaced' }
+      : { none: '无缝', compact: '紧凑', normal: '留缝' };
+    panel.appendChild(
+      comicChoiceSection(
+        comicCopy.stripGap ?? (english ? 'Page gap' : '页间缝隙'),
+        'comic-strip-gap',
+        COMIC_STRIP_GAPS.map((gap) => ({
+          label: gapLabels[gap],
+          selected: preferences.stripGap === gap,
+          dataAttr: ['comicStripGap', gap],
+          apply: () => comic.onPreferences({ stripGap: gap }),
+        })),
+      ),
+    );
+  }
   panel.appendChild(
     comicChoiceSection(comicCopy.fit ?? defaults.fit ?? '适配', 'comic-fit', [
       {
@@ -1303,10 +1670,18 @@ function fillComicTypographySections(
   );
 }
 
+const PANEL_SVG_NS = 'http://www.w3.org/2000/svg';
+
 function comicChoiceSection(
   label: string,
   kind: string,
-  choices: readonly { label: string; selected: boolean; apply: () => void }[],
+  choices: readonly {
+    label: string;
+    selected: boolean;
+    apply: () => void;
+    icon?: string;
+    dataAttr?: readonly [string, string];
+  }[],
 ): HTMLElement {
   const block = section(label, kind);
   const group = document.createElement('div');
@@ -1317,7 +1692,22 @@ function comicChoiceSection(
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'lightink-reader-type-choice lightink-reader-type-comic-choice';
-    button.textContent = choice.label;
+    if (choice.icon !== undefined) {
+      const svg = document.createElementNS(PANEL_SVG_NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('focusable', 'false');
+      svg.classList.add('lightink-reader-type-comic-icon');
+      svg.innerHTML = choice.icon;
+      const text = document.createElement('span');
+      text.textContent = choice.label;
+      button.append(svg, text);
+    } else {
+      button.textContent = choice.label;
+    }
+    if (choice.dataAttr !== undefined) {
+      button.dataset[choice.dataAttr[0]] = choice.dataAttr[1];
+    }
     button.setAttribute('aria-pressed', choice.selected ? 'true' : 'false');
     button.classList.toggle('is-active', choice.selected);
     button.addEventListener('click', (event) => {

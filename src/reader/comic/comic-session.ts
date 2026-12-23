@@ -104,6 +104,13 @@ export interface ComicSession {
   readonly bookmarksButton: HTMLButtonElement;
   /** 顶栏排版/阅读设置入口（与文字/PDF 阅读器一致，打开既有 comic 排版浮层）。 */
   readonly typographyButton: HTMLButtonElement;
+  /** R8 顶栏显式沉浸模式开关（隐藏/显示漫画顶底栏）。 */
+  readonly immersiveButton: HTMLButtonElement;
+  /** R7 画布内轻量加载/固实解码进度条（独立于 chrome，隐藏栏时仍可见）。 */
+  readonly progressBanner: HTMLElement;
+  readonly progressLabel: HTMLElement;
+  readonly progressFill: HTMLElement;
+  loadingBannerTimer: ReturnType<typeof setTimeout> | null;
   /** 标题行阅读方向徽标（ui-redesign §3.9）：RTL 显示方向箭头。 */
   readonly directionBadge: HTMLElement;
   readonly pagesRoot: HTMLElement;

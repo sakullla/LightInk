@@ -20,6 +20,7 @@ import {
   type Annotation,
 } from './annotations.js';
 import { annotationLocationText, byDocumentPosition } from './annotation-panel.js';
+import { encodeBookDeepLink } from './book-deep-link.js';
 import type { MessageKey } from '../i18n/messages.js';
 
 export type AnnotationExportTranslator = (
@@ -34,11 +35,14 @@ export interface AnnotationsMarkdownInput {
   readonly annotations: readonly Annotation[];
   readonly exportedAt: Date;
   readonly t: AnnotationExportTranslator;
+  /** R10：可移植书籍标识（绝非本机路径）；提供时自动注入标准 Markdown 回跳深链。 */
+  readonly bookId?: string | null;
 }
 
 export interface AnnotationExportDeps {
   readonly getTitle: () => string;
   readonly getAnnotations: () => readonly Annotation[];
+  readonly getBookId?: () => string | null;
   readonly t: AnnotationExportTranslator;
   /** 保存对话框（生产为 Tauri dialog save()）；用户取消返回 null。 */
   readonly showSaveDialog: (defaultPath?: string) => Promise<string | null>;
@@ -87,7 +91,16 @@ export function buildAnnotationsMarkdown(input: AnnotationsMarkdownInput): strin
   for (const annotation of live) {
     const kind = input.t(`annotation.kind.${annotation.kind}`);
     const location = annotationLocationText(annotation, input.t);
-    lines.push(`## ${kind}${location === null ? '' : ` · ${location}`}`, '');
+    const deepLink = encodeBookDeepLink(input.bookId, annotation.locator);
+    const locationSegment =
+      location === null
+        ? deepLink !== null
+          ? ` · [${kind}](${deepLink})`
+          : ''
+        : deepLink !== null
+          ? ` · [${location}](${deepLink})`
+          : ` · ${location}`;
+    lines.push(`## ${kind}${locationSegment}`, '');
     const quote = annotation.quote?.trim() ?? '';
     if (quote !== '') {
       for (const quoteLine of (annotation.quote ?? '').split(/\r?\n/)) {
@@ -127,6 +140,7 @@ export async function exportAnnotationsMarkdown(deps: AnnotationExportDeps): Pro
     annotations: live,
     exportedAt,
     t: deps.t,
+    bookId: deps.getBookId?.() ?? null,
   });
   const target = await deps.showSaveDialog(defaultAnnotationExportFileName(title, exportedAt));
   if (target === null) {
@@ -159,11 +173,13 @@ export function buildExcerptMarkdown(
   title: string,
   annotations: readonly Annotation[],
   t: AnnotationExportTranslator,
+  bookId?: string | null,
 ): string {
   const lines = ['# ' + literalLine(title.replace(/[\r\n]+/g, ' ')), ''];
   let previous: string | null = null;
   for (const item of filterAnnotations(annotations).sort(byDocumentPosition)) {
     const location = annotationLocationText(item, t);
+    const deepLink = encodeBookDeepLink(bookId, item.locator);
     if (location && previous !== location) lines.push('## ' + location, '');
     previous = location;
     if (item.quote?.trim()) {
@@ -175,6 +191,10 @@ export function buildExcerptMarkdown(
     if (item.note?.trim() && item.note.trim() !== item.quote?.trim()) {
       const note = item.note.split(/\r\n?|\n/).map(literalLine).join('\n');
       lines.push(t('annotation.note') + ' — ' + note, '');
+    }
+    if (deepLink !== null) {
+      const linkLabel = location ?? t(`annotation.kind.${item.kind}`);
+      lines.push(`[${linkLabel}](${deepLink})`, '');
     }
   }
   return lines.join('\n');

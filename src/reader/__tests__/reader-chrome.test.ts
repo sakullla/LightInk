@@ -374,24 +374,8 @@ describe('createReaderChrome reveal', () => {
     expect(chrome.isRevealed()).toBe(false);
   });
 
-  it('reveals the bars when the pointer approaches the top or bottom edge', () => {
-    const { host, chrome } = mount();
-    chrome.dismiss();
-
-    host.dispatchEvent(
-      new PointerEvent('pointermove', { bubbles: true, clientX: 80, clientY: 6 }),
-    );
-    expect(chrome.isRevealed()).toBe(true);
-
-    chrome.dismiss();
-    host.dispatchEvent(
-      new PointerEvent('pointermove', { bubbles: true, clientX: 80, clientY: 394 }),
-    );
-    expect(chrome.isRevealed()).toBe(true);
-  });
-
-  it('covers the full 24px hover band including the capture dance end at y=22', () => {
-    const { host, chrome } = mount();
+  it('does not auto-reveal hidden bars from 24px edge hover (R8 explicit immersive toggle)', () => {
+    const { host, page, chrome } = mount();
     expect(READER_CHROME_EDGE_PX).toBe(24);
     const bounds = { top: 0, height: 400 };
     expect(isReaderChromeEdge(22, bounds)).toBe(true);
@@ -400,24 +384,27 @@ describe('createReaderChrome reveal', () => {
 
     chrome.dismiss();
     host.dispatchEvent(
-      new PointerEvent('pointermove', { bubbles: true, clientX: 640, clientY: 22 }),
+      new PointerEvent('pointermove', { bubbles: true, clientX: 80, clientY: 6 }),
     );
+    expect(chrome.isRevealed()).toBe(false);
+
+    host.dispatchEvent(
+      new PointerEvent('pointermove', { bubbles: true, clientX: 80, clientY: 394 }),
+    );
+    expect(chrome.isRevealed()).toBe(false);
+
+    // Center click or explicit immersive button restores the bars.
+    clickPage(page, 200);
     expect(chrome.isRevealed()).toBe(true);
 
-    chrome.dismiss();
-    host.dispatchEvent(
-      new PointerEvent('pointermove', { bubbles: true, clientX: 640, clientY: 25 }),
-    );
+    actionButton(host, 'immersive').click();
     expect(chrome.isRevealed()).toBe(false);
   });
 
-  it('reveals at the visible window top after the host has scrolled away', () => {
-    const { host, chrome } = mount();
-    chrome.dismiss();
-    stubRect(host, { width: 720, height: 4000, top: -2000 });
-    host.dispatchEvent(
-      new PointerEvent('pointermove', { bubbles: true, clientX: 80, clientY: 8 }),
-    );
+  it('does not collapse chrome on center click while companion split pane is open (R8/R9)', () => {
+    const { page, chrome } = mount({ isCompanionOpen: () => true });
+    expect(chrome.isRevealed()).toBe(true);
+    clickPage(page, 180);
     expect(chrome.isRevealed()).toBe(true);
   });
 });
@@ -752,28 +739,22 @@ describe('createReaderChrome escape is one step', () => {
   });
 });
 
-describe('createReaderChrome immersive auto-hide', () => {
-  it('auto-hides after 3.5s idle on desktop unless an overlay is open', () => {
+describe('createReaderChrome immersive explicit toggle (R8)', () => {
+  it('does not force auto-hide after 3.5s idle on desktop; hides only via explicit toggle', () => {
     vi.useFakeTimers();
-    const overlay = { open: false };
-    const { chrome } = mount({
-      isOverlayOpen: () => overlay.open,
-    });
+    const { host, chrome } = mount();
 
     chrome.reveal();
-    vi.advanceTimersByTime(AUTO_HIDE_MS - 1);
+    vi.advanceTimersByTime(AUTO_HIDE_MS * 3);
     expect(chrome.isRevealed()).toBe(true);
-    vi.advanceTimersByTime(1);
+    expect(chrome.bar.hidden).toBe(false);
+
+    actionButton(host, 'immersive').click();
     expect(chrome.isRevealed()).toBe(false);
     expect(chrome.whisper.hidden).toBe(false);
-
-    overlay.open = true;
-    chrome.reveal();
-    vi.advanceTimersByTime(AUTO_HIDE_MS * 2);
-    expect(chrome.isRevealed()).toBe(true);
   });
 
-  it('stays up while the pointer rests on the bar or footer and auto-hides after it leaves', () => {
+  it('stays up across pointer enter/leave on bar and footer without idle collapse', () => {
     vi.useFakeTimers();
     const { chrome } = mount();
 
@@ -783,29 +764,12 @@ describe('createReaderChrome immersive auto-hide', () => {
     expect(chrome.isRevealed()).toBe(true);
 
     chrome.footer.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }));
-    vi.advanceTimersByTime(AUTO_HIDE_MS * 3);
-    expect(chrome.isRevealed()).toBe(true);
-
     chrome.footer.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }));
-    vi.advanceTimersByTime(AUTO_HIDE_MS);
-    expect(chrome.isRevealed()).toBe(false);
-  });
-
-  it('stays revealed while the window titlebar is hovered', () => {
-    vi.useFakeTimers();
-    const titlebar = document.createElement('div');
-    titlebar.id = 'lightink-window-titlebar';
-    titlebar.matches = ((selector: string) =>
-      selector.includes(':hover')) as typeof titlebar.matches;
-    document.body.append(titlebar);
-    const { chrome } = mount();
-
-    chrome.reveal();
     vi.advanceTimersByTime(AUTO_HIDE_MS * 2);
     expect(chrome.isRevealed()).toBe(true);
   });
 
-  it('stays revealed while stayRevealed is true and auto-hides after it turns false', () => {
+  it('stays revealed while stayRevealed toggles from true to false without forced idle hide', () => {
     vi.useFakeTimers();
     let atTop = true;
     const { chrome } = mount({
@@ -816,8 +780,8 @@ describe('createReaderChrome immersive auto-hide', () => {
     expect(chrome.isRevealed()).toBe(true);
     atTop = false;
     chrome.syncStayRevealed();
-    vi.advanceTimersByTime(AUTO_HIDE_MS);
-    expect(chrome.isRevealed()).toBe(false);
+    vi.advanceTimersByTime(AUTO_HIDE_MS * 2);
+    expect(chrome.isRevealed()).toBe(true);
   });
 
   it('is already revealed when syncStayRevealed runs at the top of scroll mode', () => {
@@ -1200,7 +1164,7 @@ describe('createReaderChrome footer and whisper', () => {
 });
 
 describe('createReaderChrome has no speak control', () => {
-  it('keeps READER_CHROME_ACTIONS as the six reader entries without speak', () => {
+  it('keeps READER_CHROME_ACTIONS as the seven reader entries (including immersive) without speak', () => {
     expect([...READER_CHROME_ACTIONS]).toEqual([
       'backToShelf',
       'toc',
@@ -1208,6 +1172,7 @@ describe('createReaderChrome has no speak control', () => {
       'bookmark',
       'search',
       'assistant',
+      'immersive',
     ]);
     expect(READER_CHROME_ACTIONS).not.toContain('speak');
   });
@@ -1449,14 +1414,15 @@ describe('createReaderChrome Markdown 编辑/完成', () => {
 
 
 describe('createReaderChrome setConcealZones (R7 摸鱼接管)', () => {
-  it("'auto' allows idle auto-hide after the idle window", () => {
+  it("'auto' defers to explicit immersive state without forced idle collapse", () => {
     vi.useFakeTimers();
     try {
       const { chrome } = mount();
       expect(chrome.bar.hidden).toBe(false);
       chrome.reveal();
+      vi.advanceTimersByTime(AUTO_HIDE_MS * 2);
       expect(chrome.bar.hidden).toBe(false);
-      vi.advanceTimersByTime(AUTO_HIDE_MS);
+      chrome.dismiss();
       expect(chrome.bar.hidden).toBe(true);
       expect(chrome.footer.hidden).toBe(true);
       expect(chrome.whisper.hidden).toBe(false);
@@ -1514,7 +1480,7 @@ describe('createReaderChrome setConcealZones (R7 摸鱼接管)', () => {
     expect(chrome.footer.getAttribute('aria-hidden')).toBe('false');
   });
 
-  it("returning to 'auto' resumes idle auto-hide", () => {
+  it("returning to 'auto' restores explicit revealed state decoupled from conceal", () => {
     vi.useFakeTimers();
     try {
       const { chrome } = mount();
@@ -1522,9 +1488,8 @@ describe('createReaderChrome setConcealZones (R7 摸鱼接管)', () => {
       expect(chrome.bar.hidden).toBe(false);
       chrome.setConcealZones('auto', 'auto');
       expect(chrome.bar.hidden).toBe(false);
-      vi.advanceTimersByTime(AUTO_HIDE_MS);
-      expect(chrome.bar.hidden).toBe(true);
-      expect(chrome.footer.hidden).toBe(true);
+      vi.advanceTimersByTime(AUTO_HIDE_MS * 2);
+      expect(chrome.bar.hidden).toBe(false);
     } finally {
       vi.useRealTimers();
     }

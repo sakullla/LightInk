@@ -273,6 +273,15 @@ export class ReaderViewContext {
     this.#sidebarShown = next;
   }
 
+  /** R9/R10：伴读分屏激活态（影响划选「插入引用」与沉浸单击防误触）。 */
+  #companionActive = false;
+  get companionActive(): boolean {
+    return this.#companionActive;
+  }
+  set companionActive(next: boolean) {
+    this.#companionActive = next;
+  }
+
   /** 划选工具栏（R3）：划选后确认再产生标注；懒创建（标注启用时）。 */
   #selectionToolbar: SelectionToolbar | null = null;
   get selectionToolbar(): SelectionToolbar | null {

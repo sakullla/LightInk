@@ -154,6 +154,10 @@ export function setupReaderFlowStage(ctx: ReaderViewContext): ReaderFlowStageSur
     advanceReading: (direction) => ctx.advanceReading(direction),
     goToPrevChapter: () => ctx.chrome.goToPrevChapter(),
     goToNextChapter: () => ctx.chrome.goToNextChapter(),
+    toggleImmersive: () => {
+      ctx.readerChrome?.toggle();
+      ctx.chrome.syncChromeRevealAttr();
+    },
     advancePagedWheel: (direction) => {
       if (gatePagedWheel(direction, ctx.advanceReading)) {
         ctx.annotation.hideSelectionToolbar();

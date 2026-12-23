@@ -19,6 +19,7 @@ export type SelectionToolbarAction =
   | 'highlight'
   | 'note'
   | 'copy'
+  | 'insertQuote'
   | 'removeHighlight'
   | 'lookup'
   | 'aiTranslate'
@@ -54,10 +55,13 @@ export interface SelectionToolbar {
       aiTranslateEnabled?: boolean;
       /** AI 已配置时才显示解释/总结快捷动作（R5，结果进助手面板）。 */
       aiAssistEnabled?: boolean;
+      /** R9/R10：伴读分屏激活时显示「插入引用」动作。 */
+      companionEnabled?: boolean;
     },
   ): void;
   setAiTranslateEnabled(enabled: boolean): void;
   setAiAssistEnabled(enabled: boolean): void;
+  setCompanionEnabled(enabled: boolean): void;
   hide(): void;
   isVisible(): boolean;
   destroy(): void;
@@ -225,6 +229,10 @@ const SELECTION_ACTION_ICONS: Record<SelectionToolbarAction, string> = {
   copy:
     '<rect x="8" y="8" width="11" height="11" rx="1.5" stroke-linejoin="round" />' +
     '<path d="M5 16 V6 a1.5 1.5 0 0 1 1.5 -1.5 H15" stroke-linejoin="round" stroke-linecap="round" />',
+  insertQuote:
+    '<path d="M5 7h8M5 12h6M5 17h8" stroke-linecap="round" />' +
+    '<path d="M16 9l3 3-3 3" stroke-linecap="round" stroke-linejoin="round" />' +
+    '<path d="M13 12h6" stroke-linecap="round" />',
   lookup:
     '<circle cx="11" cy="11" r="6" />' +
     '<line x1="15.5" y1="15.5" x2="20" y2="20" stroke-linecap="round" />' +
@@ -264,11 +272,15 @@ export function createSelectionToolbar(deps: SelectionToolbarDeps): SelectionToo
   dismiss.setAttribute('aria-hidden', 'true');
   dismiss.hidden = true;
 
-  const makeButton = (action: SelectionToolbarAction, labelKey: MessageKey): HTMLButtonElement => {
+  const makeButton = (
+    action: SelectionToolbarAction,
+    labelKeyOrText: MessageKey | { readonly literal: string },
+  ): HTMLButtonElement => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `lightink-reader-selection-action lightink-reader-selection-action--${action}`;
-    const label = deps.t(labelKey);
+    const label =
+      typeof labelKeyOrText === 'string' ? deps.t(labelKeyOrText) : labelKeyOrText.literal;
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     icon.setAttribute('viewBox', '0 0 24 24');
     icon.setAttribute('aria-hidden', 'true');
@@ -318,6 +330,10 @@ export function createSelectionToolbar(deps: SelectionToolbarDeps): SelectionToo
   const highlightButton = makeButton('highlight', 'annotation.highlight');
   const noteButton = makeButton('note', 'annotation.note');
   const copyButton = makeButton('copy', 'annotation.copy');
+  const english = deps.t('annotation.copy') === 'Copy';
+  const insertQuoteButton = makeButton('insertQuote', {
+    literal: english ? 'Insert quote' : '插入引用',
+  });
   const lookupButton = makeButton('lookup', 'reader.lookup.action');
   const aiTranslateButton = makeButton('aiTranslate', 'reader.lookup.aiTranslate');
   const explainButton = makeButton('explain', 'reader.assistant.action.explain');
@@ -328,12 +344,20 @@ export function createSelectionToolbar(deps: SelectionToolbarDeps): SelectionToo
     highlightButton,
     noteButton,
     copyButton,
+    insertQuoteButton,
     lookupButton,
     aiTranslateButton,
     explainButton,
     summarizeButton,
     removeButton,
   );
+
+  const applyCompanionEnabled = (enabled: boolean): void => {
+    insertQuoteButton.hidden = !enabled;
+    insertQuoteButton.disabled = !enabled;
+    insertQuoteButton.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+  };
+  applyCompanionEnabled(false);
 
   const applyAiTranslateEnabled = (enabled: boolean): void => {
     aiTranslateButton.hidden = !enabled;
@@ -435,6 +459,9 @@ export function createSelectionToolbar(deps: SelectionToolbarDeps): SelectionToo
       if (options.aiAssistEnabled !== undefined) {
         applyAiAssistEnabled(options.aiAssistEnabled);
       }
+      if (options.companionEnabled !== undefined) {
+        applyCompanionEnabled(options.companionEnabled);
+      }
       root.hidden = false;
       dismiss.hidden = false;
       mountDismiss();
@@ -458,6 +485,11 @@ export function createSelectionToolbar(deps: SelectionToolbarDeps): SelectionToo
     setAiAssistEnabled(enabled) {
       if (explainButton.disabled === !enabled) return;
       applyAiAssistEnabled(enabled);
+      reposition();
+    },
+    setCompanionEnabled(enabled) {
+      if (insertQuoteButton.disabled === !enabled) return;
+      applyCompanionEnabled(enabled);
       reposition();
     },
     hide,

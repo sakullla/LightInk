@@ -72,6 +72,10 @@ describe('parseReaderTypography', () => {
       fontScaleStep: 1.25,
       lineHeight: 1.5,
       measureRem: 28,
+      paragraphSpacing: 'normal',
+      textIndent: false,
+      textAlign: 'left',
+      pageMargin: 'normal',
       // 旧偏好没有 hideStatusBar 字段，解析后默认 false（向后兼容）
       hideStatusBar: false,
     });
@@ -105,6 +109,10 @@ describe('load/saveReaderTypography', () => {
       fontScaleStep: 1.25,
       lineHeight: 1.5,
       measureRem: 18,
+      paragraphSpacing: 'relaxed' as const,
+      textIndent: true,
+      textAlign: 'justify' as const,
+      pageMargin: 'wide' as const,
       hideStatusBar: false,
     };
     saveReaderTypography(storage, next);
@@ -121,6 +129,10 @@ describe('load/saveReaderTypography', () => {
       fontScaleStep: 1.125,
       lineHeight: 1.65,
       measureRem: 28,
+      paragraphSpacing: 'compact' as const,
+      textIndent: true,
+      textAlign: 'justify' as const,
+      pageMargin: 'narrow' as const,
       hideStatusBar: true,
     };
     saveReaderTypography(storage, chosen);
@@ -206,6 +218,10 @@ describe('applyReaderTypography', () => {
       fontScaleStep: 1.25,
       lineHeight: 1.5,
       measureRem: 18,
+      paragraphSpacing: 'relaxed',
+      textIndent: true,
+      textAlign: 'justify',
+      pageMargin: 'wide',
       hideStatusBar: false,
     });
     expect(props['--lightink-reader-font-family']).toBe('Georgia, serif');
@@ -213,6 +229,10 @@ describe('applyReaderTypography', () => {
     expect(props['--lightink-reader-line-height']).toBe('1.5');
     expect(props['--lightink-reader-measure-rem']).toBe('18');
     expect(props['--lightink-reader-measure']).toBe('18rem');
+    expect(props['--lightink-reader-paragraph-spacing']).toBe('1em');
+    expect(props['--lightink-reader-text-indent']).toBe('2em');
+    expect(props['--lightink-reader-text-align']).toBe('justify');
+    expect(props['--lightink-reader-page-margin']).toBe('wide');
     expect(props['--lightink-font-scale']).toBeUndefined();
   });
 });

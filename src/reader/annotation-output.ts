@@ -17,6 +17,8 @@ export interface OutputScope {
 
 export interface AnnotationOutputRequest {
   readonly title: string;
+  /** R10：可移植书籍 ID（用于注入 lightink-book:// 回跳深链，绝非本机绝对路径）。 */
+  readonly bookId?: string | null;
   /** Default range for hosts that only need the selected annotations. */
   readonly annotations: readonly Annotation[];
   readonly scope: OutputScope;
@@ -169,6 +171,7 @@ export async function outputAnnotations(request: AnnotationOutputRequest, deps: 
         ...deps,
         getTitle: () => request.title,
         getAnnotations: () => annotations,
+        getBookId: () => request.bookId ?? null,
         showSaveDialog: async (name) => {
           const path = await deps.showSaveDialog(name);
           if (!path) return null;
@@ -184,7 +187,7 @@ export async function outputAnnotations(request: AnnotationOutputRequest, deps: 
       changed = true;
       continue;
     }
-    const text = buildExcerptMarkdown(request.title, annotations, deps.t);
+    const text = buildExcerptMarkdown(request.title, annotations, deps.t, request.bookId);
     if (choice.destination === 'copy') {
       if (await writeClipboardText(text)) deps.notify(deps.t('code.copied'));
       else manualCopy(text, deps.t);

@@ -36,6 +36,28 @@ import {
   throwIfReaderLoadCancelled,
 } from '../load-lifecycle.js';
 import { isRandomAccessSource, type RandomAccessSource } from '../sources/types.js';
+import {
+  applyPdfFilter,
+  loadPdfPrefs,
+  nextPdfRotation,
+  normalizePdfRotation,
+  resolvePdfEffectiveViewMode,
+  savePdfPrefs,
+  type PdfEyeFilter,
+  type PdfFitMode,
+  type PdfPrefs,
+  type PdfPrefsStorage,
+  type PdfRotation,
+  type PdfViewMode,
+} from '../pdf-prefs.js';
+
+/** 官方 ScrollMode / SpreadMode 常量（pdf_viewer.mjs 未导出，与 6.2.108 对齐）。 */
+const PDF_SCROLL_MODE_VERTICAL = 0;
+const PDF_SCROLL_MODE_PAGE = 3;
+const PDF_SPREAD_MODE_NONE = 0;
+const PDF_SPREAD_MODE_ODD = 1;
+/** 双页对开时的页间留白估算（px），用于适合页宽/整页计算。 */
+const PDF_DOUBLE_SPREAD_GAP_PX = 16;
 
 /** userZoom 档位。还原 = 1，即适合页宽（fitWidthScale * 1），不是 100% 设备像素。 */
 export const PDF_SCALE_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
@@ -84,6 +106,52 @@ export function pdfHostFitContentWidth(
 /** PDF 唯一比例：适合页宽 × 用户档。 */
 export function pdfCssScale(fitWidthScale: number, userZoom: number): number {
   return fitWidthScale * userZoom;
+}
+
+/** 结合旋转角度与双页对开模式，计算适合页宽的基础比例。 */
+export function pdfEffectiveFitWidthScale(
+  hostContentWidth: number,
+  pageCssWidth: number,
+  pageCssHeight: number,
+  rotation: PdfRotation,
+  effectiveViewMode: PdfViewMode,
+): number {
+  const rotated = rotation === 90 || rotation === 270;
+  const effPageW = rotated && pageCssHeight > 0 ? pageCssHeight : pageCssWidth;
+  if (!(hostContentWidth > 0) || !(effPageW > 0)) {
+    return 1;
+  }
+  const availableWidth =
+    effectiveViewMode === 'double'
+      ? Math.max(1, (hostContentWidth - PDF_DOUBLE_SPREAD_GAP_PX) / 2)
+      : hostContentWidth;
+  return availableWidth / effPageW;
+}
+
+/** 结合旋转角度与双页对开模式，计算适合整页（完整落入可视区）的比例。 */
+export function pdfFitPageScale(
+  hostContentWidth: number,
+  hostContentHeight: number,
+  pageCssWidth: number,
+  pageCssHeight: number,
+  rotation: PdfRotation,
+  effectiveViewMode: PdfViewMode,
+): number {
+  const rotated = rotation === 90 || rotation === 270;
+  const effPageW = rotated && pageCssHeight > 0 ? pageCssHeight : pageCssWidth;
+  const effPageH = rotated && pageCssWidth > 0 ? pageCssWidth : pageCssHeight;
+  if (!(hostContentWidth > 0) || !(effPageW > 0)) {
+    return 1;
+  }
+  const availableWidth =
+    effectiveViewMode === 'double'
+      ? Math.max(1, (hostContentWidth - PDF_DOUBLE_SPREAD_GAP_PX) / 2)
+      : hostContentWidth;
+  const widthRatio = availableWidth / effPageW;
+  if (!(hostContentHeight > 0) || !(effPageH > 0)) {
+    return widthRatio;
+  }
+  return Math.min(widthRatio, hostContentHeight / effPageH);
 }
 
 /** 目录缩略图最长边（CSS 像素）；backing store 为该边 × devicePixelRatio。 */
@@ -377,12 +445,31 @@ export function createPdfPageController(totalPages: number): PdfPageController {
   };
 }
 
+export interface PdfRenderOptions {
+  readonly preferenceStorage?: PdfPrefsStorage | null;
+}
+
 export interface PdfRenderHandle {
   readonly controller: PdfPageController;
   /** 容器尺寸变化时重算适合页宽并重设 currentScale；官方组件自管重排与懒渲染。 */
   rerender(): Promise<void>;
   /** 滚动到指定页（1-based），并同步 controller.page。供翻页/侧栏跳转。 */
   scrollToPage(page: number): void;
+  /** 当前缩放百分比（相对于适合页宽基线，100 = 适合页宽）。 */
+  getScalePercent?(): number;
+  getFitMode?(): PdfFitMode;
+  setFitMode?(mode: 'width' | 'page'): void;
+  zoomIn?(): boolean;
+  zoomOut?(): boolean;
+  resetScale?(): boolean;
+  getRotation?(): PdfRotation;
+  setRotation?(rotation: PdfRotation): void;
+  rotateCw?(): PdfRotation;
+  getViewMode?(): PdfViewMode;
+  getEffectiveViewMode?(): PdfViewMode;
+  setViewMode?(mode: PdfViewMode): void;
+  getFilter?(): PdfEyeFilter;
+  setFilter?(filter: PdfEyeFilter): void;
   /** 全文搜索（大小写不敏感）：按页序返回命中（页码 + 该页拼接文本偏移）。 */
   search(
     query: string,
@@ -622,10 +709,27 @@ async function openPdfSession(
   };
 }
 
+function hostPaddingY(host: HTMLElement): number {
+  const style = typeof getComputedStyle === 'function' ? getComputedStyle(host) : null;
+  if (style === null) {
+    return 0;
+  }
+  return (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0);
+}
+
+function pageHostContentHeight(host: HTMLElement): number {
+  const client = Number.isFinite(host.clientHeight) ? host.clientHeight : 0;
+  const painted =
+    typeof host.getBoundingClientRect === 'function' ? host.getBoundingClientRect().height : 0;
+  const box = client > 0 ? client : painted > 0 ? painted : 0;
+  return Math.max(0, box - hostPaddingY(host));
+}
+
 export async function renderPdfInto(
   input: Uint8Array | RandomAccessSource,
   container: HTMLElement,
   signal?: AbortSignal,
+  options: PdfRenderOptions = {},
 ): Promise<PdfRenderHandle> {
   throwIfReaderLoadCancelled(signal);
   // 渲染内核与无头文本共用同一条打开链（引导/range/加密/损坏/页数限额）。
@@ -685,8 +789,52 @@ export async function renderPdfInto(
   }
 
   let fitWidthScale = 1;
-  /** pagesinit 时量得的第 1 页 CSS 宽（scale=1 口径；官方 page-fit 同式归一）。 */
+  /** pagesinit 时量得的第 1 页 CSS 宽高（scale=1 口径；官方 page-fit 同式归一）。 */
   let firstPageCssWidth = 0;
+  let firstPageCssHeight = 0;
+  const prefStorage = options.preferenceStorage ?? null;
+  let prefs: PdfPrefs = loadPdfPrefs(prefStorage);
+  let effectiveViewMode: PdfViewMode = resolvePdfEffectiveViewMode(
+    prefs.viewMode,
+    pageHostContentWidth(container) || undefined,
+  );
+  applyPdfFilter(container, prefs.filter);
+  applyPdfFilter(viewerDiv, prefs.filter);
+  container.dataset.pdfViewMode = effectiveViewMode;
+
+  const persistPrefs = (patch: Partial<PdfPrefs>): void => {
+    prefs = savePdfPrefs(prefStorage, { ...prefs, ...patch });
+  };
+
+  const applyViewerModes = (): void => {
+    const hostW = pageHostContentWidth(container);
+    const nextEffective = resolvePdfEffectiveViewMode(prefs.viewMode, hostW > 0 ? hostW : undefined);
+    effectiveViewMode = nextEffective;
+    container.dataset.pdfViewMode = nextEffective;
+    viewerDiv.classList.toggle('singlePageView', nextEffective === 'single');
+    const mutable = pdfViewer as {
+      scrollMode?: number;
+      spreadMode?: number;
+      pagesRotation?: number;
+    };
+    try {
+      if (nextEffective === 'single') {
+        if ('spreadMode' in mutable) mutable.spreadMode = PDF_SPREAD_MODE_NONE;
+        if ('scrollMode' in mutable) mutable.scrollMode = PDF_SCROLL_MODE_PAGE;
+      } else if (nextEffective === 'double') {
+        if ('scrollMode' in mutable) mutable.scrollMode = PDF_SCROLL_MODE_VERTICAL;
+        if ('spreadMode' in mutable) mutable.spreadMode = PDF_SPREAD_MODE_ODD;
+      } else {
+        if ('spreadMode' in mutable) mutable.spreadMode = PDF_SPREAD_MODE_NONE;
+        if ('scrollMode' in mutable) mutable.scrollMode = PDF_SCROLL_MODE_VERTICAL;
+      }
+      if ('pagesRotation' in mutable && mutable.pagesRotation !== prefs.rotation) {
+        mutable.pagesRotation = prefs.rotation;
+      }
+    } catch {
+      // Lightweight test stubs without scrollMode/spreadMode/pagesRotation setters stay safe.
+    }
+  };
 
   // PDF 只在页宿主连续竖滚；不按 html[data-reading-layout] 切到 editor-area。
   // 触屏环境：单指原生双轴滚动；捏合进行中只做 CSS 预览，松手才写
@@ -728,7 +876,13 @@ export async function renderPdfInto(
   };
 
   const refreshFitWidth = (): void => {
-    fitWidthScale = pdfFitWidthScale(pageHostContentWidth(container), firstPageCssWidth);
+    fitWidthScale = pdfEffectiveFitWidthScale(
+      pageHostContentWidth(container),
+      firstPageCssWidth,
+      firstPageCssHeight,
+      prefs.rotation,
+      effectiveViewMode,
+    );
   };
 
   const nearestScaleStep = (userZoom: number): number => {
@@ -771,6 +925,21 @@ export async function renderPdfInto(
     if (shouldHoldGestureScale()) {
       return;
     }
+    if (prefs.fitMode === 'page') {
+      const pageScale = pdfFitPageScale(
+        pageHostContentWidth(container),
+        pageHostContentHeight(container),
+        firstPageCssWidth,
+        firstPageCssHeight,
+        prefs.rotation,
+        effectiveViewMode,
+      );
+      pdfViewer.currentScale = pageScale;
+      if (fitWidthScale > 0) {
+        controller.syncScale(pageScale / fitWidthScale);
+      }
+      return;
+    }
     pdfViewer.currentScale = pdfCssScale(fitWidthScale, controller.scale);
   };
 
@@ -790,6 +959,7 @@ export async function renderPdfInto(
     const hostWidth = pageHostContentWidth(container);
     if (hostWidth > 0 && firstPageCssWidth > 0) {
       fitRetryCount = 0;
+      applyViewerModes();
       refreshFitWidth();
       applyScale();
       dragPan.sync();
@@ -812,7 +982,9 @@ export async function renderPdfInto(
     if (destroyed) {
       return;
     }
-    const first = pdfViewer.getPageView(0) as { width?: unknown; scale?: unknown } | undefined;
+    const first = pdfViewer.getPageView(0) as
+      | { width?: unknown; height?: unknown; scale?: unknown }
+      | undefined;
     if (
       first !== undefined &&
       typeof first.width === 'number' &&
@@ -820,7 +992,11 @@ export async function renderPdfInto(
       first.scale > 0
     ) {
       firstPageCssWidth = first.width / first.scale;
+      if (typeof first.height === 'number' && first.height > 0) {
+        firstPageCssHeight = first.height / first.scale;
+      }
     }
+    applyViewerModes();
     tryApplyFitWidth();
   };
 
@@ -1033,10 +1209,121 @@ export async function renderPdfInto(
     }
   };
 
+  const getScalePercent = (): number => {
+    const current = pdfViewer.currentScale;
+    if (Number.isFinite(current) && current > 0 && fitWidthScale > 0) {
+      return Math.max(10, Math.round((current / fitWidthScale) * 100));
+    }
+    return Math.round(controller.scale * 100);
+  };
+
+  const setFitMode = (mode: 'width' | 'page'): void => {
+    if (destroyed) {
+      return;
+    }
+    gestureScaleHold = null;
+    persistPrefs({ fitMode: mode });
+    if (mode === 'width') {
+      controller.resetScale();
+    }
+    refreshFitWidth();
+    applyScale();
+    dragPan.sync();
+  };
+
+  const zoomIn = (): boolean => {
+    if (destroyed || !controller.zoomIn()) {
+      return false;
+    }
+    gestureScaleHold = null;
+    persistPrefs({ fitMode: 'custom' });
+    refreshFitWidth();
+    applyScale();
+    dragPan.sync();
+    return true;
+  };
+
+  const zoomOut = (): boolean => {
+    if (destroyed || !controller.zoomOut()) {
+      return false;
+    }
+    gestureScaleHold = null;
+    persistPrefs({ fitMode: 'custom' });
+    refreshFitWidth();
+    applyScale();
+    dragPan.sync();
+    return true;
+  };
+
+  const resetScale = (): boolean => {
+    if (destroyed) {
+      return false;
+    }
+    const changed = controller.resetScale() || prefs.fitMode !== 'width';
+    gestureScaleHold = null;
+    persistPrefs({ fitMode: 'width' });
+    refreshFitWidth();
+    applyScale();
+    dragPan.sync();
+    return changed;
+  };
+
+  const setRotation = (rotation: PdfRotation): void => {
+    if (destroyed) {
+      return;
+    }
+    const next = normalizePdfRotation(rotation);
+    persistPrefs({ rotation: next });
+    applyViewerModes();
+    refreshFitWidth();
+    applyScale();
+    dragPan.sync();
+  };
+
+  const rotateCw = (): PdfRotation => {
+    const next = nextPdfRotation(prefs.rotation);
+    setRotation(next);
+    return next;
+  };
+
+  const setViewMode = (mode: PdfViewMode): void => {
+    if (destroyed) {
+      return;
+    }
+    persistPrefs({ viewMode: mode });
+    applyViewerModes();
+    refreshFitWidth();
+    applyScale();
+    dragPan.sync();
+  };
+
+  const setFilter = (filter: PdfEyeFilter): void => {
+    if (destroyed) {
+      return;
+    }
+    persistPrefs({ filter });
+    applyPdfFilter(container, prefs.filter);
+    applyPdfFilter(viewerDiv, prefs.filter);
+  };
+
   return {
     controller,
     rerender,
     scrollToPage,
+    getScalePercent,
+    getFitMode: () => prefs.fitMode,
+    setFitMode,
+    zoomIn,
+    zoomOut,
+    resetScale,
+    getRotation: () => prefs.rotation,
+    setRotation,
+    rotateCw,
+    getViewMode: () => prefs.viewMode,
+    getEffectiveViewMode: () => effectiveViewMode,
+    setViewMode,
+    getFilter: () => prefs.filter,
+    setFilter,
     search,
     outline,
     preview,

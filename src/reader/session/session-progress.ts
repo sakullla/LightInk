@@ -28,6 +28,10 @@ import {
   type ProgressStorage,
   type ReadingProgress,
 } from '../reading-progress.js';
+import {
+  getTodayReadingMs,
+  recordDailyReadingMs,
+} from '../reading-stats.js';
 import { readerIdentityKey, type ReaderTarget } from '../sources/types.js';
 import type { SessionAdapterKind } from './adapters.js';
 
@@ -184,6 +188,14 @@ export interface ReaderSessionProgress {
   schedulePersist(): void;
   /** 阅读输入活动信号：刷新空闲计时窗口（无输入 2 分钟后 readingMs 暂停）。 */
   noteActivity(): void;
+  /** R8：窗口隐藏/失焦/切走标签时暂停计时并立即落盘，避免后台挂机虚增时长。 */
+  pauseTiming(now?: number): void;
+  /** R8：窗口恢复可见/聚焦/切回标签时恢复计时。 */
+  resumeTiming(now?: number): void;
+  /** R8：显式立即落盘当前累计与今日阅读时长（供 shutdown / 返回书架调用）。 */
+  flush(): void;
+  /** R8：读取本书实时累计时长与今日时长（含尚未落盘的活跃段）。 */
+  getReadingDurations(now?: number): { readonly totalMs: number; readonly todayMs: number };
   /** 立即尽力写入（允许 pendingRestore 兜底快照；返回书架路径）。 */
   persistNow(): void;
   /** 新会话起点：保存上一本 → 清身份/待恢复/计数/最近快照（beginOpen）。 */
@@ -247,18 +259,22 @@ export function createReaderSessionProgress(host: SessionProgressHost): ReaderSe
   // —— 进度 v2 会话字段：base* 为绑定时既有记录值；会话活跃累计随写入合并。 ——
   let baseReadingMs = 0;
   let sessionReadingMs = 0;
+  let pendingDailyMs = 0;
   let baseFinished = false;
   let sessionFinished = false;
+  let timingPaused = false;
+  /** 按日统计的定期落盘阈值（ms）：高频 400ms 滚动防抖只写进度键；满 10s 或强制落盘时同步写入 dailyStats。 */
+  const DAILY_STATS_FLUSH_THRESHOLD_MS = 10_000;
   /** 计时截止点：最近活动 + 空闲阈值；超过即暂停 readingMs 累计。 */
   let activeUntil = 0;
   let lastTickAt: number | null = null;
 
   /**
    * 心跳：把上次 tick 到本次活动截止点之间的时长计入会话累计。空闲期
-   * （超过 activeUntil）不计入；活动恢复时从恢复点重新起计。
+   * （超过 activeUntil）或暂停态不计入；活动恢复时从恢复点重新起计。
    */
   const tickReading = (now: number): void => {
-    if (lastTickAt === null) {
+    if (lastTickAt === null || timingPaused) {
       return;
     }
     const countedUntil = Math.min(now, activeUntil);
@@ -269,6 +285,9 @@ export function createReaderSessionProgress(host: SessionProgressHost): ReaderSe
   };
 
   const noteActivityAt = (now: number): void => {
+    if (timingPaused) {
+      return;
+    }
     tickReading(now);
     if (lastTickAt === null || lastTickAt < now) {
       // 会话起点，或空闲后恢复：从当前时刻重新起计。
@@ -284,14 +303,35 @@ export function createReaderSessionProgress(host: SessionProgressHost): ReaderSe
    * status（书架手动标为在读）时不得凭绑定时的 baseFinished 重新加回；
    * readingMs 以 stored 为 base 合并，外部（书架/同步）写入的时长不回退。
    */
-  const withSessionFields = (stored: ReadingProgress, now: number): ReadingProgress => {
+  const flushDailyStats = (now: number, force: boolean): void => {
+    if (progressId === '' || pendingDailyMs <= 0) {
+      return;
+    }
+    if (!force && pendingDailyMs < DAILY_STATS_FLUSH_THRESHOLD_MS) {
+      return;
+    }
+    const delta = pendingDailyMs;
+    pendingDailyMs = 0;
+    recordDailyReadingMs(host.storage, progressId, delta, now);
+  };
+
+  const withSessionFields = (
+    stored: ReadingProgress,
+    now: number,
+    forceDaily = false,
+  ): ReadingProgress => {
     tickReading(now);
     if (isFinishedSnapshot(stored)) {
       sessionFinished = true;
     }
     const latest = loadReadingProgress(host.storage, progressId);
     const storedFinished = latest === null ? baseFinished : latest.status === 'finished';
-    const readingMs = (latest?.readingMs ?? baseReadingMs) + sessionReadingMs;
+    const deltaMs = sessionReadingMs;
+    const readingMs = (latest?.readingMs ?? baseReadingMs) + deltaMs;
+    if (deltaMs > 0) {
+      pendingDailyMs += deltaMs;
+    }
+    flushDailyStats(now, forceDaily);
     // 本次写入值即新基准、会话累计重新起计：下次重读到本次写入时不会重复累加。
     baseReadingMs = readingMs;
     sessionReadingMs = 0;
@@ -316,7 +356,7 @@ export function createReaderSessionProgress(host: SessionProgressHost): ReaderSe
     }
   };
 
-  const persist = (force = false): void => {
+  const persist = (force = false, now = Date.now()): void => {
     if (progressId === '') {
       return;
     }
@@ -330,8 +370,17 @@ export function createReaderSessionProgress(host: SessionProgressHost): ReaderSe
     const stored =
       lastProgress ?? (force && pendingRestore !== null ? pendingRestore : null);
     if (stored !== null) {
-      saveReadingProgress(host.storage, progressId, withSessionFields(stored, Date.now()));
+      saveReadingProgress(host.storage, progressId, withSessionFields(stored, now, force));
+      return;
     }
+    // 即使尚无进度快照（例如刚加载完毕未滚动），也把累计的阅读时长写入按日统计。
+    tickReading(now);
+    if (sessionReadingMs > 0) {
+      pendingDailyMs += sessionReadingMs;
+      baseReadingMs += sessionReadingMs;
+      sessionReadingMs = 0;
+    }
+    flushDailyStats(now, force);
   };
 
   /** 新身份绑定：以命中记录为 base，重置会话累计并启动活跃计时。 */
@@ -340,10 +389,45 @@ export function createReaderSessionProgress(host: SessionProgressHost): ReaderSe
     baseReadingMs = bound?.readingMs ?? 0;
     baseFinished = bound?.status === 'finished';
     sessionReadingMs = 0;
+    pendingDailyMs = 0;
     sessionFinished = false;
+    timingPaused = false;
     lastTickAt = null;
     activeUntil = 0;
     noteActivityAt(Date.now());
+  };
+
+  const pauseTiming = (now = Date.now()): void => {
+    if (timingPaused) {
+      return;
+    }
+    tickReading(now);
+    timingPaused = true;
+    lastTickAt = null;
+    activeUntil = 0;
+    persist(true, now);
+  };
+
+  const resumeTiming = (now = Date.now()): void => {
+    if (!timingPaused) {
+      noteActivityAt(now);
+      return;
+    }
+    timingPaused = false;
+    lastTickAt = now;
+    activeUntil = now + READING_IDLE_PAUSE_MS;
+  };
+
+  const getReadingDurations = (now = Date.now()): { readonly totalMs: number; readonly todayMs: number } => {
+    tickReading(now);
+    if (progressId === '') {
+      return { totalMs: 0, todayMs: 0 };
+    }
+    const latest = loadReadingProgress(host.storage, progressId);
+    const totalMs = (latest?.readingMs ?? baseReadingMs) + sessionReadingMs;
+    const todayMs =
+      getTodayReadingMs(host.storage, progressId, now) + pendingDailyMs + sessionReadingMs;
+    return { totalMs: Math.max(totalMs, todayMs), todayMs };
   };
 
   const cancelRestoreRetry = (): void => {
@@ -431,6 +515,12 @@ export function createReaderSessionProgress(host: SessionProgressHost): ReaderSe
     noteActivity: () => {
       noteActivityAt(Date.now());
     },
+    pauseTiming,
+    resumeTiming,
+    flush: () => {
+      persist(true);
+    },
+    getReadingDurations,
     persistNow: () => {
       persist(true);
     },
@@ -446,8 +536,10 @@ export function createReaderSessionProgress(host: SessionProgressHost): ReaderSe
       // 会话字段同步作废：时长/读完状态不得带入下一本。
       baseReadingMs = 0;
       sessionReadingMs = 0;
+      pendingDailyMs = 0;
       baseFinished = false;
       sessionFinished = false;
+      timingPaused = false;
       lastTickAt = null;
       activeUntil = 0;
     },
@@ -538,7 +630,7 @@ export function createReaderSessionProgress(host: SessionProgressHost): ReaderSe
     },
     dispose: () => {
       onApplied = null;
-      persist();
+      persist(true);
       if (saveTimer !== null) {
         clearTimeout(saveTimer);
         saveTimer = null;

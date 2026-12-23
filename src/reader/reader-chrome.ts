@@ -85,7 +85,8 @@ export type ReaderChromeAction =
   | 'typography'
   | 'bookmark'
   | 'search'
-  | 'assistant';
+  | 'assistant'
+  | 'immersive';
 
 export interface ReaderChromeLabels {
   readonly backToShelf: string;
@@ -95,6 +96,8 @@ export interface ReaderChromeLabels {
   readonly search: string;
   /** AI 助手面板入口（R5；仅 AI 已配置时渲染）。 */
   readonly assistant: string;
+  /** R8 沉浸式阅读显式切换入口。 */
+  readonly immersive: string;
   /** Markdown immersive chrome: enter in-place edit (not desktop workspace). */
   readonly edit: string;
   /** Markdown immersive chrome: save via saveActiveTab and return to read-only. */
@@ -125,6 +128,10 @@ export interface ReaderChromeProgress {
   /** 可选覆盖上一章/下一章文案（如 PDF 无目录时切为「上一页/下一页」）。 */
   readonly prevChapterLabel?: string;
   readonly nextChapterLabel?: string;
+  /** R8 阅读时长紧凑展示（如「今日 12 分钟」），空串隐藏。 */
+  readonly readingDuration?: string;
+  /** R8 阅读时长完整悬浮说明（如「今日 12 分钟 · 累计 1 小时 20 分」）。 */
+  readonly readingDurationTitle?: string;
 }
 
 export const READER_CHROME_ACTIONS: readonly ReaderChromeAction[] = [
@@ -134,6 +141,7 @@ export const READER_CHROME_ACTIONS: readonly ReaderChromeAction[] = [
   'bookmark',
   'search',
   'assistant',
+  'immersive',
 ];
 
 /**
@@ -159,6 +167,7 @@ export const READER_CHROME_LABELS: Record<ReaderChromeLocale, ReaderChromeLabels
     bookmark: 'Bookmark',
     search: 'Search',
     assistant: 'Assistant',
+    immersive: 'Immersive',
     edit: 'Edit',
     done: 'Done',
     toolbar: 'Reading controls',
@@ -175,6 +184,7 @@ export const READER_CHROME_LABELS: Record<ReaderChromeLocale, ReaderChromeLabels
     bookmark: '书签',
     search: '搜索',
     assistant: '助手',
+    immersive: '沉浸',
     edit: '编辑',
     done: '完成',
     toolbar: '阅读控件',
@@ -252,6 +262,11 @@ export interface ReaderChromeDeps {
   /** Direct previous/next chapter (or PDF page/section) navigation in footer. */
   onPrevChapter?: () => void;
   onNextChapter?: () => void;
+  /** R6：PDF 底栏页码点击直达输入（返回当前页与总页数；null 表示不可跳页）。 */
+  pageJumpRange?: () => { readonly current: number; readonly total: number } | null;
+  onJumpToPage?: (page: number) => void;
+  /** R8/R9：桌面分屏伴读开启时，中央单击不误触收起顶底栏。 */
+  isCompanionOpen?: () => boolean;
   /**
    * AI 助手入口：密钥未配置时为假，按钮自摘除。
    * 省略时保持显示，便于 chrome 单测。
@@ -621,6 +636,9 @@ export function createReaderChrome(
     assistant: [
       { kind: 'path', d: 'm12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z' },
     ],
+    immersive: [
+      { kind: 'path', d: 'M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4' },
+    ],
   };
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -670,7 +688,7 @@ export function createReaderChrome(
       button.setAttribute('aria-haspopup', 'dialog');
       button.setAttribute('aria-expanded', 'false');
     }
-    if (action === 'bookmark') {
+    if (action === 'bookmark' || action === 'immersive') {
       // 开关按钮：aria-pressed 承载两态（is-bookmarked 类只是视觉态）。
       button.setAttribute('aria-pressed', 'false');
     }
@@ -685,6 +703,7 @@ export function createReaderChrome(
   const bookmarkButton = makeButton('bookmark', labels.bookmark);
   const searchButton = makeButton('search', labels.search);
   const assistantButton = makeButton('assistant', labels.assistant);
+  const immersiveButton = makeButton('immersive', labels.immersive);
   const drag = document.createElement('div');
   drag.className = 'lightink-reader-chrome-drag';
   drag.setAttribute('data-tauri-drag-region', '');
@@ -696,7 +715,14 @@ export function createReaderChrome(
   barTitle.setAttribute('aria-hidden', 'true');
   const tools = document.createElement('div');
   tools.className = 'lightink-reader-chrome-tools';
-  tools.append(tocButton, typographyButton, bookmarkButton, searchButton, assistantButton);
+  tools.append(
+    tocButton,
+    typographyButton,
+    bookmarkButton,
+    searchButton,
+    assistantButton,
+    immersiveButton,
+  );
   if (touchMode) {
     const hit = `${READER_CHROME_TOUCH_HIT_PX}px`;
     const gap = `${READER_CHROME_TOUCH_GAP_PX}px`;
@@ -771,9 +797,29 @@ export function createReaderChrome(
   footerStats.className = 'lightink-reader-chrome-footer-stats';
   const footerLocation = document.createElement('span');
   footerLocation.className = 'lightink-reader-chrome-location';
+  const footerJumpForm = document.createElement('form');
+  footerJumpForm.className = 'lightink-reader-chrome-page-jump';
+  footerJumpForm.hidden = true;
+  const footerJumpInput = document.createElement('input');
+  footerJumpInput.type = 'text';
+  footerJumpInput.inputMode = 'numeric';
+  footerJumpInput.autocomplete = 'off';
+  footerJumpInput.className = 'lightink-reader-chrome-page-jump-input';
+  footerJumpInput.setAttribute(
+    'aria-label',
+    (deps.locale ?? 'zh-CN') === 'en' ? 'Go to page' : '跳转到页',
+  );
+  const footerJumpError = document.createElement('span');
+  footerJumpError.className = 'lightink-reader-chrome-page-jump-error';
+  footerJumpError.setAttribute('role', 'alert');
+  footerJumpError.hidden = true;
+  footerJumpForm.append(footerJumpInput, footerJumpError);
   const footerPercent = document.createElement('span');
   footerPercent.className = 'lightink-reader-chrome-percent';
-  footerStats.append(footerLocation, footerPercent);
+  const footerDuration = document.createElement('span');
+  footerDuration.className = 'lightink-reader-chrome-duration';
+  footerDuration.hidden = true;
+  footerStats.append(footerLocation, footerJumpForm, footerPercent, footerDuration);
   const scrubber = document.createElement('div');
   scrubber.className = 'lightink-reader-chrome-scrubber';
   const footerTrack = document.createElement('div');
@@ -939,9 +985,11 @@ export function createReaderChrome(
       bookmarkButton,
       searchButton,
       assistantButton,
+      immersiveButton,
     ]) {
       button.hidden = !barShown;
     }
+    immersiveButton.setAttribute('aria-pressed', barShown ? 'false' : 'true');
     barTitle.hidden = !barShown || barTitle.dataset.hasTitle === 'false';
     if (editButton !== null) {
       const editing = deps.markdownEditing?.() === true;
@@ -965,13 +1013,13 @@ export function createReaderChrome(
     if (concealToggle !== null) {
       concealToggle.hidden = !barShown;
     }
-    // 助手未配置时自摘除，配置后挂回 tools。
+    // 助手未配置时自摘除，配置后挂回 tools（位于沉浸按钮之前）。
     const assistantOn = deps.assistantAvailable?.() !== false;
     assistantButton.hidden = !barShown || !assistantOn;
     if (!assistantOn) {
       assistantButton.remove();
     } else if (!tools.contains(assistantButton)) {
-      tools.appendChild(assistantButton);
+      tools.insertBefore(assistantButton, immersiveButton);
     }
   };
 
@@ -996,22 +1044,14 @@ export function createReaderChrome(
     concealPanel?.hidden === false;
 
   const scheduleHide = (): void => {
+    // R8：取消桌面 3.5s 强行自动隐栏；顶底栏默认常驻，仅通过沉浸按钮、
+    // 快捷键 F 或正文中央单击显式隐藏/唤出。
     clearHideTimer();
-    if (shouldKeepChromeUp()) {
-      return;
-    }
-    hideTimer = schedule(() => {
-      hideTimer = null;
-      if (shouldKeepChromeUp()) {
-        return;
-      }
-      if (isTitlebarHovered()) {
-        scheduleHide();
-        return;
-      }
-      revealed = false;
-      syncDom();
-    }, hideDelayMs);
+    void hideDelayMs;
+    void edgePx;
+    void schedule;
+    void isTitlebarHovered;
+    void shouldKeepChromeUp;
   };
 
   // 角标挂在按钮内右上角，aria-hidden 避免和 aria-label 重复宣告。
@@ -1162,6 +1202,9 @@ export function createReaderChrome(
       scheduleHide();
       return;
     }
+    if (deps.isCompanionOpen?.() === true) {
+      return;
+    }
     if (revealed) {
       dismiss();
     } else {
@@ -1169,14 +1212,10 @@ export function createReaderChrome(
     }
   };
 
-  const handlePointerMove = (event: { clientY: number }, bounds?: ReaderChromeBounds): void => {
-    if (destroyed || touchMode) {
-      return;
-    }
-    const box = resolveBounds(attachedHost, bounds);
-    if (isReaderChromeEdge(event.clientY, box, edgePx)) {
-      reveal();
-    }
+  const handlePointerMove = (_event: { clientY: number }, _bounds?: ReaderChromeBounds): void => {
+    // R8：取消 24px 边缘热区自动弹出，避免鼠标靠近边缘误触；显隐完全交由
+    // 沉浸按钮、快捷键 F 与正文中央单击（与摸鱼 setConcealZones 正交）。
+    void resolveBounds;
   };
 
   const handlePointerLeave = (): void => {
@@ -1309,11 +1348,110 @@ export function createReaderChrome(
     event.stopPropagation();
     deps.openAssistant?.();
   });
+  immersiveButton.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (revealed) {
+      dismiss();
+    } else {
+      reveal();
+    }
+  });
   bookmarkButton.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
     deps.toggleBookmark?.();
     syncBookmarkState();
+  });
+
+  // R6：PDF 底栏页码点击直达输入与越界/非数字纠错。
+  const closeFooterPageJump = (): void => {
+    if (footerJumpForm.hidden) {
+      return;
+    }
+    footerJumpForm.hidden = true;
+    footerLocation.hidden = false;
+    footerJumpInput.removeAttribute('aria-invalid');
+    footerJumpError.hidden = true;
+    footerJumpError.textContent = '';
+  };
+
+  const openFooterPageJump = (): void => {
+    const range = deps.pageJumpRange?.();
+    if (range === null || range === undefined || range.total <= 0 || deps.onJumpToPage === undefined) {
+      return;
+    }
+    footerLocation.hidden = true;
+    footerJumpForm.hidden = false;
+    footerJumpInput.value = String(range.current);
+    footerJumpInput.removeAttribute('aria-invalid');
+    footerJumpError.hidden = true;
+    footerJumpError.textContent = '';
+    footerJumpInput.focus();
+    footerJumpInput.select();
+  };
+
+  footerLocation.addEventListener('click', (event) => {
+    if (deps.onJumpToPage === undefined || deps.pageJumpRange?.() == null) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    openFooterPageJump();
+  });
+  footerLocation.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') {
+      return;
+    }
+    if (deps.onJumpToPage === undefined || deps.pageJumpRange?.() == null) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    openFooterPageJump();
+  });
+  footerJumpInput.addEventListener('input', () => {
+    footerJumpInput.removeAttribute('aria-invalid');
+    footerJumpError.hidden = true;
+    footerJumpError.textContent = '';
+  });
+  footerJumpInput.addEventListener('keydown', (event) => {
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeFooterPageJump();
+      footerLocation.focus();
+    }
+  });
+  footerJumpInput.addEventListener('blur', () => {
+    if (footerJumpInput.getAttribute('aria-invalid') !== 'true') {
+      closeFooterPageJump();
+    }
+  });
+  footerJumpForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const range = deps.pageJumpRange?.();
+    if (range === null || range === undefined || range.total <= 0) {
+      closeFooterPageJump();
+      return;
+    }
+    const raw = footerJumpInput.value.trim();
+    const parsed = /^[0-9]+$/.test(raw) ? Number.parseInt(raw, 10) : Number.NaN;
+    if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > range.total) {
+      footerJumpInput.setAttribute('aria-invalid', 'true');
+      const locale = deps.locale ?? 'zh-CN';
+      footerJumpError.textContent =
+        locale === 'en'
+          ? `Enter 1–${range.total}`
+          : `请输入 1–${range.total}`;
+      footerJumpError.hidden = false;
+      footerJumpInput.focus();
+      footerJumpInput.select();
+      return;
+    }
+    closeFooterPageJump();
+    deps.onJumpToPage?.(parsed);
   });
 
   prevChapterButton.addEventListener('click', (event) => {
@@ -1618,6 +1756,27 @@ export function createReaderChrome(
       nextChapterButton.disabled = snapshot.canNextChapter !== true;
     }
     footerLocation.textContent = location;
+    const jumpable = deps.onJumpToPage !== undefined && deps.pageJumpRange?.() != null;
+    footerLocation.classList.toggle('is-clickable', jumpable);
+    if (jumpable) {
+      footerLocation.setAttribute('role', 'button');
+      footerLocation.tabIndex = 0;
+      const hint = (deps.locale ?? 'zh-CN') === 'en' ? 'Click to jump to page' : '点击输入页码跳转';
+      footerLocation.title = hint;
+    } else {
+      footerLocation.removeAttribute('role');
+      footerLocation.removeAttribute('tabindex');
+      footerLocation.removeAttribute('title');
+      closeFooterPageJump();
+    }
+    const durationText = (snapshot.readingDuration ?? '').trim();
+    footerDuration.textContent = durationText;
+    footerDuration.hidden = durationText === '';
+    if (snapshot.readingDurationTitle !== undefined && snapshot.readingDurationTitle !== '') {
+      footerDuration.title = snapshot.readingDurationTitle;
+    } else {
+      footerDuration.removeAttribute('title');
+    }
     whisperChapter.textContent = title;
     whisper.setAttribute('aria-label', [title, location, percent].filter((part) => part !== '').join(' · '));
     paintRatio(ratio, percent);

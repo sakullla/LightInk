@@ -11,6 +11,7 @@
  */
 
 import type { OutlineItem } from '../outline/outline-model.js';
+import type { Locator } from './annotations.js';
 import type { ComicMetadata } from './comic-model.js';
 import type { ReaderChrome } from './reader-chrome.js';
 import type { ReaderTarget } from './sources/types.js';
@@ -104,6 +105,18 @@ export interface ReaderInstance {
   getOutline(): readonly OutlineItem[];
   /** 跳转到大纲条目（PDF 按页，流式按章节）。 */
   jumpToOutlineItem(item: OutlineItem): void;
+  /**
+   * R10：深链书内回跳引擎。按 Locator 精准定位到对应章节/页码/段落，
+   * 可选触发 1.8s 临时脉冲高亮提示；定位成功返回 true，失败或文档不匹配返回 false。
+   */
+  jumpToLocator?(
+    locator: Locator,
+    options?: { readonly highlight?: boolean },
+  ): Promise<boolean>;
+  /** R8：显式立即落盘当前累计与今日阅读时长（供退出/关闭前 flush 调用）。 */
+  flushReadingStats?(): void;
+  /** R9：同步伴读分屏状态（影响划选工具栏「插入引用」显隐与沉浸单击防误触）。 */
+  setCompanionActive?(active: boolean): void;
   /** 当前文档是否启用了标注（取决于 content_hash / 标注存储是否可用）。 */
   isAnnotationEnabled(): boolean;
   /**

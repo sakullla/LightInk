@@ -25,6 +25,44 @@ import {
   type ComicSession,
 } from './comic-session.js';
 import { applyLayout, applySlotFit } from './comic-layout.js';
+import { setComicProgressBanner } from './comic-chrome.js';
+
+const COMIC_LOADING_BANNER_DELAY_MS = 120;
+
+export function syncComicLoadingBanner(session: ComicSession): void {
+  if (session.destroyed) return;
+  const visiblePending = [...session.visible].some(
+    (idx) =>
+      session.images[idx] !== undefined &&
+      !session.materialized.has(idx) &&
+      !session.failed.has(idx),
+  );
+  if (!visiblePending) {
+    setComicProgressBanner(session, null);
+    return;
+  }
+  if (!session.progressBanner.hidden || session.loadingBannerTimer !== null) {
+    return;
+  }
+  const generation = session.spreadSwapGeneration;
+  session.loadingBannerTimer = setTimeout(() => {
+    session.loadingBannerTimer = null;
+    if (session.destroyed || generation !== session.spreadSwapGeneration) return;
+    const stillPending = [...session.visible].some(
+      (idx) =>
+        session.images[idx] !== undefined &&
+        !session.materialized.has(idx) &&
+        !session.failed.has(idx),
+    );
+    if (stillPending) {
+      const chinese = session.labels.paged === '横向翻页';
+      setComicProgressBanner(session, {
+        label: chinese ? '正在加载画面…' : 'Loading page…',
+        percent: null,
+      });
+    }
+  }, COMIC_LOADING_BANNER_DELAY_MS);
+}
 
 export function createComicSlot(
   session: ComicSession,
@@ -299,6 +337,10 @@ export function loadPage(session: ComicSession, index: number): Promise<void> {
     if (placeholder !== null && placeholder !== undefined) {
       placeholder.textContent = `${session.labels.openingNestedArchive}: ${requestedPage.entry.filename}`;
     }
+    setComicProgressBanner(session, {
+      label: `${session.labels.openingNestedArchive}: ${requestedPage.entry.filename}`,
+      percent: null,
+    });
     const abortFromParent = (): void => controller.abort();
     if (signal?.aborted === true) controller.abort();
     else signal?.addEventListener('abort', abortFromParent, { once: true });
@@ -306,12 +348,16 @@ export function loadPage(session: ComicSession, index: number): Promise<void> {
       .finally(() => {
         signal?.removeEventListener('abort', abortFromParent);
         forgetPending();
+        if (!session.destroyed) syncComicLoadingBanner(session);
       })
       .then(() => {
         if (!session.destroyed) applyLayout(session, false);
       });
     pending.set(index, { promise: operation, controller });
     return operation;
+  }
+  if (session.visible.has(index)) {
+    syncComicLoadingBanner(session);
   }
   const operation = (async () => {
     const abortFromParent = (): void => controller.abort();
@@ -364,7 +410,12 @@ export function loadPage(session: ComicSession, index: number): Promise<void> {
       } finally {
         releasePrefetchDecode(session, urgent);
       }
-      if (session.destroyed || controller.signal.aborted || !session.wantedPages.has(index)) {
+      if (
+        session.destroyed ||
+        controller.signal.aborted ||
+        !session.wantedPages.has(index) ||
+        (session.preferences.mode === 'paged' && session.images[index] !== page)
+      ) {
         if (mounted.url !== '') URL.revokeObjectURL(mounted.url);
         mounted.element.remove();
         return;
@@ -390,6 +441,7 @@ export function loadPage(session: ComicSession, index: number): Promise<void> {
           materialized.delete(index);
           if (mounted.url !== '') URL.revokeObjectURL(mounted.url);
           showPageError(session, index);
+          syncComicLoadingBanner(session);
         },
         { once: true },
       );
@@ -401,6 +453,7 @@ export function loadPage(session: ComicSession, index: number): Promise<void> {
       slots[index]!.replaceChildren(mounted.element);
       applySlotFit(session, index);
       syncComicPageLoading(session, index);
+      syncComicLoadingBanner(session);
     } catch (error) {
       if (
         session.destroyed ||
