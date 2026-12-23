@@ -275,10 +275,14 @@ function libraryThemeVariable(theme: LibraryThemeId, name: string): string {
   const tokens = libraryThemeTokens(theme);
   switch (name) {
     case '--lightink-bg':
+    case '--lightink-surface-canvas':
       return tokens.page;
     case '--lightink-bg-elevated':
+    case '--lightink-surface-paper':
+    case '--lightink-surface-overlay':
       return tokens.elevated;
     case '--lightink-bg-sunken':
+    case '--lightink-surface-base':
       return tokens.sunken;
     case '--lightink-fg':
       return tokens.ink;
@@ -323,6 +327,10 @@ const LIBRARY_OVERLAY_THEME_VARS = [
   '--lightink-bg',
   '--lightink-bg-elevated',
   '--lightink-bg-sunken',
+  '--lightink-surface-base',
+  '--lightink-surface-canvas',
+  '--lightink-surface-paper',
+  '--lightink-surface-overlay',
   '--lightink-fg',
   '--lightink-fg-strong',
   '--lightink-accent-ink',

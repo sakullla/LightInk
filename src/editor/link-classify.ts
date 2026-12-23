@@ -6,21 +6,44 @@
  * 导入路径与测试不变。
  */
 
-export type LinkKind = 'external' | 'localMd' | 'localFile' | 'invalid';
+export type LinkKind = 'external' | 'localMd' | 'localFile' | 'book-link' | 'invalid';
 
 export interface ClassifiedLink {
   kind: LinkKind;
-  /** external: canonical HTTP(S) URL; local*: resolved path; invalid: empty. */
+  /** external: canonical HTTP(S) URL; book-link: canonical lightink-book:// URL; local*: resolved path; invalid: empty. */
   target: string;
 }
 
 const MARKDOWN_EXT = /\.(md|markdown|mdown|mkd)$/i;
 const EXTERNAL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const BOOK_LINK_SCHEME = /^lightink-book:\/\//i;
 const HTTP_URL = /^https?:\/\//i;
 const PROTOCOL_RELATIVE = /^\/\//;
 const WINDOWS_DRIVE_ABS = /^[a-z]:[\\/]/i;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 const ENCODED_CONTROL_CHARACTER = /%(?:0[0-9a-f]|1[0-9a-f]|7f)/i;
+
+/** Normalize a LightInk book deep link (`lightink-book://<bookId>?loc=...`). */
+export function normalizeBookDeepLink(href: string): string | null {
+  if (typeof href !== 'string' || CONTROL_CHARACTERS.test(href) || ENCODED_CONTROL_CHARACTER.test(href)) {
+    return null;
+  }
+  const value = href.trim();
+  if (!BOOK_LINK_SCHEME.test(value)) {
+    return null;
+  }
+  const rest = value.slice('lightink-book://'.length);
+  const authority = rest.split(/[/?#]/, 1)[0] ?? '';
+  if (authority === '') {
+    return null;
+  }
+  return `lightink-book://${rest}`;
+}
+
+/** True when `href` is a valid LightInk internal book deep link. */
+export function isBookDeepLink(href: string): boolean {
+  return normalizeBookDeepLink(href) !== null;
+}
 
 /** Normalize a browser target while rejecting custom schemes and parser bypasses. */
 export function normalizeExternalHttpUrl(href: string): string | null {
@@ -72,6 +95,12 @@ export function classifyLink(href: string, currentDocDir: string): ClassifiedLin
     return target === null
       ? { kind: 'invalid', target: '' }
       : { kind: 'external', target };
+  }
+  if (BOOK_LINK_SCHEME.test(h)) {
+    const target = normalizeBookDeepLink(h);
+    return target === null
+      ? { kind: 'invalid', target: '' }
+      : { kind: 'book-link', target };
   }
   if (
     (EXTERNAL_SCHEME.test(h) && !WINDOWS_DRIVE_ABS.test(h)) ||

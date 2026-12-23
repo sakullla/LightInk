@@ -10,6 +10,7 @@
  * nothing is consumed and the press falls through.
  */
 
+import { invoke } from '@tauri-apps/api/core';
 import { showConfirmDialog } from '../ui/confirm-dialog.js';
 import type { LibraryClient } from './library-client.js';
 import type { ConcealBossKeysStatus } from '../conceal/conceal-client.js';
@@ -247,6 +248,66 @@ export interface LibraryManageLabels extends AiConfigLabels {
   readonly markdownEditor: string;
 }
 
+export const SETTINGS_LAST_SECTION_KEY = 'lightink.settings.lastSection';
+
+export const SETTINGS_SECTION_IDS = [
+  'general',
+  'appearance',
+  'reading',
+  'editor',
+  'ai',
+  'storage',
+  'sync',
+  'conceal',
+  'updates',
+] as const;
+
+export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
+
+export interface SettingsGeneralDeps {
+  readonly getLocale?: () => 'en' | 'zh-CN';
+  readonly setLocale?: (locale: 'en' | 'zh-CN') => void;
+  readonly getStartupSurface?: () => 'shelf' | 'editor';
+  readonly setStartupSurface?: (surface: 'shelf' | 'editor') => void;
+  readonly getCloseToTray?: () => boolean;
+  readonly setCloseToTray?: (enabled: boolean) => void;
+}
+
+export interface SettingsAppearanceDeps {
+  readonly getEditorTheme?: () => string;
+  readonly setEditorTheme?: (themeId: 'warm-light' | 'cool-light' | 'dark' | 'midnight') => void;
+  readonly getReaderTheme?: () => string;
+  readonly setReaderTheme?: (themeId: 'white' | 'sepia' | 'gray' | 'night') => void;
+}
+
+export interface SettingsEditorDeps {
+  readonly getPaperCard?: () => boolean;
+  readonly setPaperCard?: (enabled: boolean) => void;
+  readonly getAutosave?: () => boolean;
+  readonly setAutosave?: (enabled: boolean) => void;
+  readonly getDefaultOutline?: () => boolean;
+  readonly setDefaultOutline?: (enabled: boolean) => void;
+}
+
+export interface SettingsUpdateCheckResult {
+  readonly status: 'up-to-date' | 'available' | 'error';
+  readonly latestVersion?: string;
+  readonly message?: string;
+  readonly onOpenUpdate?: () => void;
+}
+
+export interface SettingsUpdatesDeps {
+  readonly getVersion?: () => string | Promise<string>;
+  readonly getAutoCheck?: () => boolean;
+  readonly setAutoCheck?: (enabled: boolean) => void;
+  readonly onCheckUpdates?: () => Promise<SettingsUpdateCheckResult>;
+  readonly onOpenHomepage?: () => void;
+  readonly onOpenAbout?: () => void;
+  readonly onOpenCheatsheet?: () => void;
+  readonly onOpenHelpGuide?: () => void;
+  readonly onOpenOnboarding?: () => void;
+}
+
 export interface LibraryManageOptions {
   readonly labels: () => LibraryManageLabels;
   readonly themeLabel: (id: LibraryThemeId) => string;
@@ -264,12 +325,28 @@ export interface LibraryManageOptions {
   readonly onEnterEditor?: () => void;
   /** 摸鱼段（R12：仅桌面注入；缺省整段不渲染）。 */
   readonly conceal?: ConcealManageDeps;
+  /** Android 平台判定（隐藏仅桌面可用的设置分类与控件）。 */
+  readonly isAndroid?: () => boolean;
+  /** 顶部返回按钮回调（由宿主返回来源表面或书架）。 */
+  readonly onBack?: () => void;
+  /** 通用分类接线（语言 / 启动默认表面 / 关闭到托盘）。 */
+  readonly general?: SettingsGeneralDeps;
+  /** 外观分类扩展（编辑器主题 / 阅读器主题）。 */
+  readonly appearance?: SettingsAppearanceDeps;
+  /** 编辑器分类接线（纸卡模式 / 自动保存 / 默认大纲）。 */
+  readonly editor?: SettingsEditorDeps;
+  /** 软件更新与关于分类接线。 */
+  readonly updates?: SettingsUpdatesDeps;
 }
 
 export interface LibraryManageView {
   readonly element: HTMLElement;
   /** Close the cache-limit dialog and stay on the manage home. */
   showHome(): void;
+  /** Switch to a settings category and persist it. */
+  selectSection(id: SettingsSectionId): void;
+  /** Current active settings category. */
+  getActiveSection(): SettingsSectionId;
   /** Overlay Escape semantics: closes the open dialog; true when consumed. */
   handleEscape(): boolean;
   refreshCache(): Promise<void>;
@@ -499,17 +576,191 @@ function manageNavTexts(l: LibraryManageLabels): ManageNavTexts {
   };
 }
 
-interface ManageGroupCollapseController {
-  setGroupOpen(group: HTMLElement, open: boolean): void;
-  isGroupOpen(group: HTMLElement): boolean;
-}
-
 interface SettingHit {
   readonly name: string;
   readonly target: HTMLElement;
 }
 
-/** Search only localized control names and help. Status, user data and input values are private. */
+interface SettingsExtraTexts {
+  readonly title: string;
+  readonly back: string;
+  readonly generalGroup: string;
+  readonly generalHint: string;
+  readonly language: string;
+  readonly startupSurface: string;
+  readonly startupShelf: string;
+  readonly startupEditor: string;
+  readonly closeToTray: string;
+  readonly closeToTrayHint: string;
+  readonly editorTheme: string;
+  readonly readerTheme: string;
+  readonly editorThemeWarm: string;
+  readonly editorThemeCool: string;
+  readonly editorThemeDark: string;
+  readonly editorThemeMidnight: string;
+  readonly readerThemeWhite: string;
+  readonly readerThemeSepia: string;
+  readonly readerThemeGray: string;
+  readonly readerThemeNight: string;
+  readonly editorGroup: string;
+  readonly editorHint: string;
+  readonly paperCard: string;
+  readonly autosave: string;
+  readonly defaultOutline: string;
+  readonly updatesGroup: string;
+  readonly updatesHint: string;
+  readonly currentVersion: string;
+  readonly autoCheckUpdates: string;
+  readonly autoCheckUpdatesHint: string;
+  readonly checkUpdatesNow: string;
+  readonly checkingUpdates: string;
+  readonly upToDate: string;
+  readonly updateAvailable: string;
+  readonly viewUpdate: string;
+  readonly updateCheckFailed: string;
+  readonly retry: string;
+  readonly aboutSection: string;
+  readonly homepage: string;
+  readonly copyLink: string;
+  readonly copied: string;
+  readonly license: string;
+  readonly cheatsheet: string;
+  readonly helpGuide: string;
+  readonly onboarding: string;
+  readonly aboutDialog: string;
+}
+
+function settingsExtraTexts(l: LibraryManageLabels): SettingsExtraTexts {
+  if (manageLabelsAreEnglish(l)) {
+    return {
+      title: 'Settings',
+      back: 'Back',
+      generalGroup: 'General',
+      generalHint: 'Interface language, startup view, and desktop window behavior.',
+      language: 'Interface language',
+      startupSurface: 'Startup view',
+      startupShelf: 'Bookshelf',
+      startupEditor: 'Markdown editor',
+      closeToTray: 'Minimize to system tray on close',
+      closeToTrayHint: 'Works independently even when stealth mode is turned off.',
+      editorTheme: 'Editor theme',
+      readerTheme: 'Reader paper theme',
+      editorThemeWarm: 'Warm Light',
+      editorThemeCool: 'Cool Light',
+      editorThemeDark: 'Ink Dark',
+      editorThemeMidnight: 'Midnight',
+      readerThemeWhite: 'White Paper',
+      readerThemeSepia: 'Sepia',
+      readerThemeGray: 'Graphite',
+      readerThemeNight: 'Night',
+      editorGroup: 'Editor',
+      editorHint: 'Markdown writing surface preferences.',
+      paperCard: 'Paper card page layout',
+      autosave: 'Auto-save documents',
+      defaultOutline: 'Show outline sidebar by default',
+      updatesGroup: 'Updates & About',
+      updatesHint: 'Application updates, project homepage, license, and quick help.',
+      currentVersion: 'Current version',
+      autoCheckUpdates: 'Automatically check for updates',
+      autoCheckUpdatesHint: 'When disabled, LightInk makes zero update network requests.',
+      checkUpdatesNow: 'Check for updates now',
+      checkingUpdates: 'Checking for updates…',
+      upToDate: 'You are using the latest version.',
+      updateAvailable: 'Update available: {version}',
+      viewUpdate: 'View update',
+      updateCheckFailed: 'Update check failed.',
+      retry: 'Retry',
+      aboutSection: 'About & Help',
+      homepage: 'Project homepage',
+      copyLink: 'Copy link',
+      copied: 'Copied',
+      license: 'Open-source license: MIT License',
+      cheatsheet: 'Keyboard shortcuts',
+      helpGuide: 'User guide',
+      onboarding: 'Getting started tour',
+      aboutDialog: 'About LightInk',
+    };
+  }
+  return {
+    title: '设置中心',
+    back: '返回',
+    generalGroup: '通用',
+    generalHint: '界面语言、启动默认页面与桌面窗口关闭行为。',
+    language: '界面语言',
+    startupSurface: '启动默认表面',
+    startupShelf: '书架',
+    startupEditor: 'Markdown 编辑器',
+    closeToTray: '关闭窗口时最小化到托盘',
+    closeToTrayHint: '独立于摸鱼模式生效，关闭摸鱼总开关不影响托盘常驻。',
+    editorTheme: '编辑器主题',
+    readerTheme: '阅读器纸张主题',
+    editorThemeWarm: '浅白纸墨',
+    editorThemeCool: '云白浅色',
+    editorThemeDark: '墨夜深色',
+    editorThemeMidnight: '深空深色',
+    readerThemeWhite: '白纸',
+    readerThemeSepia: '羊皮纸',
+    readerThemeGray: '石墨',
+    readerThemeNight: '夜间',
+    editorGroup: '编辑',
+    editorHint: 'Markdown 写作界面与编辑行为偏好。',
+    paperCard: '纸卡版心模式',
+    autosave: '自动保存文稿',
+    defaultOutline: '默认展开大纲侧栏',
+    updatesGroup: '更新与关于',
+    updatesHint: '软件版本检测、项目主页、开源许可与常用帮助入口。',
+    currentVersion: '当前版本',
+    autoCheckUpdates: '自动检测更新',
+    autoCheckUpdatesHint: '关闭后启动与运行期间不发起任何更新检测网络请求。',
+    checkUpdatesNow: '立即检查更新',
+    checkingUpdates: '正在检查更新…',
+    upToDate: '当前已是最新版本。',
+    updateAvailable: '发现新版本：{version}',
+    viewUpdate: '查看更新',
+    updateCheckFailed: '检查更新失败。',
+    retry: '重试',
+    aboutSection: '关于与帮助',
+    homepage: '项目主页',
+    copyLink: '复制链接',
+    copied: '已复制',
+    license: '开源许可：MIT License',
+    cheatsheet: '快捷键速查',
+    helpGuide: '使用指南',
+    onboarding: '上手引导',
+    aboutDialog: '关于 LightInk',
+  };
+}
+
+const GENERAL_PREFS_KEY = 'lightink.general.prefs';
+const UPDATE_AUTO_CHECK_KEY = 'lightink.update.autoCheck';
+const PROJECT_HOMEPAGE_URL = 'https://github.com/sakullla/LightInk';
+
+function readStorageJson<T>(storage: LibraryThemeStorage | null | undefined, key: string): T | null {
+  try {
+    const raw = storage?.getItem(key);
+    if (raw == null || raw === '') return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function writeStorageItem(
+  storage: LibraryThemeStorage | null | undefined,
+  key: string,
+  value: string,
+): void {
+  try {
+    storage?.setItem(key, value);
+  } catch {
+    // ignore storage errors in privacy mode
+  }
+}
+
+function isSettingsSectionId(value: string | null | undefined): value is SettingsSectionId {
+  return (SETTINGS_SECTION_IDS as readonly string[]).includes(value ?? '');
+}
+
 function matchingSettings(section: HTMLElement, query: string): SettingHit[] {
   const hits: SettingHit[] = [];
   const heading = section.querySelector<HTMLElement>(':scope > h2')!;
@@ -523,12 +774,17 @@ function matchingSettings(section: HTMLElement, query: string): SettingHit[] {
   };
   for (const field of section.querySelectorAll<HTMLElement>(
     'label, .lightink-library-manage-row, .lightink-library-theme-swatch, ' +
-    '.lightink-library-conceal-swatch-chip, button.lightink-library-conceal-scene',
+    '.lightink-library-conceal-swatch-chip, button.lightink-library-conceal-scene, ' +
+    '.lightink-settings-action-btn',
   )) {
     if (!enabled(field)) continue;
     const control = field.querySelector<HTMLElement>('input,select') ?? field;
-    const name = (field.querySelector(':scope > span')?.textContent?.trim()
-      || field.getAttribute('aria-label') || control.getAttribute('aria-label'))?.trim();
+    const name = (
+      field.querySelector(':scope > span')?.textContent?.trim() ||
+      field.getAttribute('aria-label') ||
+      control.getAttribute('aria-label') ||
+      (field.matches('button') ? field.textContent?.trim() : '')
+    )?.trim();
     if (!name || !(groupMatch || includes(name))) continue;
     // A search Enter must never activate a destructive button or arm shortcut recording.
     const target = field.classList.contains('is-danger') || control.matches(':disabled,[readonly]')
@@ -536,76 +792,11 @@ function matchingSettings(section: HTMLElement, query: string): SettingHit[] {
     hits.push({ name, target });
   }
   if (hits.length === 0 && (groupMatch ||
-      Array.from(section.querySelectorAll<HTMLElement>('.lightink-library-appearance-hint'))
+      Array.from(section.querySelectorAll<HTMLElement>('.lightink-library-appearance-hint, .lightink-settings-hint'))
         .some((hint) => enabled(hint) && includes(hint.textContent ?? '')))) {
     hits.push({ name: heading.textContent ?? '', target: heading });
   }
   return hits;
-}
-
-/**
- * 设置分组默认折叠（分组多、内容长，AI/摸鱼等大区块尤甚）：标题即开关
- * （role=button + aria-expanded，与分组树同口径的双状态标记）。不持久化
- * 展开态——每次打开设置一律从全折叠开始，会话内的展开由 DOM 自身保持。
- */
-function setupManageGroupCollapsing(home: HTMLElement): ManageGroupCollapseController {
-  const entries: Array<{ readonly group: HTMLElement; readonly title: HTMLElement }> = [];
-  const applyFor = (group: HTMLElement, title: HTMLElement, open: boolean): void => {
-    if (open) {
-      delete group.dataset.collapsed;
-    } else {
-      group.dataset.collapsed = 'true';
-    }
-    title.setAttribute('aria-expanded', String(open));
-  };
-  const titleByGroup = new Map<HTMLElement, HTMLElement>();
-  for (const group of home.querySelectorAll<HTMLElement>('.lightink-library-manage-group')) {
-    const title = group.querySelector<HTMLElement>(':scope > h2');
-    if (title === null) {
-      continue;
-    }
-    titleByGroup.set(group, title);
-    applyFor(group, title, false);
-    const toggle = (): void => {
-      applyFor(group, title, group.dataset.collapsed === 'true');
-    };
-    title.classList.add('lightink-library-manage-group-toggle');
-    title.setAttribute('role', 'button');
-    title.setAttribute('tabindex', '0');
-    entries.push({ group, title });
-    title.addEventListener('click', toggle);
-    title.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        toggle();
-      } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-        event.preventDefault();
-        const visibleTitles = entries
-          .filter((entry) => !entry.group.hidden)
-          .map((entry) => entry.title);
-        if (visibleTitles.length === 0) return;
-        const current = visibleTitles.indexOf(title);
-        const next =
-          event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? visibleTitles.length - 1
-              : (current + (event.key === 'ArrowDown' ? 1 : -1) + visibleTitles.length) %
-                visibleTitles.length;
-        visibleTitles[next]?.focus();
-      }
-    });
-  }
-  return {
-    setGroupOpen(group: HTMLElement, open: boolean): void {
-      const title = titleByGroup.get(group);
-      if (title === undefined) return;
-      applyFor(group, title, open);
-    },
-    isGroupOpen(group: HTMLElement): boolean {
-      return group.dataset.collapsed !== 'true';
-    },
-  };
 }
 
 
@@ -1440,6 +1631,14 @@ export function createLibraryManage(
   options: LibraryManageOptions,
 ): LibraryManageView {
   const labels = options.labels;
+  const prefsStorage: LibraryThemeStorage | null =
+    options.themeStorage !== undefined
+      ? options.themeStorage
+      : typeof localStorage !== 'undefined'
+        ? localStorage
+        : null;
+  const isAndroid = (): boolean =>
+    options.isAndroid?.() ?? doc.documentElement.hasAttribute('data-android');
   let currentLibraryTheme = loadLibraryTheme(options.themeStorage);
   let currentReaderPrefs = loadReaderPrefs(options.readerPrefsStorage);
   applyReaderPrefs(doc.documentElement, currentReaderPrefs);
@@ -1449,10 +1648,131 @@ export function createLibraryManage(
   element.className = 'lightink-library-manage-panel';
   element.dataset.managePage = subpage;
 
-  const home = doc.createElement('div');
-  home.className = 'lightink-library-manage-home';
+  // 顶部返回头（嵌入统一设置中心顶部，支持从任意表面进入后原路返回）。
+  const settingsTopbar = doc.createElement('div');
+  settingsTopbar.className = 'lightink-settings-topbar';
+  const settingsBackBtn = button(doc, '', 'lightink-settings-back-btn');
+  settingsBackBtn.dataset.settingsBack = 'true';
+  settingsBackBtn.hidden = options.onBack === undefined;
+  settingsBackBtn.addEventListener('click', () => options.onBack?.());
+  const settingsHeading = doc.createElement('h1');
+  settingsHeading.className = 'lightink-settings-heading';
+  settingsTopbar.append(settingsBackBtn, settingsHeading);
 
-  // 外观：书架主题色板，内联。
+  const home = doc.createElement('div');
+  home.className = 'lightink-library-manage-home lightink-settings-shell';
+
+  // 1. 通用分类：界面语言即时切换、启动默认表面（桌面）、关闭到托盘（桌面，独立于摸鱼）、本地导入。
+  const general = doc.createElement('section');
+  general.className = 'lightink-library-manage-group lightink-settings-general';
+  general.dataset.manageGroup = 'general';
+  const generalTitle = doc.createElement('h2');
+  generalTitle.className = 'lightink-library-manage-group-title';
+  const generalHint = doc.createElement('p');
+  generalHint.className = 'lightink-settings-hint';
+
+  const localeField = doc.createElement('label');
+  localeField.className = 'lightink-library-page-turn-field';
+  const localeText = doc.createElement('span');
+  localeText.className = 'lightink-library-page-turn-label';
+  const localeSelect = doc.createElement('select');
+  localeSelect.name = 'uiLocale';
+  localeSelect.dataset.settingsControl = 'locale';
+  const localeOptZh = doc.createElement('option');
+  localeOptZh.value = 'zh-CN';
+  localeOptZh.textContent = '简体中文';
+  const localeOptEn = doc.createElement('option');
+  localeOptEn.value = 'en';
+  localeOptEn.textContent = 'English';
+  localeSelect.append(localeOptZh, localeOptEn);
+  localeField.append(localeText, localeSelect);
+  localeSelect.addEventListener('change', () => {
+    const next = localeSelect.value === 'en' ? 'en' : 'zh-CN';
+    if (options.general?.setLocale !== undefined) {
+      options.general.setLocale(next);
+    } else {
+      writeStorageItem(prefsStorage, 'lightink.locale', next);
+      doc.dispatchEvent(new CustomEvent('lightink:set-locale', { detail: next }));
+    }
+  });
+
+  const startupField = doc.createElement('label');
+  startupField.className = 'lightink-library-page-turn-field';
+  startupField.dataset.desktopOnly = 'true';
+  const startupText = doc.createElement('span');
+  startupText.className = 'lightink-library-page-turn-label';
+  const startupSelect = doc.createElement('select');
+  startupSelect.name = 'startupSurface';
+  startupSelect.dataset.settingsControl = 'startupSurface';
+  const startupOptShelf = doc.createElement('option');
+  startupOptShelf.value = 'shelf';
+  const startupOptEditor = doc.createElement('option');
+  startupOptEditor.value = 'editor';
+  startupSelect.append(startupOptShelf, startupOptEditor);
+  startupField.append(startupText, startupSelect);
+  startupSelect.addEventListener('change', () => {
+    const next = startupSelect.value === 'editor' ? 'editor' : 'shelf';
+    if (options.general?.setStartupSurface !== undefined) {
+      options.general.setStartupSurface(next);
+    } else {
+      const current = readStorageJson<{ startupSurface?: string; closeToTray?: boolean }>(
+        prefsStorage,
+        GENERAL_PREFS_KEY,
+      ) ?? {};
+      writeStorageItem(
+        prefsStorage,
+        GENERAL_PREFS_KEY,
+        JSON.stringify({ ...current, startupSurface: next }),
+      );
+      doc.dispatchEvent(new CustomEvent('lightink:general-prefs-change', { detail: { startupSurface: next } }));
+    }
+  });
+
+  const closeToTrayWrap = doc.createElement('div');
+  closeToTrayWrap.className = 'lightink-settings-toggle-block';
+  closeToTrayWrap.dataset.desktopOnly = 'true';
+  const closeToTrayLabel = doc.createElement('label');
+  closeToTrayLabel.className = 'lightink-library-reader-pref';
+  const closeToTrayInput = doc.createElement('input');
+  closeToTrayInput.type = 'checkbox';
+  closeToTrayInput.name = 'closeToTray';
+  closeToTrayInput.dataset.settingsControl = 'closeToTray';
+  const closeToTrayText = doc.createElement('span');
+  closeToTrayLabel.append(closeToTrayInput, closeToTrayText);
+  const closeToTrayHint = doc.createElement('p');
+  closeToTrayHint.className = 'lightink-settings-hint';
+  closeToTrayWrap.append(closeToTrayLabel, closeToTrayHint);
+  closeToTrayInput.addEventListener('change', () => {
+    const enabled = closeToTrayInput.checked;
+    if (options.general?.setCloseToTray !== undefined) {
+      options.general.setCloseToTray(enabled);
+    } else {
+      const current = readStorageJson<{ startupSurface?: string; closeToTray?: boolean }>(
+        prefsStorage,
+        GENERAL_PREFS_KEY,
+      ) ?? {};
+      writeStorageItem(
+        prefsStorage,
+        GENERAL_PREFS_KEY,
+        JSON.stringify({ ...current, closeToTray: enabled }),
+      );
+      doc.dispatchEvent(new CustomEvent('lightink:general-prefs-change', { detail: { closeToTray: enabled } }));
+    }
+  });
+
+  const importRow = manageRow(doc, 'lightink-library-import-entry', true);
+  const importButton = importRow.button;
+
+  general.append(
+    generalTitle,
+    generalHint,
+    localeField,
+    startupField,
+    closeToTrayWrap,
+    importButton,
+  );
+
+  // 2. 外观：书架主题色板 + 编辑器主题（桌面）+ 阅读器纸张主题。
   const appearance = doc.createElement('section');
   appearance.className = 'lightink-library-manage-group lightink-library-appearance';
   appearance.dataset.manageGroup = 'appearance';
@@ -1464,7 +1784,67 @@ export function createLibraryManage(
   const themeSwatches = doc.createElement('div');
   themeSwatches.className = 'lightink-library-theme-swatches';
   themeSwatches.setAttribute('role', 'radiogroup');
-  appearance.append(appearanceTitle, appearanceHint, appearanceSummary, themeSwatches);
+
+  const editorThemeField = doc.createElement('label');
+  editorThemeField.className = 'lightink-library-page-turn-field';
+  editorThemeField.dataset.desktopOnly = 'true';
+  const editorThemeText = doc.createElement('span');
+  editorThemeText.className = 'lightink-library-page-turn-label';
+  const editorThemeSelect = doc.createElement('select');
+  editorThemeSelect.name = 'editorTheme';
+  editorThemeSelect.dataset.settingsControl = 'editorTheme';
+  const editorThemeOpts = new Map<'warm-light' | 'cool-light' | 'dark' | 'midnight', HTMLOptionElement>();
+  for (const id of ['warm-light', 'cool-light', 'dark', 'midnight'] as const) {
+    const opt = doc.createElement('option');
+    opt.value = id;
+    editorThemeOpts.set(id, opt);
+    editorThemeSelect.append(opt);
+  }
+  editorThemeField.append(editorThemeText, editorThemeSelect);
+  editorThemeSelect.addEventListener('change', () => {
+    const next = editorThemeSelect.value as 'warm-light' | 'cool-light' | 'dark' | 'midnight';
+    if (options.appearance?.setEditorTheme !== undefined) {
+      options.appearance.setEditorTheme(next);
+    } else {
+      writeStorageItem(prefsStorage, 'lightink.theme', next);
+      doc.documentElement.setAttribute('data-theme', next);
+      doc.dispatchEvent(new CustomEvent('lightink:editor-theme-change', { detail: next }));
+    }
+  });
+
+  const readerThemeField = doc.createElement('label');
+  readerThemeField.className = 'lightink-library-page-turn-field';
+  const readerThemeText = doc.createElement('span');
+  readerThemeText.className = 'lightink-library-page-turn-label';
+  const readerThemeSelect = doc.createElement('select');
+  readerThemeSelect.name = 'readerTheme';
+  readerThemeSelect.dataset.settingsControl = 'readerTheme';
+  const readerThemeOpts = new Map<'white' | 'sepia' | 'gray' | 'night', HTMLOptionElement>();
+  for (const id of ['white', 'sepia', 'gray', 'night'] as const) {
+    const opt = doc.createElement('option');
+    opt.value = id;
+    readerThemeOpts.set(id, opt);
+    readerThemeSelect.append(opt);
+  }
+  readerThemeField.append(readerThemeText, readerThemeSelect);
+  readerThemeSelect.addEventListener('change', () => {
+    const next = readerThemeSelect.value as 'white' | 'sepia' | 'gray' | 'night';
+    if (options.appearance?.setReaderTheme !== undefined) {
+      options.appearance.setReaderTheme(next);
+    } else {
+      writeStorageItem(prefsStorage, 'lightink.reader.theme', next);
+      doc.dispatchEvent(new CustomEvent('lightink:reader-theme-change', { detail: next }));
+    }
+  });
+
+  appearance.append(
+    appearanceTitle,
+    appearanceHint,
+    appearanceSummary,
+    themeSwatches,
+    editorThemeField,
+    readerThemeField,
+  );
   bindRadioGroupKeys(themeSwatches, '.lightink-library-theme-swatch');
 
   // 阅读偏好：阅读器进度条开关，内联。
@@ -1880,31 +2260,296 @@ export function createLibraryManage(
     sync.append(syncTitle, syncSummary, syncButton);
   }
 
-  // 其他：导入本地书籍 + 编辑器入口（仅桌面，deps 缺省抑制）。
-  const other = doc.createElement('section');
-  other.className = 'lightink-library-manage-group';
-  other.dataset.manageGroup = 'other';
-  const otherTitle = doc.createElement('h2');
-  otherTitle.className = 'lightink-library-manage-group-title';
-  const otherSummary = groupSummary(doc);
-  const importRow = manageRow(doc, 'lightink-library-import-entry', true);
-  const importButton = importRow.button;
-  other.append(otherTitle, otherSummary, importButton);
+  // 4. 编辑器偏好（仅桌面端显示，Android 隐藏）。
+  const editorSection = doc.createElement('section');
+  editorSection.className = 'lightink-library-manage-group lightink-settings-editor';
+  editorSection.dataset.manageGroup = 'editor';
+  editorSection.dataset.desktopOnly = 'true';
+  const editorTitle = doc.createElement('h2');
+  editorTitle.className = 'lightink-library-manage-group-title';
+  const editorHint = doc.createElement('p');
+  editorHint.className = 'lightink-settings-hint';
+
+  const paperCardLabel = doc.createElement('label');
+  paperCardLabel.className = 'lightink-library-reader-pref';
+  const paperCardInput = doc.createElement('input');
+  paperCardInput.type = 'checkbox';
+  paperCardInput.name = 'editorPaperCard';
+  paperCardInput.dataset.settingsControl = 'paperCard';
+  const paperCardText = doc.createElement('span');
+  paperCardLabel.append(paperCardInput, paperCardText);
+  paperCardInput.addEventListener('change', () => {
+    const enabled = paperCardInput.checked;
+    if (options.editor?.setPaperCard !== undefined) {
+      options.editor.setPaperCard(enabled);
+    } else {
+      writeStorageItem(prefsStorage, 'lightink.editorPaperCard', enabled ? '1' : '0');
+      doc.dispatchEvent(new CustomEvent('lightink:editor-paper-card', { detail: enabled }));
+    }
+  });
+
+  const autosaveLabel = doc.createElement('label');
+  autosaveLabel.className = 'lightink-library-reader-pref';
+  const autosaveInput = doc.createElement('input');
+  autosaveInput.type = 'checkbox';
+  autosaveInput.name = 'editorAutosave';
+  autosaveInput.dataset.settingsControl = 'autosave';
+  const autosaveText = doc.createElement('span');
+  autosaveLabel.append(autosaveInput, autosaveText);
+  autosaveInput.addEventListener('change', () => {
+    const enabled = autosaveInput.checked;
+    if (options.editor?.setAutosave !== undefined) {
+      options.editor.setAutosave(enabled);
+    } else {
+      writeStorageItem(prefsStorage, 'lightink.autosave.enabled', enabled ? '1' : '0');
+      doc.dispatchEvent(new CustomEvent('lightink:editor-autosave', { detail: enabled }));
+    }
+  });
+
+  const defaultOutlineLabel = doc.createElement('label');
+  defaultOutlineLabel.className = 'lightink-library-reader-pref';
+  const defaultOutlineInput = doc.createElement('input');
+  defaultOutlineInput.type = 'checkbox';
+  defaultOutlineInput.name = 'editorDefaultOutline';
+  defaultOutlineInput.dataset.settingsControl = 'defaultOutline';
+  const defaultOutlineText = doc.createElement('span');
+  defaultOutlineLabel.append(defaultOutlineInput, defaultOutlineText);
+  defaultOutlineInput.addEventListener('change', () => {
+    const enabled = defaultOutlineInput.checked;
+    if (options.editor?.setDefaultOutline !== undefined) {
+      options.editor.setDefaultOutline(enabled);
+    } else {
+      writeStorageItem(prefsStorage, 'lightink.outline.visible', enabled ? '1' : '0');
+      doc.dispatchEvent(new CustomEvent('lightink:editor-default-outline', { detail: enabled }));
+    }
+  });
+
+  editorSection.append(editorTitle, editorHint, paperCardLabel, autosaveLabel, defaultOutlineLabel);
   let editorButton: HTMLButtonElement | null = null;
   let editorLabel: HTMLSpanElement | null = null;
   if (options.onEnterEditor !== undefined) {
     const editorRow = manageRow(doc, 'lightink-library-editor-entry', true);
     editorButton = editorRow.button;
     editorLabel = editorRow.label;
-    other.append(editorButton);
+    editorSection.append(editorButton);
   }
 
   const concealUi =
     options.conceal === undefined ? null : mountConcealSection(doc, options.conceal);
+  if (concealUi !== null) {
+    concealUi.section.dataset.desktopOnly = 'true';
+  }
 
-  // R7：顶部快捷分组锚点导航与设置筛选栏（置于全部 [data-manage-group] 之前，不改变分组节点顺序）。
-  const navBar = doc.createElement('div');
-  navBar.className = 'lightink-library-manage-nav-bar';
+  // 9. 更新与关于：版本号、自动检测更新开关、手动检查更新（内联反馈与重试）、项目主页直达、开源许可与帮助入口。
+  const updates = doc.createElement('section');
+  updates.className = 'lightink-library-manage-group lightink-settings-updates';
+  updates.dataset.manageGroup = 'updates';
+  const updatesTitle = doc.createElement('h2');
+  updatesTitle.className = 'lightink-library-manage-group-title';
+  const updatesHint = doc.createElement('p');
+  updatesHint.className = 'lightink-settings-hint';
+
+  const versionRow = doc.createElement('div');
+  versionRow.className = 'lightink-settings-version-row';
+  const versionLabel = doc.createElement('span');
+  versionLabel.className = 'lightink-settings-version-label';
+  const versionValue = doc.createElement('code');
+  versionValue.className = 'lightink-settings-version-value';
+  versionValue.dataset.settingsVersion = '';
+  versionValue.textContent = 'v0.3.11';
+  versionRow.append(versionLabel, versionValue);
+
+  const autoCheckWrap = doc.createElement('div');
+  autoCheckWrap.className = 'lightink-settings-toggle-block';
+  const autoCheckLabel = doc.createElement('label');
+  autoCheckLabel.className = 'lightink-library-reader-pref';
+  const autoCheckInput = doc.createElement('input');
+  autoCheckInput.type = 'checkbox';
+  autoCheckInput.name = 'autoCheckUpdates';
+  autoCheckInput.dataset.settingsControl = 'autoCheckUpdates';
+  const autoCheckText = doc.createElement('span');
+  autoCheckLabel.append(autoCheckInput, autoCheckText);
+  const autoCheckHint = doc.createElement('p');
+  autoCheckHint.className = 'lightink-settings-hint';
+  autoCheckWrap.append(autoCheckLabel, autoCheckHint);
+  autoCheckInput.addEventListener('change', () => {
+    const enabled = autoCheckInput.checked;
+    if (options.updates?.setAutoCheck !== undefined) {
+      options.updates.setAutoCheck(enabled);
+    } else {
+      writeStorageItem(prefsStorage, UPDATE_AUTO_CHECK_KEY, enabled ? 'true' : 'false');
+      doc.dispatchEvent(new CustomEvent('lightink:update-auto-check', { detail: enabled }));
+    }
+  });
+
+  const updateActionRow = doc.createElement('div');
+  updateActionRow.className = 'lightink-settings-update-actions';
+  const checkUpdatesBtn = button(
+    doc,
+    '',
+    'lightink-library-primary lightink-settings-action-btn',
+  );
+  checkUpdatesBtn.dataset.settingsAction = 'checkUpdates';
+  const updateStatus = doc.createElement('div');
+  updateStatus.className = 'lightink-settings-update-status';
+  updateStatus.setAttribute('role', 'status');
+  updateStatus.setAttribute('aria-live', 'polite');
+  updateStatus.hidden = true;
+  updateActionRow.append(checkUpdatesBtn, updateStatus);
+
+  let updateCheckBusy = false;
+  const runUpdateCheck = async (): Promise<void> => {
+    if (updateCheckBusy) return;
+    updateCheckBusy = true;
+    const extra = settingsExtraTexts(labels());
+    checkUpdatesBtn.disabled = true;
+    checkUpdatesBtn.textContent = extra.checkingUpdates;
+    updateStatus.hidden = false;
+    updateStatus.dataset.tone = 'info';
+    updateStatus.replaceChildren(doc.createTextNode(extra.checkingUpdates));
+    try {
+      const result: SettingsUpdateCheckResult =
+        options.updates?.onCheckUpdates !== undefined
+          ? await options.updates.onCheckUpdates()
+          : { status: 'up-to-date' };
+      const curExtra = settingsExtraTexts(labels());
+      updateStatus.replaceChildren();
+      if (result.status === 'available') {
+        updateStatus.dataset.tone = 'success';
+        const msg = doc.createElement('span');
+        msg.textContent =
+          result.message ??
+          curExtra.updateAvailable.replace('{version}', result.latestVersion ?? '');
+        updateStatus.append(msg);
+        if (result.onOpenUpdate !== undefined) {
+          const openBtn = button(doc, curExtra.viewUpdate, 'lightink-settings-inline-btn');
+          openBtn.addEventListener('click', () => result.onOpenUpdate?.());
+          updateStatus.append(openBtn);
+        }
+      } else if (result.status === 'error') {
+        updateStatus.dataset.tone = 'error';
+        const msg = doc.createElement('span');
+        msg.textContent = result.message ?? curExtra.updateCheckFailed;
+        const retryBtn = button(doc, curExtra.retry, 'lightink-settings-inline-btn');
+        retryBtn.addEventListener('click', () => void runUpdateCheck());
+        updateStatus.append(msg, retryBtn);
+      } else {
+        updateStatus.dataset.tone = 'info';
+        updateStatus.textContent = result.message ?? curExtra.upToDate;
+      }
+    } catch (error) {
+      const curExtra = settingsExtraTexts(labels());
+      updateStatus.dataset.tone = 'error';
+      updateStatus.replaceChildren();
+      const msg = doc.createElement('span');
+      msg.textContent =
+        error instanceof Error && error.message.trim() !== ''
+          ? error.message
+          : curExtra.updateCheckFailed;
+      const retryBtn = button(doc, curExtra.retry, 'lightink-settings-inline-btn');
+      retryBtn.addEventListener('click', () => void runUpdateCheck());
+      updateStatus.append(msg, retryBtn);
+    } finally {
+      updateCheckBusy = false;
+      checkUpdatesBtn.disabled = false;
+      checkUpdatesBtn.textContent = settingsExtraTexts(labels()).checkUpdatesNow;
+    }
+  };
+  checkUpdatesBtn.addEventListener('click', () => {
+    void runUpdateCheck();
+  });
+
+  const aboutSubheading = doc.createElement('h3');
+  aboutSubheading.className = 'lightink-settings-subheading';
+  const homepageWrap = doc.createElement('div');
+  homepageWrap.className = 'lightink-settings-homepage-row';
+  const homepageRow = manageRow(doc, 'lightink-settings-homepage-entry', true);
+  const homepageBtn = homepageRow.button;
+  homepageBtn.dataset.settingsAction = 'openHomepage';
+  homepageBtn.addEventListener('click', () => {
+    if (options.updates?.onOpenHomepage !== undefined) {
+      options.updates.onOpenHomepage();
+    } else {
+      void invoke('open_in_browser', { url: PROJECT_HOMEPAGE_URL }).catch(() => undefined);
+    }
+  });
+  const copyHomepageBtn = button(doc, '', 'lightink-settings-inline-btn');
+  copyHomepageBtn.dataset.settingsAction = 'copyHomepage';
+  copyHomepageBtn.addEventListener('click', () => {
+    void navigator.clipboard?.writeText?.(PROJECT_HOMEPAGE_URL).then(() => {
+      const extra = settingsExtraTexts(labels());
+      copyHomepageBtn.textContent = extra.copied;
+      setTimeout(() => {
+        if (copyHomepageBtn.isConnected) {
+          copyHomepageBtn.textContent = settingsExtraTexts(labels()).copyLink;
+        }
+      }, 1600);
+    }).catch(() => undefined);
+  });
+  homepageWrap.append(homepageBtn, copyHomepageBtn);
+
+  const licenseNote = doc.createElement('p');
+  licenseNote.className = 'lightink-settings-hint lightink-settings-license';
+
+  const cheatsheetRow = manageRow(doc, 'lightink-settings-cheatsheet-entry', true);
+  const cheatsheetBtn = cheatsheetRow.button;
+  cheatsheetBtn.dataset.desktopOnly = 'true';
+  cheatsheetBtn.addEventListener('click', () => {
+    if (options.updates?.onOpenCheatsheet !== undefined) {
+      options.updates.onOpenCheatsheet();
+    } else {
+      doc.dispatchEvent(new CustomEvent('lightink:open-cheatsheet'));
+    }
+  });
+
+  const helpGuideRow = manageRow(doc, 'lightink-settings-guide-entry', true);
+  const helpGuideBtn = helpGuideRow.button;
+  helpGuideBtn.addEventListener('click', () => {
+    if (options.updates?.onOpenHelpGuide !== undefined) {
+      options.updates.onOpenHelpGuide();
+    } else {
+      doc.dispatchEvent(new CustomEvent('lightink:open-help-guide'));
+    }
+  });
+
+  const onboardingRow = manageRow(doc, 'lightink-settings-onboarding-entry', true);
+  const onboardingBtn = onboardingRow.button;
+  onboardingBtn.addEventListener('click', () => {
+    if (options.updates?.onOpenOnboarding !== undefined) {
+      options.updates.onOpenOnboarding();
+    } else {
+      doc.dispatchEvent(new CustomEvent('lightink:open-onboarding'));
+    }
+  });
+
+  const aboutRow = manageRow(doc, 'lightink-settings-about-entry', true);
+  const aboutBtn = aboutRow.button;
+  aboutBtn.addEventListener('click', () => {
+    if (options.updates?.onOpenAbout !== undefined) {
+      options.updates.onOpenAbout();
+    } else {
+      doc.dispatchEvent(new CustomEvent('lightink:open-about'));
+    }
+  });
+
+  updates.append(
+    updatesTitle,
+    updatesHint,
+    versionRow,
+    autoCheckWrap,
+    updateActionRow,
+    aboutSubheading,
+    homepageWrap,
+    licenseNote,
+    cheatsheetBtn,
+    helpGuideBtn,
+    onboardingBtn,
+    aboutBtn,
+  );
+
+  // 左侧设置分类导航 + 搜索栏；右侧展开式设置内容区。
+  const navBar = doc.createElement('aside');
+  navBar.className = 'lightink-library-manage-nav-bar lightink-settings-sidebar';
   const searchWrap = doc.createElement('div');
   searchWrap.className = 'lightink-library-manage-search-wrap';
   const searchInput = doc.createElement('input');
@@ -1935,6 +2580,9 @@ export function createLibraryManage(
   searchInput.setAttribute('aria-controls', results.id);
   navBar.append(searchWrap, results, anchorsNav);
 
+  const stage = doc.createElement('div');
+  stage.className = 'lightink-settings-stage';
+
   const manageEmpty = doc.createElement('div');
   manageEmpty.className = 'lightink-library-manage-empty';
   manageEmpty.hidden = true;
@@ -1943,66 +2591,155 @@ export function createLibraryManage(
   const manageEmptyClear = button(doc, '', 'lightink-library-manage-empty-clear');
   manageEmpty.append(manageEmptyText, manageEmptyClear);
 
-  const mountedGroups: Array<{
-    readonly id: string;
+  interface SettingsGroupEntry {
+    readonly id: SettingsSectionId;
     readonly section: HTMLElement;
     readonly getLabel: () => string;
-  }> = [
+    readonly desktopOnly?: boolean;
+  }
+
+  const mountedGroups: SettingsGroupEntry[] = [
+    { id: 'general', section: general, getLabel: () => settingsExtraTexts(labels()).generalGroup },
     { id: 'appearance', section: appearance, getLabel: () => labels().appearance },
     { id: 'reading', section: readerPrefs, getLabel: () => labels().readingGroup },
+    {
+      id: 'editor',
+      section: editorSection,
+      getLabel: () => settingsExtraTexts(labels()).editorGroup,
+      desktopOnly: true,
+    },
     { id: 'ai', section: aiGroup, getLabel: () => labels().aiGroup },
     { id: 'storage', section: storage, getLabel: () => labels().storageGroup },
-    ...(sync === null ? [] : [{ id: 'sync', section: sync, getLabel: () => labels().syncGroup }]),
+    ...(sync === null
+      ? []
+      : [{ id: 'sync' as const, section: sync, getLabel: () => labels().syncGroup }]),
     ...(concealUi === null
       ? []
       : [
           {
-            id: 'conceal',
+            id: 'conceal' as const,
             section: concealUi.section,
             getLabel: () => options.conceal!.labels().group,
+            desktopOnly: true,
           },
         ]),
-    { id: 'other', section: other, getLabel: () => labels().otherGroup },
+    { id: 'updates', section: updates, getLabel: () => settingsExtraTexts(labels()).updatesGroup },
   ];
 
-  home.append(
-    navBar,
-    appearance,
-    readerPrefs,
-    aiGroup,
-    storage,
-    ...(sync === null ? [] : [sync]),
-    ...(concealUi === null ? [] : [concealUi.section]),
-    other,
+  // 所有分组标题支持程序化聚焦（搜索定位危险项时仅聚焦标题不触发执行）。
+  for (const entry of mountedGroups) {
+    const h2 = entry.section.querySelector<HTMLElement>(':scope > h2');
+    if (h2 !== null) h2.tabIndex = -1;
+  }
+
+  stage.append(
+    ...mountedGroups.map((entry) => entry.section),
     manageEmpty,
   );
-  const collapseController = setupManageGroupCollapsing(home);
+  home.append(navBar, stage);
 
-  const anchorButtons = new Map<string, HTMLButtonElement>();
-  let activeAnchorId: string | null = null;
+  const isGroupAvailable = (entry: SettingsGroupEntry): boolean =>
+    !(entry.desktopOnly === true && isAndroid());
+
+  const anchorButtons = new Map<SettingsSectionId, HTMLButtonElement>();
+  let activeSectionId: SettingsSectionId = 'general';
   let searchComposing = false;
-  let preFilterCollapseSnapshot: Map<HTMLElement, boolean> | null = null;
 
-  const setActiveAnchor = (id: string | null): void => {
-    activeAnchorId = id;
-    for (const [entryId, pill] of anchorButtons) {
-      const active = entryId === activeAnchorId;
-      pill.classList.toggle('is-active', active);
-      if (active) pill.setAttribute('aria-current', 'true');
-      else pill.removeAttribute('aria-current');
+  const resolveInitialSection = (): SettingsSectionId => {
+    try {
+      const saved = prefsStorage?.getItem(SETTINGS_LAST_SECTION_KEY);
+      if (isSettingsSectionId(saved)) {
+        const match = mountedGroups.find((entry) => entry.id === saved && isGroupAvailable(entry));
+        if (match !== undefined) return match.id;
+      }
+    } catch {
+      // ignore storage failure
     }
+    return mountedGroups.find((entry) => isGroupAvailable(entry))?.id ?? 'general';
+  };
+
+  const syncSectionVisibility = (): void => {
+    const android = isAndroid();
+    for (const el of home.querySelectorAll<HTMLElement>('[data-desktop-only="true"]')) {
+      if (el.matches('section[data-manage-group]')) continue;
+      el.hidden = android;
+    }
+    const filtering = searchInput.value.trim() !== '';
+    if (filtering) return;
+    if (!mountedGroups.some((entry) => entry.id === activeSectionId && isGroupAvailable(entry))) {
+      activeSectionId = mountedGroups.find((entry) => isGroupAvailable(entry))?.id ?? 'general';
+    }
+    for (const entry of mountedGroups) {
+      const available = isGroupAvailable(entry);
+      const isCurrent = available && entry.id === activeSectionId;
+      entry.section.hidden = !isCurrent;
+      if (isCurrent) {
+        entry.section.dataset.active = 'true';
+      } else {
+        delete entry.section.dataset.active;
+      }
+      const pill = anchorButtons.get(entry.id);
+      if (pill !== undefined) {
+        pill.hidden = !available;
+        pill.classList.toggle('is-active', isCurrent);
+        if (isCurrent) pill.setAttribute('aria-current', 'page');
+        else pill.removeAttribute('aria-current');
+      }
+    }
+  };
+
+  const selectSection = (id: SettingsSectionId, persist = true): void => {
+    const target = mountedGroups.find((entry) => entry.id === id && isGroupAvailable(entry));
+    if (target === undefined) return;
+    activeSectionId = target.id;
+    if (persist) {
+      writeStorageItem(prefsStorage, SETTINGS_LAST_SECTION_KEY, activeSectionId);
+    }
+    if (searchInput.value.trim() !== '') {
+      searchInput.value = '';
+      results.replaceChildren();
+      results.hidden = true;
+      searchInput.setAttribute('aria-expanded', 'false');
+      syncManageSearchClear();
+      manageEmpty.hidden = true;
+    }
+    syncSectionVisibility();
   };
 
   for (const entry of mountedGroups) {
     const pill = button(doc, '', 'lightink-library-manage-anchor');
     pill.dataset.manageAnchor = entry.id;
     pill.addEventListener('click', () => {
-      collapseController.setGroupOpen(entry.section, true);
-      setActiveAnchor(entry.id);
+      selectSection(entry.id, true);
       if (typeof entry.section.scrollIntoView === 'function') {
         entry.section.scrollIntoView({ block: 'nearest' });
       }
-      entry.section.querySelector<HTMLElement>(':scope > h2')?.focus();
+    });
+    pill.addEventListener('keydown', (event) => {
+      if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+        return;
+      }
+      const visiblePills = mountedGroups
+        .filter((candidate) => isGroupAvailable(candidate))
+        .map((candidate) => anchorButtons.get(candidate.id))
+        .filter((candidate): candidate is HTMLButtonElement => candidate !== undefined && !candidate.hidden);
+      if (visiblePills.length === 0) return;
+      event.preventDefault();
+      const idx = visiblePills.indexOf(pill);
+      const nextIdx =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? visiblePills.length - 1
+            : event.key === 'ArrowDown' || event.key === 'ArrowRight'
+              ? (idx + 1) % visiblePills.length
+              : (idx - 1 + visiblePills.length) % visiblePills.length;
+      const nextPill = visiblePills[nextIdx];
+      if (nextPill !== undefined) {
+        const nextId = nextPill.dataset.manageAnchor;
+        if (isSettingsSectionId(nextId)) selectSection(nextId, true);
+        nextPill.focus();
+      }
     });
     anchorButtons.set(entry.id, pill);
     anchorsNav.append(pill);
@@ -2035,33 +2772,14 @@ export function createLibraryManage(
     const query = searchInput.value.trim().toLocaleLowerCase();
     syncManageSearchClear();
     if (query === '') {
-      for (const entry of mountedGroups) {
-        entry.section.hidden = false;
-        if (preFilterCollapseSnapshot !== null) {
-          collapseController.setGroupOpen(
-            entry.section,
-            preFilterCollapseSnapshot.get(entry.section) ?? false,
-          );
-        }
-        const pill = anchorButtons.get(entry.id);
-        if (pill !== undefined) pill.hidden = false;
-      }
-      preFilterCollapseSnapshot = null;
       manageEmpty.hidden = true;
+      syncSectionVisibility();
       return;
-    }
-    if (preFilterCollapseSnapshot === null) {
-      preFilterCollapseSnapshot = new Map();
-      for (const entry of mountedGroups) {
-        preFilterCollapseSnapshot.set(
-          entry.section,
-          collapseController.isGroupOpen(entry.section),
-        );
-      }
     }
     let matchedCount = 0;
     for (const entry of mountedGroups) {
-      const hits = matchingSettings(entry.section, query);
+      const available = isGroupAvailable(entry);
+      const hits = available ? matchingSettings(entry.section, query) : [];
       const matched = hits.length > 0;
       for (const hit of hits) {
         const option = doc.createElement('div');
@@ -2072,8 +2790,7 @@ export function createLibraryManage(
         group.textContent = entry.getLabel();
         option.append(hit.name, group);
         option.addEventListener('click', () => {
-          collapseController.setGroupOpen(entry.section, true);
-          setActiveAnchor(entry.id);
+          selectSection(entry.id, true);
           selectResult(-1);
           hit.target.focus({ preventScroll: true });
           hit.target.scrollIntoView?.({ block: 'center' });
@@ -2082,7 +2799,6 @@ export function createLibraryManage(
       }
       entry.section.hidden = !matched;
       if (matched) {
-        collapseController.setGroupOpen(entry.section, true);
         matchedCount += 1;
       }
       const pill = anchorButtons.get(entry.id);
@@ -2151,7 +2867,8 @@ export function createLibraryManage(
     });
   }
 
-  element.append(home);
+  activeSectionId = resolveInitialSection();
+  element.append(settingsTopbar, home);
 
   const cacheLimitOverlay = doc.createElement('div');
   cacheLimitOverlay.className = 'lightink-modal-overlay lightink-library-cache-limit-modal';
@@ -2390,10 +3107,91 @@ export function createLibraryManage(
     }
   });
 
+  function syncExtraControlValues(): void {
+    const currentLocale =
+      options.general?.getLocale?.() ??
+      (manageLabelsAreEnglish(labels()) ? 'en' : 'zh-CN');
+    localeSelect.value = currentLocale;
+    const storedGeneral = readStorageJson<{ startupSurface?: string; closeToTray?: boolean }>(
+      prefsStorage,
+      GENERAL_PREFS_KEY,
+    );
+    startupSelect.value =
+      options.general?.getStartupSurface?.() ??
+      (storedGeneral?.startupSurface === 'editor' ? 'editor' : 'shelf');
+    closeToTrayInput.checked =
+      options.general?.getCloseToTray?.() ?? storedGeneral?.closeToTray === true;
+    const curEditorTheme =
+      options.appearance?.getEditorTheme?.() ??
+      prefsStorage?.getItem('lightink.theme') ??
+      'warm-light';
+    editorThemeSelect.value = ['warm-light', 'cool-light', 'dark', 'midnight'].includes(curEditorTheme)
+      ? curEditorTheme
+      : 'warm-light';
+    const curReaderTheme =
+      options.appearance?.getReaderTheme?.() ??
+      prefsStorage?.getItem('lightink.reader.theme') ??
+      'white';
+    readerThemeSelect.value = ['white', 'sepia', 'gray', 'night'].includes(curReaderTheme)
+      ? curReaderTheme
+      : 'white';
+    paperCardInput.checked =
+      options.editor?.getPaperCard?.() ??
+      prefsStorage?.getItem('lightink.editorPaperCard') !== '0';
+    autosaveInput.checked =
+      options.editor?.getAutosave?.() ??
+      prefsStorage?.getItem('lightink.autosave.enabled') === '1';
+    defaultOutlineInput.checked =
+      options.editor?.getDefaultOutline?.() ??
+      prefsStorage?.getItem('lightink.outline.visible') === '1';
+    const rawAutoCheck = prefsStorage?.getItem(UPDATE_AUTO_CHECK_KEY);
+    autoCheckInput.checked =
+      options.updates?.getAutoCheck?.() ?? rawAutoCheck !== 'false';
+    const versionMaybe = options.updates?.getVersion?.();
+    if (typeof versionMaybe === 'string') {
+      if (versionMaybe.trim() !== '') versionValue.textContent = versionMaybe;
+    } else if (versionMaybe !== undefined) {
+      void versionMaybe
+        .then((v: string) => {
+          if (v && versionValue.isConnected) versionValue.textContent = v;
+        })
+        .catch(() => undefined);
+    }
+  }
+
   function retranslate(): void {
     const l = labels();
+    const extra = settingsExtraTexts(l);
+    settingsHeading.textContent = extra.title;
+    settingsBackBtn.textContent = `← ${extra.back}`;
+    settingsBackBtn.setAttribute('aria-label', extra.back);
+
+    generalTitle.textContent = extra.generalGroup;
+    generalHint.textContent = extra.generalHint;
+    localeText.textContent = extra.language;
+    localeSelect.setAttribute('aria-label', extra.language);
+    startupText.textContent = extra.startupSurface;
+    startupOptShelf.textContent = extra.startupShelf;
+    startupOptEditor.textContent = extra.startupEditor;
+    startupSelect.setAttribute('aria-label', extra.startupSurface);
+    closeToTrayText.textContent = extra.closeToTray;
+    closeToTrayHint.textContent = extra.closeToTrayHint;
+
     appearanceTitle.textContent = l.appearance;
     appearanceHint.textContent = l.libraryThemeHint;
+    editorThemeText.textContent = extra.editorTheme;
+    editorThemeSelect.setAttribute('aria-label', extra.editorTheme);
+    editorThemeOpts.get('warm-light')!.textContent = extra.editorThemeWarm;
+    editorThemeOpts.get('cool-light')!.textContent = extra.editorThemeCool;
+    editorThemeOpts.get('dark')!.textContent = extra.editorThemeDark;
+    editorThemeOpts.get('midnight')!.textContent = extra.editorThemeMidnight;
+    readerThemeText.textContent = extra.readerTheme;
+    readerThemeSelect.setAttribute('aria-label', extra.readerTheme);
+    readerThemeOpts.get('white')!.textContent = extra.readerThemeWhite;
+    readerThemeOpts.get('sepia')!.textContent = extra.readerThemeSepia;
+    readerThemeOpts.get('gray')!.textContent = extra.readerThemeGray;
+    readerThemeOpts.get('night')!.textContent = extra.readerThemeNight;
+
     readerPrefsTitle.textContent = l.readingGroup;
     readerPrefsHint.textContent = l.readerPrefsHint;
     progressBarText.textContent = l.showProgressBar;
@@ -2405,6 +3203,13 @@ export function createLibraryManage(
     for (const [style, option] of pageTurnOptions) {
       option.textContent = optionLabels[style];
     }
+
+    editorTitle.textContent = extra.editorGroup;
+    editorHint.textContent = extra.editorHint;
+    paperCardText.textContent = extra.paperCard;
+    autosaveText.textContent = extra.autosave;
+    defaultOutlineText.textContent = extra.defaultOutline;
+
     aiTitle.textContent = l.aiGroup;
     aiHint.textContent = l.aiHint;
     aiEndpointText.textContent = l.aiEndpointKind;
@@ -2448,11 +3253,6 @@ export function createLibraryManage(
       syncButton.title = l.webdavSync;
       syncButton.setAttribute('aria-label', l.webdavSync);
     }
-    otherTitle.textContent = l.otherGroup;
-    setGroupSummary(
-      otherSummary,
-      editorButton !== null ? `${l.importLocal} · ${l.markdownEditor}` : l.importLocal,
-    );
     importRow.label.textContent = l.importLocal;
     importButton.title = l.importLocal;
     importButton.setAttribute('aria-label', l.importLocal);
@@ -2461,6 +3261,27 @@ export function createLibraryManage(
       editorButton.title = l.markdownEditor;
       editorButton.setAttribute('aria-label', l.markdownEditor);
     }
+    updatesTitle.textContent = extra.updatesGroup;
+    updatesHint.textContent = extra.updatesHint;
+    versionLabel.textContent = extra.currentVersion;
+    autoCheckText.textContent = extra.autoCheckUpdates;
+    autoCheckHint.textContent = extra.autoCheckUpdatesHint;
+    checkUpdatesBtn.textContent = updateCheckBusy ? extra.checkingUpdates : extra.checkUpdatesNow;
+    aboutSubheading.textContent = extra.aboutSection;
+    homepageRow.label.textContent = extra.homepage;
+    homepageBtn.title = PROJECT_HOMEPAGE_URL;
+    homepageBtn.setAttribute('aria-label', extra.homepage);
+    copyHomepageBtn.textContent = extra.copyLink;
+    licenseNote.textContent = extra.license;
+    cheatsheetRow.label.textContent = extra.cheatsheet;
+    cheatsheetBtn.setAttribute('aria-label', extra.cheatsheet);
+    helpGuideRow.label.textContent = extra.helpGuide;
+    helpGuideBtn.setAttribute('aria-label', extra.helpGuide);
+    onboardingRow.label.textContent = extra.onboarding;
+    onboardingBtn.setAttribute('aria-label', extra.onboarding);
+    aboutRow.label.textContent = extra.aboutDialog;
+    aboutBtn.setAttribute('aria-label', extra.aboutDialog);
+
     concealUi?.retranslate();
     const navTexts = manageNavTexts(l);
     searchInput.placeholder = navTexts.searchPlaceholder;
@@ -2485,6 +3306,8 @@ export function createLibraryManage(
     cacheLimitCancel.textContent = l.cancel;
     renderThemeSwatches();
     syncReaderPrefsFromStorage();
+    syncExtraControlValues();
+    syncSectionVisibility();
     if (searchInput.value.trim() !== '') {
       applyManageFilter();
     }
@@ -2494,6 +3317,14 @@ export function createLibraryManage(
     element,
     showHome(): void {
       setSubpage('home');
+      syncExtraControlValues();
+      syncSectionVisibility();
+    },
+    selectSection(id: SettingsSectionId): void {
+      selectSection(id, true);
+    },
+    getActiveSection(): SettingsSectionId {
+      return activeSectionId;
     },
     handleEscape(): boolean {
       if (subpage === 'home') return false;

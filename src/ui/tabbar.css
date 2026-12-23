@@ -10,7 +10,7 @@
 
 /* 标签栏横向滚动溢出边缘渐隐提示（纯 CSS local/scroll 阴影，未溢出时自动隐去）。 */
 #lightink-tabbar {
-  --lightink-tabbar-bg: color-mix(in srgb, var(--lightink-bg-sunken) 58%, var(--lightink-bg));
+  --lightink-tabbar-bg: var(--lightink-surface-base, var(--lightink-bg-sunken));
   background-color: var(--lightink-tabbar-bg);
   background-image:
     linear-gradient(to right, var(--lightink-tabbar-bg) 35%, transparent),
@@ -21,6 +21,11 @@
   background-repeat: no-repeat;
   background-size: 28px 100%, 28px 100%, 16px 100%, 16px 100%;
   background-attachment: local, local, scroll, scroll;
+}
+
+.lightink-tab.active {
+  background: var(--lightink-surface-paper, var(--lightink-bg-elevated));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 8%, transparent);
 }
 
 .lightink-tab-button {

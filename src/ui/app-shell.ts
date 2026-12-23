@@ -239,7 +239,9 @@ export interface AppShellActions {
   onOpenAssistant?(): void;
   /** R6：打开全局命令面板（缺省时不渲染菜单/顶栏入口，保持既有测试契约）。 */
   onOpenCommandPalette?(): void;
-  /** Saved provider readiness; the editor entry stays hidden until this resolves true. */
+  /** R2：从编辑器顶栏一步进入统一设置中心（缺省时不渲染，由主入口接线）。 */
+  onOpenSettings?(): void;
+  /** Saved provider readiness; unconfigured state stays gently visible and guides setup (R3). */
   fetchAssistantConfigured?(): Promise<boolean>;
   /** True when reader workspace is showing an open book, not the shelf. */
   isReaderBookOpen?(): boolean;
@@ -1392,8 +1394,19 @@ export function createAppShell(
   exitFocus.hidden = true;
   exitFocus.addEventListener('click', () => actions.onToggleFocusWriting?.());
 
+  // R2：编辑器顶栏统一设置中心入口（缺省未接线时不挂载）。
+  const editorSettingsEnabled = actions.onOpenSettings !== undefined;
+  const editorSettingsBtn = document.createElement('button');
+  editorSettingsBtn.type = 'button';
+  editorSettingsBtn.id = 'lightink-editor-settings';
+  editorSettingsBtn.className = 'lightink-workspace-travel lightink-editor-settings';
+  editorSettingsBtn.hidden = true;
+  if (editorSettingsEnabled) {
+    editorSettingsBtn.addEventListener('click', () => actions.onOpenSettings?.());
+  }
+
   // R3：编辑器 chrome 助手入口。宿主未接线（Android/测试）时不渲染；有活动
-  // Markdown 文档时显示（renderTabBar 随标签变化刷新）。
+  // Markdown 文档时温和可见（未配置态保持柔和提示并引导配置向导，不再强制隐藏）。
   const editorAssistantEnabled = actions.onOpenAssistant !== undefined;
   const editorAssistantBtn = document.createElement('button');
   editorAssistantBtn.type = 'button';
@@ -1403,7 +1416,9 @@ export function createAppShell(
   let assistantConfigured = false;
   let assistantConfigEpoch = 0;
   const syncEditorAssistant = (): void => {
-    editorAssistantBtn.hidden = !assistantConfigured || actions.hasActiveDocument?.() === false;
+    editorAssistantBtn.hidden = actions.hasActiveDocument?.() === false;
+    editorAssistantBtn.classList.toggle('is-unconfigured', !assistantConfigured);
+    editorAssistantBtn.dataset.aiConfigured = assistantConfigured ? 'true' : 'false';
   };
   const onAssistantConfigured = (event: Event): void => {
     const detail = (event as CustomEvent<{ configured?: boolean }>).detail;
@@ -1415,6 +1430,7 @@ export function createAppShell(
   if (editorAssistantEnabled) {
     editorAssistantBtn.addEventListener('click', () => actions.onOpenAssistant?.());
     document.addEventListener?.(ASSISTANT_AI_CONFIGURED_EVENT, onAssistantConfigured);
+    syncEditorAssistant();
     const epoch = assistantConfigEpoch;
     void actions.fetchAssistantConfigured?.().then((configured) => {
       // A newer settings event (including key removal) wins over startup IO.
@@ -1422,7 +1438,10 @@ export function createAppShell(
       assistantConfigured = configured;
       syncEditorAssistant();
     }).catch(() => {
-      // Missing/unavailable backend keeps the entry hidden.
+      // Missing/unavailable backend keeps gentle unconfigured entry visible.
+      if (epoch !== assistantConfigEpoch) return;
+      assistantConfigured = false;
+      syncEditorAssistant();
     });
   }
 
@@ -1486,6 +1505,12 @@ export function createAppShell(
       editorAssistantBtn.title = assistantLabel;
       editorAssistantBtn.setAttribute('aria-label', assistantLabel);
     }
+    if (editorSettingsEnabled) {
+      const settingsLabel = locale === 'en' ? 'Settings' : '设置';
+      editorSettingsBtn.textContent = settingsLabel;
+      editorSettingsBtn.title = settingsLabel;
+      editorSettingsBtn.setAttribute('aria-label', settingsLabel);
+    }
   }
   syncTravelLabels();
 
@@ -1544,6 +1569,9 @@ export function createAppShell(
   if (actions.onToggleFocusWriting && !actions.isEditorEntrySuppressed?.()) toolbar.append(exitFocus);
   if (editorAssistantEnabled) {
     toolbar.append(editorAssistantBtn);
+  }
+  if (editorSettingsEnabled) {
+    toolbar.append(editorSettingsBtn);
   }
   const releaseMenuSpace = menuBar.watchSpace(chromeDrag);
 
@@ -1676,6 +1704,13 @@ export function createAppShell(
   let lastWorkspaceSurface: WorkspaceSnapshot['surface'] | null = null;
 
   function applyWorkspace(snapshot: Pick<WorkspaceSnapshot, 'mode' | 'surface'>): void {
+    // 首屏工作区落定后清理 preflight.ts 写入的内联底色，交回 CSS 主题令牌接管。
+    const docRoot = typeof document !== 'undefined' ? document.documentElement : null;
+    if (docRoot != null && docRoot.dataset?.preflight === '1') {
+      docRoot.style.backgroundColor = '';
+      docRoot.style.colorScheme = '';
+      delete docRoot.dataset.preflight;
+    }
     applyWorkspaceSurface(root, snapshot);
     applyWorkspaceSurface(mainRow, snapshot);
     applyWorkspaceSurface(editorArea, snapshot);
@@ -1688,6 +1723,9 @@ export function createAppShell(
     enterReaderHomeBtn.hidden = !editorChrome;
     if (commandPaletteEnabled) {
       commandPaletteBtn.hidden = !editorChrome;
+    }
+    if (editorSettingsEnabled) {
+      editorSettingsBtn.hidden = !editorChrome;
     }
     // 恢复锚点只在编辑器表面常显（书架/阅读器无菜单 chrome 可恢复）。
     setChromeSetVisible(anchor, editorChrome);

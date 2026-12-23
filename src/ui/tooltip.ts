@@ -75,15 +75,76 @@ export interface TooltipOptions {
  */
 const MEANINGFUL_TEXT = /[\p{L}\p{N}]/u;
 
-/** 一个控件是否已有可读的可见文字——只有这类才需要跳过自动气泡。 */
-function hasVisibleText(element: Element): boolean {
-  // 只看直接文本节点：图标按钮内部常带 <title>/<desc> 之类的 SVG 文本，
-  // 那些不是给用户看的标签，不该把气泡判成「重复」。
+/** 打开中的浮层/下拉面板选择器：面板开启时抑制面板外部按钮（如顶栏）的 Tooltip，避免遮挡面板控件。 */
+const OPEN_FLOATING_PANEL_SELECTOR = [
+  '.lightink-reader-chrome-panel:not([hidden])',
+  '.lightink-reader-typography-panel:not([hidden])',
+  '.lightink-reader-panel:not([hidden])',
+  '.lightink-titlebar-theme-flyout:not([hidden])',
+  '.lightink-menu-dropdown:not([hidden])',
+  '[role="menu"]:not([hidden])',
+  '[data-reader-panel-open="true"]',
+].join(', ');
+
+const IGNORED_TEXT_TAGS = new Set(['svg', 'title', 'desc', 'style', 'script', 'template']);
+
+function isElementHiddenForText(el: Element): boolean {
+  if (el.getAttribute('aria-hidden') === 'true') return true;
+  if (el instanceof HTMLElement) {
+    if (el.hidden) return true;
+    if (el.style.display === 'none' || el.style.visibility === 'hidden') return true;
+  }
+  if (
+    el.classList.contains('sr-only') ||
+    el.classList.contains('visually-hidden') ||
+    el.classList.contains('lightink-sr-only')
+  ) {
+    return true;
+  }
+  const view = el.ownerDocument?.defaultView;
+  if (view !== null && view !== undefined && typeof view.getComputedStyle === 'function') {
+    try {
+      const style = view.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') return true;
+    } catch {
+      // ignore computed style errors in partial DOM environments
+    }
+  }
+  return false;
+}
+
+/** 递归收集控件内对用户可见的文字（忽略 SVG、隐藏节点与纯辅助节点）。 */
+function collectVisibleText(element: Element): string {
   let text = '';
   for (const node of Array.from(element.childNodes)) {
-    if (node.nodeType === 3 /* Node.TEXT_NODE */) text += node.nodeValue ?? '';
+    if (node.nodeType === 3 /* Node.TEXT_NODE */) {
+      text += node.nodeValue ?? '';
+      continue;
+    }
+    if (node.nodeType !== 1 /* Node.ELEMENT_NODE */) continue;
+    const child = node as Element;
+    const tag = child.tagName.toLowerCase();
+    if (IGNORED_TEXT_TAGS.has(tag)) continue;
+    if (isElementHiddenForText(child)) continue;
+    text += collectVisibleText(child);
   }
-  return MEANINGFUL_TEXT.test(text);
+  return text;
+}
+
+/** 一个控件是否已有可读的可见文字——只有这类才需要跳过自动气泡。 */
+function hasVisibleText(element: Element): boolean {
+  return MEANINGFUL_TEXT.test(collectVisibleText(element));
+}
+
+/** 当前锚点已展开浮层，或页面正有浮层面板在锚点外部打开时，应主动抑制/隐藏 Tooltip。 */
+function isSuppressedByOpenPanel(anchor: HTMLElement, doc: Document): boolean {
+  if (anchor.getAttribute('aria-expanded') === 'true') return true;
+  const openPanels = doc.querySelectorAll(OPEN_FLOATING_PANEL_SELECTOR);
+  for (const panel of Array.from(openPanels)) {
+    if (panel instanceof HTMLElement && panel.hidden) continue;
+    if (!panel.contains(anchor)) return true;
+  }
+  return false;
 }
 
 /** 从当前事件目标向上找最近的可用锚点。 */
@@ -93,6 +154,7 @@ function findAnchor(target: EventTarget | null, doc: Document): HTMLElement | nu
   if (closest === null || !doc.contains(closest)) return null;
   if ((closest as HTMLElement & { disabled?: boolean }).disabled === true) return null;
   if (closest.getAttribute('aria-hidden') === 'true') return null;
+  if (isSuppressedByOpenPanel(closest, doc)) return null;
   return closest;
 }
 
@@ -213,9 +275,15 @@ function createTooltipController(options: TooltipOptions): TooltipController {
 
   let node: HTMLElement | null = null;
   let active: ActiveTooltip | null = null;
+  let anchorObserver: MutationObserver | null = null;
   let showTimer: ReturnType<typeof setTimeout> | null = null;
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
   let hoverCapable = matchesHoverCapable(doc);
+
+  function disconnectAnchorObserver(): void {
+    anchorObserver?.disconnect();
+    anchorObserver = null;
+  }
 
   function ensureNode(): HTMLElement {
     if (node !== null && node.isConnected) return node;
@@ -244,6 +312,7 @@ function createTooltipController(options: TooltipOptions): TooltipController {
 
   function hide(): void {
     clearTimers();
+    disconnectAnchorObserver();
     active = null;
     if (node === null || node.hidden) return;
     node.hidden = true;
@@ -260,6 +329,7 @@ function createTooltipController(options: TooltipOptions): TooltipController {
 
   function show(anchor: HTMLElement, text: string): void {
     clearTimers();
+    disconnectAnchorObserver();
     const target = ensureNode();
     if (target.textContent !== text) target.textContent = text;
     // 先量再显示：hidden 时 getBoundingClientRect 全是 0，定位会算歪。
@@ -267,10 +337,25 @@ function createTooltipController(options: TooltipOptions): TooltipController {
     placeTooltip(target, anchor, doc);
     target.classList.add('lightink-tooltip-in');
     active = { anchor, text };
+    if (typeof MutationObserver === 'function') {
+      anchorObserver = new MutationObserver(() => {
+        if (active !== null && isSuppressedByOpenPanel(active.anchor, doc)) {
+          hide();
+        }
+      });
+      anchorObserver.observe(anchor, {
+        attributes: true,
+        attributeFilter: ['aria-expanded', 'aria-hidden', 'disabled'],
+      });
+    }
   }
 
   function present(anchor: HTMLElement): void {
     if (disabled) return;
+    if (!doc.contains(anchor) || isSuppressedByOpenPanel(anchor, doc)) {
+      hide();
+      return;
+    }
     const text = resolveTooltipText(anchor, true);
     if (text === null) return;
     if (active !== null && active.anchor === anchor && active.text === text) return;
@@ -336,6 +421,8 @@ function createTooltipController(options: TooltipOptions): TooltipController {
   doc.addEventListener('focusout', onFocusOut);
   doc.addEventListener('keydown', onKeyDown);
   doc.addEventListener('mousedown', onDismiss, true);
+  doc.addEventListener('pointerdown', onDismiss, true);
+  doc.addEventListener('click', onDismiss, true);
   doc.addEventListener('scroll', onDismiss, true);
   view?.addEventListener('blur', onDismiss);
 
@@ -358,6 +445,8 @@ function createTooltipController(options: TooltipOptions): TooltipController {
       doc.removeEventListener('focusout', onFocusOut);
       doc.removeEventListener('keydown', onKeyDown);
       doc.removeEventListener('mousedown', onDismiss, true);
+      doc.removeEventListener('pointerdown', onDismiss, true);
+      doc.removeEventListener('click', onDismiss, true);
       doc.removeEventListener('scroll', onDismiss, true);
       view?.removeEventListener('blur', onDismiss);
       hoverQuery?.removeEventListener?.('change', onHoverChange);

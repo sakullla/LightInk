@@ -16,7 +16,9 @@ import {
 import {
   classifyLink,
   createLinkNavigationProsePlugin,
+  isBookDeepLink,
   isModifiedClick,
+  normalizeBookDeepLink,
   normalizeExternalHttpUrl,
   resolveLocalPath,
 } from '../link-navigation.js';
@@ -66,6 +68,31 @@ describe('classifyLink localFile', () => {
     const r = classifyLink('image.png', '/docs');
     expect(r.kind).toBe('localFile');
     expect(r.target).toBe('/docs/image.png');
+  });
+});
+
+describe('classifyLink book-link (R10)', () => {
+  it('recognizes lightink-book:// deep links and normalizes scheme casing', () => {
+    const url = 'lightink-book://managed%3Aabc123?loc=eyJraW5kIjoiZmxvdyJ9';
+    expect(classifyLink(url, '/docs')).toEqual({ kind: 'book-link', target: url });
+    expect(classifyLink('LIGHTINK-BOOK://book-1?loc=abc', '/docs')).toEqual({
+      kind: 'book-link',
+      target: 'lightink-book://book-1?loc=abc',
+    });
+    expect(isBookDeepLink(url)).toBe(true);
+    expect(normalizeBookDeepLink('  lightink-book://book-1  ')).toBe('lightink-book://book-1');
+  });
+
+  it('rejects empty bookId and control characters in lightink-book:// links', () => {
+    for (const href of [
+      'lightink-book://',
+      'lightink-book://?loc=abc',
+      'lightink-book://book-1\n?loc=abc',
+      'lightink-book://book-1/%0aevil',
+    ]) {
+      expect(classifyLink(href, '/docs')).toEqual({ kind: 'invalid', target: '' });
+      expect(isBookDeepLink(href)).toBe(false);
+    }
   });
 });
 
@@ -173,6 +200,29 @@ describe('linkNavigationPlugin click contract (R5)', () => {
     );
     expect(result).toBe(true);
     expect(opened).toEqual(['https://example.com/docs']);
+  });
+
+  it('book-link bypasses external confirmOpen and navigates directly to host (R10)', () => {
+    const opened: string[] = [];
+    const confirmed: string[] = [];
+    const plugin = createLinkNavigationProsePlugin({
+      onLinkNavigate: (href) => {
+        opened.push(href);
+      },
+      confirmOpen: (href) => {
+        confirmed.push(href);
+        return false;
+      },
+    });
+    const deepLink = 'lightink-book://book-42?loc=eyJraW5kIjoicGRmIiwicGFnZSI6M30';
+    const result = plugin.props.handleClick!.bind(plugin)(
+      mockLinkView(deepLink),
+      1,
+      clickEvent({ ctrlKey: true }),
+    );
+    expect(result).toBe(true);
+    expect(confirmed).toEqual([]);
+    expect(opened).toEqual([deepLink]);
   });
 
   it('Ctrl/Cmd click opens after confirmOpen', async () => {
@@ -320,6 +370,31 @@ describe('link affordance (R5)', () => {
     tooltip!.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true, relatedTarget: link }));
     vi.advanceTimersByTime(LINK_HOVER_TOOLTIP_HIDE_GRACE_MS + 20);
     expect(controller.isTooltipVisible()).toBe(true);
+  });
+
+  it('shows localized jump hint instead of raw query string for lightink-book:// links', () => {
+    vi.useFakeTimers();
+    const prevLang = document.documentElement.lang;
+    try {
+      document.documentElement.lang = 'zh-CN';
+      const { link, controller } = mountAffordance(
+        '<p><a href="lightink-book://book-1?loc=eyJraW5kIjoiZmxvdyJ9">第 3 章</a></p>',
+      );
+      link.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      vi.advanceTimersByTime(LINK_HOVER_TOOLTIP_DELAY_MS);
+      expect(controller.isTooltipVisible()).toBe(true);
+      expect(controller.tooltipElement()?.textContent).toBe('跳转到原书位置');
+      expect(controller.tooltipElement()?.dataset.linkKind).toBe('book-link');
+
+      document.documentElement.lang = 'en';
+      link.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
+      vi.advanceTimersByTime(LINK_HOVER_TOOLTIP_HIDE_GRACE_MS);
+      link.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      vi.advanceTimersByTime(LINK_HOVER_TOOLTIP_DELAY_MS);
+      expect(controller.tooltipElement()?.textContent).toBe('Jump to book location');
+    } finally {
+      document.documentElement.lang = prevLang;
+    }
   });
 
   it('skips tooltip for a bare URL whose visible text is the href', () => {

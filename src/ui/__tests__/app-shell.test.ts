@@ -21,6 +21,7 @@ import type { BuiltinThemeId } from '../../theme/theme-service.js';
 import { OPEN_ABOUT_EVENT } from '../about-dialog.js';
 import { FONT_SCALE_STORAGE_KEY } from '../font-scale.js';
 import { OPEN_HELP_GUIDE_EVENT } from '../help-guide.js';
+import { resolveStartupPreflight } from '../../preflight.js';
 import {
   abbreviatePath,
   buildMenus,
@@ -620,6 +621,73 @@ describe('createAppShell immersive chrome', () => {
     hasDocument = false;
     shell.renderTabBar([], null, { onSwitch: () => undefined, onClose: () => undefined });
     expect(button?.hidden).toBe(true);
+  });
+
+  it('keeps the editor assistant entry gently visible when AI is unconfigured (R3)', async () => {
+    installFakeDocument();
+    const root = document.createElement('div') as unknown as HTMLElement;
+    const onOpenAssistant = vi.fn();
+    const shell = createAppShell(
+      root,
+      {
+        ...stubActions(),
+        onOpenAssistant,
+        hasActiveDocument: () => true,
+        fetchAssistantConfigured: async () => false,
+      },
+      { shortcutBindings: () => [], storage: null, initialPinPrefs: { menu: true, tabs: true } },
+    );
+    await Promise.resolve();
+    const button = (root as unknown as FakeEl).querySelector('#lightink-editor-assistant');
+    expect(button).not.toBeNull();
+    expect(button?.hidden).toBe(false);
+    expect(button?.classList.contains('is-unconfigured')).toBe(true);
+    expect(button?.dataset.aiConfigured).toBe('false');
+    button?.click();
+    expect(onOpenAssistant).toHaveBeenCalledTimes(1);
+    shell.renderTabBar([], null, { onSwitch: () => undefined, onClose: () => undefined });
+    expect(button?.hidden).toBe(false);
+  });
+
+  it('wires optional editor settings button and reveals it only in editor workspace (R2)', () => {
+    installFakeDocument();
+    const root = document.createElement('div') as unknown as HTMLElement;
+    const onOpenSettings = vi.fn();
+    const shell = createAppShell(
+      root,
+      {
+        ...stubActions(),
+        onOpenSettings,
+        getWorkspaceSnapshot: () => ({ mode: 'reader', surface: 'shelf' }),
+      },
+      { shortcutBindings: () => [], storage: null },
+    );
+    const settingsBtn = (root as unknown as FakeEl).querySelector('#lightink-editor-settings');
+    expect(settingsBtn).not.toBeNull();
+    expect(settingsBtn?.hidden).toBe(true);
+    shell.applyWorkspace({ mode: 'editor', surface: 'editor' });
+    expect(settingsBtn?.hidden).toBe(false);
+    settingsBtn?.click();
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('preflight resolves dark shelf theme on default shelf startup even when editor theme is light (R3)', () => {
+    const map = new Map<string, string>([
+      ['lightink.theme', 'warm-light'],
+      ['lightink.library.theme', 'walnut'],
+    ]);
+    const storage = { getItem: (k: string) => map.get(k) ?? null };
+    const shelfRes = resolveStartupPreflight(storage);
+    expect(shelfRes.surface).toBe('shelf');
+    expect(shelfRes.colorScheme).toBe('dark');
+    expect(shelfRes.dataTheme).toBe('dark');
+    expect(shelfRes.backgroundColor).toBe('#1a1715');
+
+    map.set('lightink.general.prefs', JSON.stringify({ startupSurface: 'editor' }));
+    const editorRes = resolveStartupPreflight(storage);
+    expect(editorRes.surface).toBe('editor');
+    expect(editorRes.colorScheme).toBe('light');
+    expect(editorRes.dataTheme).toBe('warm-light');
   });
 
   it('omits the editor assistant entry when the host does not wire it', () => {

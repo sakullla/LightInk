@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 
@@ -10,6 +7,7 @@ import {
   AI_ENDPOINT_DEFAULT_BASE_URLS,
   AI_ENDPOINT_KINDS,
   READER_AI_CONFIGURED_EVENT,
+  SETTINGS_LAST_SECTION_KEY,
   aiErrorMessage,
   aiMissingSummary,
   bytesLabel,
@@ -259,67 +257,157 @@ afterEach(() => {
   invokeMock.mockResolvedValue({ configured: false });
 });
 
-describe('manage group collapsing', () => {
-  it('navigates group headings with arrows and Home/End, then toggles with the keyboard', () => {
+describe('unified settings center two-column navigation and persistence (R2)', () => {
+  it('navigates category sidebar with arrows and Home/End without forced collapsing', () => {
     const { options } = manageOptions();
     const manage = createLibraryManage(document, options);
     document.body.appendChild(manage.element);
-    const titles = [...manage.element.querySelectorAll<HTMLElement>('.lightink-library-manage-group-toggle')];
+    const pills = [...manage.element.querySelectorAll<HTMLButtonElement>('[data-manage-anchor]')];
+    expect(pills.length).toBeGreaterThanOrEqual(8);
     const press = (key: string): void => {
-      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      );
     };
-    titles[0]!.focus();
+    pills[0]!.focus();
     press('ArrowUp');
-    expect(document.activeElement).toBe(titles[titles.length - 1]);
+    expect(document.activeElement).toBe(pills[pills.length - 1]);
+    expect(manage.getActiveSection()).toBe('updates');
     press('ArrowDown');
-    expect(document.activeElement).toBe(titles[0]);
+    expect(document.activeElement).toBe(pills[0]);
+    expect(manage.getActiveSection()).toBe('general');
     press('End');
-    expect(document.activeElement).toBe(titles[titles.length - 1]);
+    expect(document.activeElement).toBe(pills[pills.length - 1]);
     press('Home');
     press('ArrowDown');
-    expect(document.activeElement).toBe(titles[1]);
-    expect(titles[1]!.getAttribute('aria-expanded')).toBe('false');
-    press('Enter');
-    expect(titles[1]!.getAttribute('aria-expanded')).toBe('true');
-    press(' ');
-    expect(titles[1]!.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(pills[1]);
+    expect(manage.getActiveSection()).toBe('appearance');
+    const appearance = manage.element.querySelector<HTMLElement>('[data-manage-group="appearance"]')!;
+    expect(appearance.hidden).toBe(false);
+    expect(appearance.dataset.collapsed).toBeUndefined();
     manage.destroy();
   });
 
-  it('groups always start collapsed; clicking a title toggles without persisting', () => {
+  it('remembers last active category in lightink.settings.lastSection across rebuilds (no full collapse)', () => {
     const storage = memoryStorage();
     const { options } = manageOptions({ themeStorage: storage });
     const manage = createLibraryManage(document, options);
     document.body.appendChild(manage.element);
 
-    const groups = Array.from(
-      manage.element.querySelectorAll<HTMLElement>('.lightink-library-manage-group'),
-    );
-    expect(groups.length).toBeGreaterThan(4);
-    for (const group of groups) {
-      expect(group.dataset.collapsed).toBe('true');
-      expect(group.querySelector('h2')?.getAttribute('aria-expanded')).toBe('false');
-    }
+    expect(manage.getActiveSection()).toBe('general');
+    const generalGroup = manage.element.querySelector<HTMLElement>('[data-manage-group="general"]')!;
+    expect(generalGroup.hidden).toBe(false);
+    expect(generalGroup.dataset.collapsed).toBeUndefined();
 
-    const appearance = groups[0]!;
-    const title = appearance.querySelector('h2')!;
-    title.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(appearance.dataset.collapsed).toBeUndefined();
-    expect(title.getAttribute('aria-expanded')).toBe('true');
-    // 不持久化：设置页重建（如下次打开）永远从全折叠开始。
-    expect(Object.keys(storage.store)).not.toContain('lightink.library.manageExpanded');
+    const readingPill = manage.element.querySelector<HTMLButtonElement>('[data-manage-anchor="reading"]')!;
+    readingPill.click();
+    expect(manage.getActiveSection()).toBe('reading');
+    expect(storage.store[SETTINGS_LAST_SECTION_KEY]).toBe('reading');
+    manage.destroy();
 
-    title.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(appearance.dataset.collapsed).toBe('true');
-    expect(title.getAttribute('aria-expanded')).toBe('false');
-    const css = readFileSync(resolve(process.cwd(), 'src/library/library.css'), 'utf-8');
-    expect(css).toMatch(
-      /\.lightink-library-manage-group\[data-collapsed='true'\]\s*>\s*:not\(h2\):not\(\.lightink-library-manage-group-summary\)\s*\{[^}]*display:\s*none !important/,
-    );
+    const reopened = createLibraryManage(document, options);
+    document.body.appendChild(reopened.element);
+    expect(reopened.getActiveSection()).toBe('reading');
+    const readingGroup = reopened.element.querySelector<HTMLElement>('[data-manage-group="reading"]')!;
+    expect(readingGroup.hidden).toBe(false);
+    expect(readingGroup.dataset.collapsed).toBeUndefined();
+    reopened.destroy();
+  });
+
+  it('hides desktop-only categories and controls on Android', () => {
+    const { options } = manageOptions({ isAndroid: () => true });
+    const manage = createLibraryManage(document, options);
+    document.body.appendChild(manage.element);
+
+    expect(manage.element.querySelector<HTMLElement>('[data-manage-anchor="editor"]')?.hidden).toBe(true);
+    expect(manage.element.querySelector<HTMLElement>('[data-manage-group="editor"]')?.hidden).toBe(true);
+    expect(
+      manage.element.querySelector<HTMLElement>('[data-settings-control="startupSurface"]')?.closest<HTMLElement>('[data-desktop-only]')?.hidden,
+    ).toBe(true);
+    expect(
+      manage.element.querySelector<HTMLElement>('[data-settings-control="closeToTray"]')?.closest<HTMLElement>('[data-desktop-only]')?.hidden,
+    ).toBe(true);
+    expect(
+      manage.element.querySelector<HTMLElement>('.lightink-settings-cheatsheet-entry')?.hidden,
+    ).toBe(true);
     manage.destroy();
   });
 
-  it('shows a one-line current-value summary under collapsed group titles', async () => {
+  it('wires general preferences (locale, startupSurface, closeToTray) and updates/about controls', async () => {
+    const setLocale = vi.fn();
+    const setStartupSurface = vi.fn();
+    const setCloseToTray = vi.fn();
+    const setAutoCheck = vi.fn();
+    const onOpenHomepage = vi.fn();
+    const onOpenUpdate = vi.fn();
+    const onCheckUpdates = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 'error' as const, message: '网络超时' })
+      .mockResolvedValueOnce({ status: 'available' as const, latestVersion: 'v0.4.0', onOpenUpdate });
+    const { options } = manageOptions({
+      general: {
+        getLocale: () => 'zh-CN',
+        setLocale,
+        getStartupSurface: () => 'shelf',
+        setStartupSurface,
+        getCloseToTray: () => false,
+        setCloseToTray,
+      },
+      updates: {
+        getVersion: () => 'v0.3.11',
+        getAutoCheck: () => true,
+        setAutoCheck,
+        onCheckUpdates,
+        onOpenHomepage,
+      },
+    });
+    const manage = createLibraryManage(document, options);
+    document.body.appendChild(manage.element);
+
+    const localeSelect = manage.element.querySelector<HTMLSelectElement>('[data-settings-control="locale"]')!;
+    localeSelect.value = 'en';
+    localeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(setLocale).toHaveBeenCalledWith('en');
+
+    const startupSelect = manage.element.querySelector<HTMLSelectElement>('[data-settings-control="startupSurface"]')!;
+    startupSelect.value = 'editor';
+    startupSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(setStartupSurface).toHaveBeenCalledWith('editor');
+
+    const trayToggle = manage.element.querySelector<HTMLInputElement>('[data-settings-control="closeToTray"]')!;
+    trayToggle.checked = true;
+    trayToggle.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(setCloseToTray).toHaveBeenCalledWith(true);
+
+    manage.selectSection('updates');
+    expect(manage.element.querySelector('[data-settings-version]')?.textContent).toBe('v0.3.11');
+
+    const autoCheck = manage.element.querySelector<HTMLInputElement>('[data-settings-control="autoCheckUpdates"]')!;
+    expect(autoCheck.checked).toBe(true);
+    autoCheck.checked = false;
+    autoCheck.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(setAutoCheck).toHaveBeenCalledWith(false);
+
+    const checkBtn = manage.element.querySelector<HTMLButtonElement>('[data-settings-action="checkUpdates"]')!;
+    checkBtn.click();
+    await Promise.resolve();
+    const status = manage.element.querySelector<HTMLElement>('.lightink-settings-update-status')!;
+    expect(status.dataset.tone).toBe('error');
+    expect(status.textContent).toContain('网络超时');
+    const retryBtn = status.querySelector<HTMLButtonElement>('button')!;
+    retryBtn.click();
+    await Promise.resolve();
+    expect(status.dataset.tone).toBe('success');
+    expect(status.textContent).toContain('v0.4.0');
+    status.querySelector<HTMLButtonElement>('button')!.click();
+    expect(onOpenUpdate).toHaveBeenCalledTimes(1);
+
+    manage.element.querySelector<HTMLButtonElement>('[data-settings-action="openHomepage"]')!.click();
+    expect(onOpenHomepage).toHaveBeenCalledTimes(1);
+    manage.destroy();
+  });
+
+  it('shows a one-line current-value summary on appearance, reading, ai, and storage groups', async () => {
     const { options } = manageOptions();
     const manage = createLibraryManage(document, options);
     document.body.appendChild(manage.element);
@@ -367,7 +455,9 @@ describe('manage rows affordance', () => {
       expect(row?.querySelector('.lightink-library-manage-row-label')?.textContent).not.toBe('');
     }
     // 清理缓存是动作行：无 chevron，带危险着色标记。
-    const clearCache = manage.element.querySelector<HTMLElement>('.lightink-library-manage-row');
+    const clearCache = manage.element.querySelector<HTMLElement>(
+      '[data-manage-group="storage"] .lightink-library-manage-row',
+    );
     expect(clearCache?.classList.contains('is-danger')).toBe(true);
     expect(clearCache?.querySelector('.lightink-library-manage-row-chevron')).toBeNull();
     manage.destroy();
@@ -452,19 +542,27 @@ describe('createLibraryManage grouped settings page', () => {
     document.body.appendChild(manage.element);
 
     expect(groupTitles(manage.element)).toEqual([
+      'general',
       'appearance',
       'reading',
+      'editor',
       'ai',
       'storage',
       'sync',
-      'other',
+      'updates',
     ]);
     const zh = LABELS['zh-CN'];
+    expect(manage.element.querySelector('[data-manage-group="general"] h2')?.textContent).toBe(
+      '通用',
+    );
     expect(manage.element.querySelector('.lightink-library-appearance h2')?.textContent).toBe(
       zh.appearance,
     );
     expect(manage.element.querySelector('.lightink-library-reader-prefs h2')?.textContent).toBe(
       zh.readingGroup,
+    );
+    expect(manage.element.querySelector('[data-manage-group="editor"] h2')?.textContent).toBe(
+      '编辑',
     );
     expect(
       manage.element.querySelector('[data-manage-group="storage"] h2')?.textContent,
@@ -472,8 +570,8 @@ describe('createLibraryManage grouped settings page', () => {
     expect(manage.element.querySelector('[data-manage-group="sync"] h2')?.textContent).toBe(
       zh.syncGroup,
     );
-    expect(manage.element.querySelector('[data-manage-group="other"] h2')?.textContent).toBe(
-      zh.otherGroup,
+    expect(manage.element.querySelector('[data-manage-group="updates"] h2')?.textContent).toBe(
+      '更新与关于',
     );
     // 功能项一一保留：主题色板、进度条开关、清理缓存、缓存上限、WebDAV 同步、导入、编辑器。
     expect(manage.element.querySelectorAll('.lightink-library-theme-swatch')).toHaveLength(5);
@@ -496,11 +594,17 @@ describe('createLibraryManage grouped settings page', () => {
     document.body.appendChild(manage.element);
 
     const en = LABELS.en;
+    expect(manage.element.querySelector('[data-manage-group="general"] h2')?.textContent).toBe(
+      'General',
+    );
     expect(manage.element.querySelector('.lightink-library-appearance h2')?.textContent).toBe(
       en.appearance,
     );
     expect(manage.element.querySelector('.lightink-library-reader-prefs h2')?.textContent).toBe(
       en.readingGroup,
+    );
+    expect(manage.element.querySelector('[data-manage-group="editor"] h2')?.textContent).toBe(
+      'Editor',
     );
     expect(manage.element.querySelector('[data-manage-group="storage"] h2')?.textContent).toBe(
       en.storageGroup,
@@ -508,8 +612,8 @@ describe('createLibraryManage grouped settings page', () => {
     expect(manage.element.querySelector('[data-manage-group="sync"] h2')?.textContent).toBe(
       en.syncGroup,
     );
-    expect(manage.element.querySelector('[data-manage-group="other"] h2')?.textContent).toBe(
-      en.otherGroup,
+    expect(manage.element.querySelector('[data-manage-group="updates"] h2')?.textContent).toBe(
+      'Updates & About',
     );
     manage.destroy();
   });
@@ -520,11 +624,13 @@ describe('createLibraryManage grouped settings page', () => {
     document.body.appendChild(manage.element);
 
     expect(groupTitles(manage.element)).toEqual([
+      'general',
       'appearance',
       'reading',
+      'editor',
       'ai',
       'storage',
-      'other',
+      'updates',
     ]);
     expect(manage.element.querySelector('.lightink-library-sync-entry')).toBeNull();
     expect(manage.element.querySelector('.lightink-library-editor-entry')).toBeNull();
@@ -1912,11 +2018,11 @@ describe('createLibraryManage 摸鱼段（R2/R5–R10/R13，R12 桌面门控）'
     });
   });
 
-  it('shows three groups, scenes, and the collapsed boss-key summary in Chinese and English', () => {
+  it('shows three groups, scenes, and the boss-key summary in Chinese and English', () => {
     const conceal = concealDeps();
     const manage = createLibraryManage(document, manageOptions({ conceal: conceal.deps }).options);
     const group = manage.element.querySelector<HTMLElement>('[data-manage-group="conceal"]')!;
-    expect(group.dataset.collapsed).toBe('true');
+    expect(group.dataset.collapsed).toBeUndefined();
     const title = group.querySelector(':scope > h2')!;
     expect(title.textContent).toContain('摸鱼');
     expect(title.textContent).toContain('普通阅读');
@@ -2189,6 +2295,7 @@ describe('createLibraryManage 摸鱼段（R2/R5–R10/R13，R12 桌面门控）'
     const { options } = manageOptions({ conceal: conceal.deps });
     const manage = createLibraryManage(document, options);
     document.body.appendChild(manage.element);
+    manage.selectSection('conceal');
 
     const search = manage.element.querySelector<HTMLInputElement>('[data-manage-search]')!;
     search.value = '点击穿透';
@@ -2197,7 +2304,7 @@ describe('createLibraryManage 摸鱼段（R2/R5–R10/R13，R12 桌面门控）'
       manage.element.querySelector<HTMLElement>('[data-manage-group="conceal"]')?.hidden,
     ).toBe(true);
 
-    // Escape in search clears filter and restores conceal group.
+    // Escape in search clears filter and restores active conceal section.
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(search.value).toBe('');
     expect(
@@ -2264,11 +2371,12 @@ describe('createLibraryManage anchor navigation and setting search filter (R7)',
     expect(document.activeElement).toBe(root.querySelector('.lightink-library-sync-entry'));
     find('');
     expect(api.value).toBe('secret-value');
-    expect(root.querySelector<HTMLElement>('[data-manage-group=reading]')?.dataset.collapsed).toBe('true');
+    expect(manage.getActiveSection()).toBe('sync');
+    expect(root.querySelector<HTMLElement>('[data-manage-group=sync]')?.hidden).toBe(false);
     manage.destroy();
   });
 
-  it('generates anchor pills dynamically from mounted groups and jumps/expands on click', () => {
+  it('generates anchor pills dynamically from mounted groups and switches active section on click', () => {
     const { options } = manageOptions({ onOpenSyncPanel: undefined, conceal: undefined });
     const manage = createLibraryManage(document, options);
     document.body.appendChild(manage.element);
@@ -2277,53 +2385,52 @@ describe('createLibraryManage anchor navigation and setting search filter (R7)',
       manage.element.querySelectorAll<HTMLButtonElement>('[data-manage-anchor]'),
     );
     expect(anchors.map((a) => a.dataset.manageAnchor)).toEqual([
+      'general',
       'appearance',
       'reading',
+      'editor',
       'ai',
       'storage',
-      'other',
+      'updates',
     ]);
     // Sync and conceal are absent -> no empty anchors.
     expect(manage.element.querySelector('[data-manage-anchor="sync"]')).toBeNull();
     expect(manage.element.querySelector('[data-manage-anchor="conceal"]')).toBeNull();
 
     const storageGroup = manage.element.querySelector<HTMLElement>('[data-manage-group="storage"]')!;
-    const storageHeading = storageGroup.querySelector<HTMLElement>(':scope > h2')!;
-    expect(storageGroup.dataset.collapsed).toBe('true');
+    expect(storageGroup.hidden).toBe(true);
 
     const storageAnchor = manage.element.querySelector<HTMLButtonElement>(
       '[data-manage-anchor="storage"]',
     )!;
     storageAnchor.click();
 
+    expect(storageGroup.hidden).toBe(false);
     expect(storageGroup.dataset.collapsed).toBeUndefined();
-    expect(storageHeading.getAttribute('aria-expanded')).toBe('true');
-    expect(document.activeElement).toBe(storageHeading);
+    expect(manage.getActiveSection()).toBe('storage');
     expect(storageAnchor.classList.contains('is-active')).toBe(true);
     manage.destroy();
   });
 
-  it('filters groups by keyword, auto-expands matches, skips hidden groups on arrow keys, and restores original collapse state', () => {
+  it('filters groups by keyword across categories and restores active section on clear', () => {
     const { options } = manageOptions();
     const manage = createLibraryManage(document, options);
     document.body.appendChild(manage.element);
+    manage.selectSection('reading');
 
-    // Pre-expand reading group before searching so we can verify snapshot restoration.
     const readingGroup = manage.element.querySelector<HTMLElement>('[data-manage-group="reading"]')!;
     const appearanceGroup = manage.element.querySelector<HTMLElement>(
       '[data-manage-group="appearance"]',
     )!;
     const storageGroup = manage.element.querySelector<HTMLElement>('[data-manage-group="storage"]')!;
-    readingGroup.querySelector<HTMLElement>(':scope > h2')!.click();
-    expect(readingGroup.dataset.collapsed).toBeUndefined();
-    expect(storageGroup.dataset.collapsed).toBe('true');
+    expect(readingGroup.hidden).toBe(false);
+    expect(storageGroup.hidden).toBe(true);
 
     const search = manage.element.querySelector<HTMLInputElement>('[data-manage-search]')!;
     search.value = '缓存';
     search.dispatchEvent(new Event('input', { bubbles: true }));
 
     expect(storageGroup.hidden).toBe(false);
-    expect(storageGroup.dataset.collapsed).toBeUndefined();
     expect(appearanceGroup.hidden).toBe(true);
     expect(readingGroup.hidden).toBe(true);
     expect(
@@ -2333,44 +2440,34 @@ describe('createLibraryManage anchor navigation and setting search filter (R7)',
       manage.element.querySelector<HTMLElement>('[data-manage-anchor="storage"]')?.hidden,
     ).toBe(false);
 
-    // ArrowDown on the only visible heading must stay on visible headings and never focus hidden ones.
-    const storageTitle = storageGroup.querySelector<HTMLElement>(':scope > h2')!;
-    storageTitle.focus();
-    storageTitle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-    expect(document.activeElement).toBe(storageTitle);
-
     // Non-matching query shows empty state with clear button.
     search.value = '完全不存在的配置项xyz';
     search.dispatchEvent(new Event('input', { bubbles: true }));
     const empty = manage.element.querySelector<HTMLElement>('.lightink-library-manage-empty')!;
     expect(empty.hidden).toBe(false);
 
-    // Clicking clear restores all groups and their pre-search collapse state.
+    // Clicking clear restores active section and shows all nav pills.
     empty.querySelector<HTMLButtonElement>('.lightink-library-manage-empty-clear')!.click();
     expect(search.value).toBe('');
     expect(empty.hidden).toBe(true);
-    expect(appearanceGroup.hidden).toBe(false);
     expect(readingGroup.hidden).toBe(false);
-    expect(storageGroup.hidden).toBe(false);
-    expect(readingGroup.dataset.collapsed).toBeUndefined();
-    expect(storageGroup.dataset.collapsed).toBe('true');
-    expect(appearanceGroup.dataset.collapsed).toBe('true');
+    expect(storageGroup.hidden).toBe(true);
+    expect(
+      manage.element.querySelector<HTMLElement>('[data-manage-anchor="appearance"]')?.hidden,
+    ).toBe(false);
     manage.destroy();
   });
 
-  it('shows concise group summaries for sync and other sections and supports Escape clear', () => {
+  it('shows concise group summaries and supports Escape clear', () => {
     const { options } = manageOptions();
     const manage = createLibraryManage(document, options);
     document.body.appendChild(manage.element);
+    manage.selectSection('appearance');
 
     expect(
       manage.element.querySelector('[data-manage-group="sync"] .lightink-library-manage-group-summary')
         ?.textContent,
     ).toContain('WebDAV');
-    expect(
-      manage.element.querySelector('[data-manage-group="other"] .lightink-library-manage-group-summary')
-        ?.textContent,
-    ).toContain('导入本地书籍');
 
     const search = manage.element.querySelector<HTMLInputElement>('[data-manage-search]')!;
     search.value = 'WebDAV';

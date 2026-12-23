@@ -978,6 +978,7 @@ function itemCard(host: ParentNode, itemId: string): HTMLElement {
 // 引导专属用例在自身内显式清除。
 beforeEach(() => {
   window.localStorage.setItem(ONBOARDING_DONE_KEY, '1');
+  window.localStorage.removeItem('lightink.settings.lastSection');
 });
 
 afterEach(() => {
@@ -2148,9 +2149,9 @@ describe('LibraryView my-books home', () => {
   });
 
   it('splits adjacent coverless jackets by hue and uses at least two motifs', async () => {
-    // 这四本按书名哈希会全部落到 rings，且后两本色相都是 345。
-    const titles = ['活着', '三体', '百年孤独', '挪威的森林'] as const;
-    expect(titles.map((title) => jacketMotif(title))).toEqual(['rings', 'rings', 'rings', 'rings']);
+    // 这四本按书名哈希全部落到 split，且后两本色相相同。
+    const titles = ['三体', '三体', '百年孤独', '挪威的森林'] as const;
+    expect(titles.map((title) => jacketMotif(title))).toEqual(['split', 'split', 'split', 'split']);
     expect(jacketHue('百年孤独')).toBe(jacketHue('挪威的森林'));
     const placed = placeJacketFaces(titles);
     expect(placeJacketFaces(titles)).toEqual(placed);
@@ -2211,12 +2212,12 @@ describe('LibraryView my-books home', () => {
 
   it('reflows later jackets when an earlier cover image fails', async () => {
     const brokenCover = 'data:image/png;base64,iVBORw0KGgo=';
-    const titles = ['活着', '三体', '百年孤独', '挪威的森林'] as const;
+    const titles = ['三体', '三体', '百年孤独', '挪威的森林'] as const;
     const before = placeJacketFaces(titles.slice(1));
     const after = placeJacketFaces(titles);
-    expect(before.every((face) => face.motif === 'rings')).toBe(true);
+    expect(before.every((face) => face.motif === 'split')).toBe(true);
     expect(new Set(after.map((face) => face.motif)).size).toBeGreaterThanOrEqual(2);
-    expect(after[3]!.motif).not.toBe('rings');
+    expect(after[3]!.motif).not.toBe('split');
     const books = titles.map((title, index) =>
       localItem({
         id: `local:/books/fail-row-${index}.epub`,
@@ -4374,10 +4375,14 @@ describe('LibraryView navigation', () => {
     expect(host.querySelector('[aria-label^="编辑 OPDS 源"]')).not.toBeNull();
     expect(host.querySelector('[aria-label^="删除源"]')).not.toBeNull();
 
-    // 管理区：一次点击后导入 / WebDAV 同步 / 缓存控件可用
+    // 统一设置中心：进入设置模式隐藏书架左侧树，各分类可直达导入 / WebDAV 同步 / 缓存控件
     await openManage(host);
+    expect(libraryRoot(host).classList.contains('is-settings-mode')).toBe(true);
+    expect(host.querySelector<HTMLElement>('.lightink-library-nav')?.hidden).toBe(true);
     shownButtonWithText(host, '导入本地书籍');
+    host.querySelector<HTMLButtonElement>('[data-manage-anchor="sync"]')?.click();
     shownButtonWithText(host, 'WebDAV 同步');
+    host.querySelector<HTMLButtonElement>('[data-manage-anchor="storage"]')?.click();
     shownControl(host, '调整缓存上限');
     shownButtonWithText(host, '清理缓存');
     view.destroy();
@@ -4622,6 +4627,7 @@ describe('LibraryView sources, manage, and catalog', () => {
 
     expect(isShown(host.querySelector('.lightink-library-cache-summary'))).toBe(false);
     await openManage(host);
+    host.querySelector<HTMLButtonElement>('[data-manage-anchor="storage"]')?.click();
     expect(isShown(host.querySelector('.lightink-library-cache-summary'))).toBe(true);
     const limitButton = host.querySelector<HTMLButtonElement>('[aria-label="调整缓存上限"]')!;
     limitButton.click();
@@ -4672,9 +4678,10 @@ describe('LibraryView sources, manage, and catalog', () => {
     const view = createLibraryView(host, deps);
     await view.show();
 
-    // Markdown 编辑入口在管理区，一次点击导航即达
+    // Markdown 编辑入口在设置中心「编辑」分类可达
     expect(isShown(host.querySelector('.lightink-library-editor-entry'))).toBe(false);
     await openManage(host);
+    host.querySelector<HTMLButtonElement>('[data-manage-anchor="editor"]')?.click();
     const editor = shownButtonWithText(host, 'Markdown 编辑');
     editor.click();
     expect(onEnterEditor).toHaveBeenCalledTimes(1);
@@ -5175,9 +5182,10 @@ describe('LibraryView sources, manage, and catalog', () => {
     const view = createLibraryView(host, deps);
     await view.show();
 
-    // WebDAV 同步入口在管理区，一次点击导航即达
+    // WebDAV 同步入口在设置中心「同步」分类可达
     expect(isShown(host.querySelector('.lightink-library-sync-entry'))).toBe(false);
     await openManage(host);
+    host.querySelector<HTMLButtonElement>('[data-manage-anchor="sync"]')?.click();
     const sync = shownButtonWithText(host, 'WebDAV 同步');
     sync.click();
     expect(onOpenSyncPanel).toHaveBeenCalledTimes(1);
@@ -10676,6 +10684,116 @@ describe('LibraryView R3: local/managed book metadata editing in detail panel', 
     listEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
     expect(document.activeElement).toBe(cards[0]);
 
+    view.destroy();
+  });
+});
+
+describe('shelf editorial covers, book detail stats/actions, and settings mode (R2/R4)', () => {
+  it('renders 4 editorial coverless motifs with spine and no LIGHTINK watermark, plus command ⌘ icon', async () => {
+    const books = ['活着', '三体', '红楼梦', '围城'].map((title, idx) =>
+      localItem({
+        id: `local:/books/editorial-${idx}.epub`,
+        title,
+        authors: ['作者'],
+        localPath: `/books/editorial-${idx}.epub`,
+        updatedAt: 2_000 - idx,
+      }),
+    );
+    const base = dependencies();
+    const deps = dependencies({
+      library: { ...base.library, listItems: vi.fn(async () => books) },
+      onOpenCommandPalette: vi.fn(),
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+    await view.show();
+
+    const jackets = Array.from(
+      host.querySelectorAll<HTMLElement>('.lightink-library-cover-wall .lightink-library-cover--jacket'),
+    );
+    expect(jackets).toHaveLength(4);
+    for (const jacket of jackets) {
+      expect(['band', 'split', 'frame', 'seal']).toContain(jacket.dataset.jacketMotif);
+      expect(jacket.querySelector('.lightink-library-cover-spine')).not.toBeNull();
+      expect(jacket.querySelector('.lightink-library-cover-imprint')).toBeNull();
+      expect(jacket.textContent).not.toContain('LIGHTINK');
+    }
+    const paletteSvg = host.querySelector('.lightink-library-header-palette svg')?.innerHTML ?? '';
+    expect(paletteSvg).not.toContain('M4 17l6-5-6-5');
+    expect(paletteSvg).toContain('M18 3a3 3 0 0 0-3 3v12');
+    view.destroy();
+  });
+
+  it('shows reading stats strip (progress, total+today time, clickable annotations) and separates danger zone in book detail', async () => {
+    const book = localItem({
+      id: 'local:/books/detail-stats.epub',
+      title: '深入理解纸墨',
+      authors: ['林墨'],
+      localPath: '/books/detail-stats.epub',
+      updatedAt: 5_000,
+    });
+    const onOpenBookAnnotations = vi.fn();
+    const base = dependencies();
+    const deps = dependencies({
+      library: { ...base.library, listItems: vi.fn(async () => [book]) },
+      getProgress: () => ({
+        status: 'in-progress',
+        ratio: 0.42,
+        percent: 42,
+        index: 5,
+        unit: 'chapter',
+        updatedAt: Date.now(),
+        readingMs: 90 * 60 * 1000,
+      }),
+      getBookTodayReadingMs: () => 25 * 60 * 1000,
+      getBookAnnotationSummary: () => ({ annotations: 7, bookmarks: 3 }),
+      onOpenBookAnnotations,
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+    await view.show();
+
+    const heroDetails = host.querySelector<HTMLButtonElement>('.lightink-library-continue-details')!;
+    heroDetails.click();
+    await settle();
+
+    const detail = host.querySelector<HTMLElement>('.lightink-library-detail')!;
+    expect(isShown(detail)).toBe(true);
+    const stats = detail.querySelector<HTMLElement>('[data-detail-stats="true"]')!;
+    expect(stats).not.toBeNull();
+    expect(stats.querySelector('[data-detail-stat="progress"]')?.textContent).toContain('42%');
+    expect(stats.querySelector('[data-detail-stat="readingTime"]')?.textContent).toContain('今日');
+    const annBtn = stats.querySelector<HTMLButtonElement>('[data-detail-stat="annotations"]')!;
+    expect(annBtn.textContent).toContain('10');
+    expect(annBtn.textContent).toContain('7 标注 · 3 书签');
+    annBtn.click();
+    expect(onOpenBookAnnotations).toHaveBeenCalledWith(book);
+
+    expect(detail.querySelector('.lightink-library-detail-actions-primary .lightink-library-primary')).not.toBeNull();
+    expect(detail.querySelector('.lightink-library-detail-actions-organize')).not.toBeNull();
+    expect(detail.querySelector('.lightink-library-detail-actions-danger .lightink-library-danger')).not.toBeNull();
+    view.destroy();
+  });
+
+  it('opens settings directly to a section via openSettings() and invokes onSettingsBack', async () => {
+    const onSettingsBack = vi.fn();
+    const deps = dependencies({ onSettingsBack });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, deps);
+    await view.show();
+    expect(view.isSettingsOpen()).toBe(false);
+
+    await view.openSettings('updates');
+    expect(view.isSettingsOpen()).toBe(true);
+    expect(libraryRoot(host).classList.contains('is-settings-mode')).toBe(true);
+    expect(host.querySelector<HTMLElement>('.lightink-library-nav')?.hidden).toBe(true);
+    expect(host.querySelector<HTMLElement>('[data-manage-group="updates"]')?.hidden).toBe(false);
+
+    host.querySelector<HTMLButtonElement>('[data-settings-back="true"]')!.click();
+    expect(onSettingsBack).toHaveBeenCalledTimes(1);
     view.destroy();
   });
 });

@@ -409,15 +409,15 @@ textarea,
   pointer-events: none;
 }
 
-/* 命令行：单排紧凑按钮，无堆叠。 */
+/* 命令行：单排现代纸墨顶栏，收敛双行菜单重量，与书架/阅读器同代际。 */
 #lightink-toolbar {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--lightink-border);
+  gap: 2px;
+  padding: 3px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 78%, transparent);
   border-radius: 0;
-  background: var(--lightink-bg-elevated);
+  background: var(--lightink-surface-canvas, var(--lightink-bg));
 }
 
 #lightink-toolbar .lightink-menu-bar {
@@ -491,6 +491,34 @@ html[data-platform='mac'] #app.is-workspace-editor .lightink-menu-trigger {
 
 .lightink-workspace-travel[hidden] {
   display: none !important;
+}
+
+/* R3：未配置 AI 态保持温和可见（不再强制隐藏），悬停/聚焦提亮引导配置向导。 */
+.lightink-editor-assistant.is-unconfigured {
+  color: var(--lightink-muted);
+  opacity: 0.84;
+}
+
+.lightink-editor-assistant.is-unconfigured:hover,
+.lightink-editor-assistant.is-unconfigured:focus-visible {
+  color: var(--lightink-fg);
+  opacity: 1;
+}
+
+/* R11：480px 最小窗底线保障——压缩顶栏按钮内边距与间距，避免与右端窗控重叠截断。 */
+@media (max-width: 560px) {
+  #app.is-workspace-editor #lightink-toolbar {
+    gap: 2px;
+  }
+
+  #app.is-workspace-editor .lightink-workspace-travel {
+    padding: 2px 6px;
+    font-size: 12px;
+  }
+
+  #app.is-workspace-editor .lightink-chrome-drag {
+    min-width: 8px;
+  }
 }
 
 .lightink-mobile-back-to-shelf {

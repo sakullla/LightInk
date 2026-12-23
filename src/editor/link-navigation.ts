@@ -17,8 +17,11 @@ import type { Mark, Node as PMNode } from '@milkdown/prose/model';
 
 // 纯链接分类拆到 `link-classify.ts`（壳层使用，不应拉入编辑器引擎）；此处重导出，
 // 保持既有导入路径与测试不变。
+import { classifyLink } from './link-classify.js';
 export {
   classifyLink,
+  isBookDeepLink,
+  normalizeBookDeepLink,
   normalizeExternalHttpUrl,
   resolveLocalPath,
 } from './link-classify.js';
@@ -164,6 +167,12 @@ export function createLinkNavigationProsePlugin(opts: LinkNavigationOptions): Pl
         }
         // Prevent default focus/selection jump while we confirm.
         event.preventDefault();
+        // R10：书内回跳深链免除外部确认弹窗，直接交由宿主回跳定位。
+        const classified = classifyLink(href, '');
+        if (classified.kind === 'book-link') {
+          opts.onLinkNavigate(classified.target);
+          return true;
+        }
         const gate = opts.confirmOpen;
         if (gate === undefined) {
           opts.onLinkNavigate(href);

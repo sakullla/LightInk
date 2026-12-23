@@ -195,4 +195,24 @@ describe('library shelf ink-studio refresh', () => {
     expect(cancel).toMatch(/color:\s*var\(--lightink-danger\)/);
     expect(cancel).toMatch(/background:\s*transparent/);
   });
+
+  it('publishes walnut dark sort arrow, 4-layer surface tokens, settings two-column mode, and 480px safeguards (R2/R3/R11)', () => {
+    expect(css).toMatch(
+      /\.lightink-library\[data-library-theme='walnut'\]\s+select\.lightink-library-sort-select/,
+    );
+    expect(css).not.toMatch(
+      /\.lightink-library\[data-library-theme='midnight'\]\s+select\.lightink-library-sort-select/,
+    );
+    for (const theme of LIBRARY_THEMES) {
+      const block = ruleBody(css, new RegExp(`\\[data-library-theme='${theme.id}'\\]`));
+      expect(block).toContain('--lightink-surface-base:');
+      expect(block).toContain('--lightink-surface-canvas:');
+      expect(block).toContain('--lightink-surface-paper:');
+      expect(block).toContain('--lightink-surface-overlay:');
+    }
+    expect(css).toMatch(/\.lightink-library\.is-settings-mode\s+\.lightink-library-nav/);
+    expect(css).toMatch(/\.lightink-library-manage-home\.lightink-settings-shell\s*\{[^}]*grid-template-columns:\s*204px/);
+    expect(css).toMatch(/@media \(max-width:\s*640px\)[\s\S]*?flex-direction:\s*row/);
+    expect(css).toMatch(/@media \(max-width:\s*560px\)[\s\S]*?\.lightink-library-header-action-label/);
+  });
 });

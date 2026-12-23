@@ -9,6 +9,8 @@ import { $prose } from '@milkdown/utils';
 import { Plugin } from '@milkdown/prose/state';
 import type { EditorView } from '@milkdown/prose/view';
 
+import { isBookDeepLink } from './link-classify.js';
+
 /** Delay before showing the href tooltip (WCAG 1.4.13: not immediate). */
 export const LINK_HOVER_TOOLTIP_DELAY_MS = 400;
 /** Grace so the pointer can leave the link and enter the tooltip. */
@@ -215,11 +217,19 @@ export class LinkAffordanceController {
   private showTooltip(link: HTMLAnchorElement): void {
     const href = (link.getAttribute('href') ?? '').trim();
     const text = (link.textContent ?? '').replace(/\s+/g, ' ').trim();
-    if (href === '' || shouldSkipLinkHrefTooltip(href, text)) {
+    const bookLink = isBookDeepLink(href);
+    if (href === '' || (!bookLink && shouldSkipLinkHrefTooltip(href, text))) {
       return;
     }
     const tooltip = this.ensureTooltip();
-    tooltip.textContent = href;
+    if (bookLink) {
+      const lang = (this.doc.documentElement?.lang ?? '').toLowerCase();
+      tooltip.textContent = lang.startsWith('en') ? 'Jump to book location' : '跳转到原书位置';
+      tooltip.dataset.linkKind = 'book-link';
+    } else {
+      tooltip.textContent = href;
+      delete tooltip.dataset.linkKind;
+    }
     tooltip.style.display = '';
     placeHrefTooltip(tooltip, link.getBoundingClientRect());
   }

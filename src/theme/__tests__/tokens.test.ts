@@ -402,6 +402,27 @@ describe('tokens.css 纸墨工作室加法层（2026-10 改版 §2.1）', () => 
     expect(css).not.toMatch(/--lightink-font-reading/);
   });
 
+  it.each(BUILTIN_THEMES)('%s 定义现代纸墨四层表面令牌 (R3)', (id) => {
+    const block = themeBlock(id);
+    for (const token of [
+      '--lightink-surface-base',
+      '--lightink-surface-canvas',
+      '--lightink-surface-paper',
+      '--lightink-surface-overlay',
+    ]) {
+      expect(tokenValue(block, token), `${id} 缺少 ${token}`).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+    expect(tokenValue(block, '--lightink-surface-base')).toBe(
+      tokenValue(block, '--lightink-bg-sunken'),
+    );
+    expect(tokenValue(block, '--lightink-surface-canvas')).toBe(
+      tokenValue(block, '--lightink-bg'),
+    );
+    expect(tokenValue(block, '--lightink-surface-paper')).toBe(
+      tokenValue(block, '--lightink-bg-elevated'),
+    );
+  });
+
   it.each(BUILTIN_THEMES)('%s 定义三层表面与语义色新令牌', (id) => {
     const block = themeBlock(id);
     for (const token of [

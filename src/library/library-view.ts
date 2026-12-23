@@ -45,6 +45,11 @@ import {
   createLibraryManage,
   type ConcealManageDeps,
   type LibraryManageLabels,
+  type SettingsAppearanceDeps,
+  type SettingsEditorDeps,
+  type SettingsGeneralDeps,
+  type SettingsSectionId,
+  type SettingsUpdatesDeps,
 } from './library-manage.js';
 import { invokeAiGetConfig, READER_AI_CONFIGURED_EVENT } from './ai-config-shared.js';
 import { aiWizardLabels, openAiConfigWizard } from '../assistant/ai-config-wizard.js';
@@ -1025,6 +1030,21 @@ export interface LibraryViewDependencies {
    * 入口（测试/降级环境安全缺省）。
    */
   readonly bookTranslation?: BookTranslationController;
+  /** 统一设置中心扩展接线（通用/外观/编辑/更新与关于/返回回调/Android 判定）。 */
+  readonly settingsGeneral?: SettingsGeneralDeps;
+  readonly settingsAppearance?: SettingsAppearanceDeps;
+  readonly settingsEditor?: SettingsEditorDeps;
+  readonly settingsUpdates?: SettingsUpdatesDeps;
+  readonly onSettingsBack?: () => void;
+  readonly isAndroid?: () => boolean;
+  /** R4/R8：返回某本书的今日阅读时长（毫秒）。缺省时尝试读 lightink.reader.dailyStats.v1。 */
+  readonly getBookTodayReadingMs?: (item: LibraryItem) => number;
+  /** R4/R8：返回某本书的标注与书签统计（点击可直达该书标注面板）。 */
+  readonly getBookAnnotationSummary?: (
+    item: LibraryItem,
+  ) => { readonly annotations: number; readonly bookmarks: number } | null;
+  /** R4/R8：点击作品详情统计区标注/书签计数时直达该书标注面板。 */
+  readonly onOpenBookAnnotations?: (item: LibraryItem) => void;
 }
 
 export const CONTINUE_DISMISS_KEY = 'lightink.library.continueDismissed';
@@ -1047,6 +1067,10 @@ export interface LibraryView {
   focusSearch(): boolean;
   /** R1：重开首次运行引导（帮助菜单事件路径；不检查 done 标记）。 */
   openOnboarding(): void;
+  /** R2：一步直达统一设置中心（可选定位分类）。 */
+  openSettings(sectionId?: SettingsSectionId): Promise<void>;
+  /** 当前是否处于设置中心模式。 */
+  isSettingsOpen(): boolean;
   destroy(): void;
 }
 
@@ -1364,8 +1388,8 @@ export function jacketHue(title: string): number {
   return Math.abs(jacketHash(title) * 137) % 360;
 }
 
-/** Graphic structures for coverless jackets. Hue and motif both come from the title hash. */
-export const JACKET_MOTIFS = ['rings', 'bands', 'diamond'] as const;
+/** Graphic structures for coverless jackets: 4 distinct editorial binding compositions (R4). */
+export const JACKET_MOTIFS = ['band', 'split', 'frame', 'seal'] as const;
 
 export type JacketMotif = (typeof JACKET_MOTIFS)[number];
 
@@ -1380,7 +1404,7 @@ export interface PlacedJacket {
 /** Stable motif from the title. Not a recolour of the same ring pattern. */
 export function jacketMotif(title: string): JacketMotif {
   const index = Math.abs(jacketHash(title)) % JACKET_MOTIFS.length;
-  return JACKET_MOTIFS[index] ?? 'rings';
+  return JACKET_MOTIFS[index] ?? 'band';
 }
 
 const COVER_INITIAL_LEADING_PUNCT =
@@ -1423,7 +1447,7 @@ export function placeJacketFaces(titles: readonly string[]): PlacedJacket[] {
       ]);
       if (motifs.size < 2) {
         const next = (JACKET_MOTIFS.indexOf(motif) + 1) % JACKET_MOTIFS.length;
-        motif = JACKET_MOTIFS[next] ?? 'bands';
+        motif = JACKET_MOTIFS[next] ?? 'split';
       }
     }
     placed.push({ hue, motif });
@@ -1686,7 +1710,10 @@ const NAV_ICON_PATHS = {
   menu: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
   plus: ['M12 5v14', 'M5 12h14'],
   close: ['M18 6 6 18', 'M6 6l12 12'],
-  command: ['M4 17l6-5-6-5', 'M12 19h8'],
+  /** R4：通用命令符号 ⌘，替代难以辨识的终端符号 >_。 */
+  command: [
+    'M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z',
+  ],
 } as const;
 
 const SHELF_NAV_ICONS: Record<ShelfGroup, readonly string[]> = {
@@ -2894,6 +2921,18 @@ export function createLibraryView(
     onOpenSyncPanel: deps.onOpenSyncPanel,
     onEnterEditor: deps.onEnterEditor,
     conceal: deps.concealManage,
+    isAndroid: deps.isAndroid,
+    onBack: () => {
+      if (deps.onSettingsBack !== undefined) {
+        deps.onSettingsBack();
+      } else {
+        void showMyBooks();
+      }
+    },
+    general: deps.settingsGeneral,
+    appearance: deps.settingsAppearance,
+    editor: deps.settingsEditor,
+    updates: deps.settingsUpdates,
   });
   const selectedSource = (): CatalogSource | undefined =>
     sources.find((source) => source.id === selectedSourceId);
@@ -4360,6 +4399,7 @@ export function createLibraryView(
     const currentTab: LibraryTabId =
       activeSection === 'shelf' ? 'shelf' : activeSection === 'manage' ? 'manage' : 'sources';
     root.dataset.libraryTab = currentTab;
+    root.classList.toggle('is-settings-mode', activeSection === 'manage');
     tabbar?.setActive(currentTab);
     searchForm.hidden = activeSection !== 'shelf' && !inCatalog;
     // 顶栏 + 只负责书架导入；书源有自己的分区 +，管理页走「导入本地书籍」。
@@ -4372,7 +4412,7 @@ export function createLibraryView(
     groupPane.hidden = inCatalog;
     sourcePane.hidden = inCatalog;
     catalogPane.hidden = !inCatalog;
-    navPane.hidden = isMobileLibraryChrome() && inCatalog;
+    navPane.hidden = activeSection === 'manage' || (isMobileLibraryChrome() && inCatalog);
     if (activeSection === 'shelf') {
       booksHost.append(booksHeading, shelfHead, shelfControls, activeFiltersHost, batchBar, itemList);
       heading.textContent = isMobileLibraryChrome() ? labels().tabShelf : labels().library;
@@ -5871,16 +5911,15 @@ export function createLibraryView(
     cover.dataset.coverInitial = initial;
     // Shelf home keeps the title under the cover only.
     if (plain) return;
-    // 纸光（v4）：抽象几何纹样 + 出版印记，让无封面书也像一本真正的书。
+    // R4：4 套出版装帧无封面构图（band/split/frame/seal）+ 左侧书脊光影压痕，移除生硬 LIGHTINK 硬水印。
+    const spine = doc.createElement('span');
+    spine.className = 'lightink-library-cover-spine';
+    spine.setAttribute('aria-hidden', 'true');
+    cover.appendChild(spine);
     const motif = doc.createElement('span');
     motif.className = 'lightink-library-cover-motif';
     motif.setAttribute('aria-hidden', 'true');
     cover.appendChild(motif);
-    const imprint = doc.createElement('span');
-    imprint.className = 'lightink-library-cover-imprint';
-    imprint.setAttribute('aria-hidden', 'true');
-    imprint.textContent = 'LIGHTINK';
-    cover.appendChild(imprint);
     // Decorative like an <img alt="">: the row text already names the book.
     const jacketTitle = doc.createElement('span');
     jacketTitle.className = 'lightink-library-cover-jacket-title';
@@ -7364,8 +7403,126 @@ export function createLibraryView(
       }
       detail.appendChild(metadata);
     }
-    // 进度详情：当前位置（章节名或第 N 页/章）、百分比、最近阅读时间、累计时长。
+    // R4/R8：作品详情数据概览条（阅读进度、累计与今日时长、标注/书签计数及直达入口）。
     const detailProgress = progressFor(selected);
+    const detailLocale = deps.getLocale();
+    const isEnDetail = detailLocale === 'en';
+    const readTodayMsForItem = (item: LibraryItem): number => {
+      if (deps.getBookTodayReadingMs !== undefined) {
+        const ms = deps.getBookTodayReadingMs(item);
+        return Number.isFinite(ms) && ms > 0 ? ms : 0;
+      }
+      const store = continueStorage();
+      if (store === null) return 0;
+      try {
+        const raw = store.getItem('lightink.reader.dailyStats.v1');
+        if (raw == null || raw === '') return 0;
+        const parsed = JSON.parse(raw) as Record<string, { byBook?: Record<string, number> }> | null;
+        if (parsed === null || typeof parsed !== 'object') return 0;
+        const now = new Date();
+        const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const day = parsed[todayKey];
+        const byBook = day?.byBook;
+        if (byBook == null || typeof byBook !== 'object') return 0;
+        const keys = [item.id, item.blobHash, item.localPath].filter(
+          (k): k is string => typeof k === 'string' && k !== '',
+        );
+        for (const k of keys) {
+          const ms = byBook[k];
+          if (typeof ms === 'number' && Number.isFinite(ms) && ms > 0) return ms;
+        }
+      } catch {
+        // ignore malformed stats
+      }
+      return 0;
+    };
+
+    const todayReadingMs = readTodayMsForItem(selected.item);
+    const totalReadingMs = detailProgress !== null ? libraryProgressReadingMs(detailProgress) : 0;
+    const totalDuration = formatLibraryReadingDuration(totalReadingMs);
+    const todayDuration = formatLibraryReadingDuration(todayReadingMs);
+    const annotationSummary = deps.getBookAnnotationSummary?.(selected.item) ?? null;
+
+    const statsStrip = doc.createElement('div');
+    statsStrip.className = 'lightink-library-detail-stats';
+    statsStrip.dataset.detailStats = 'true';
+
+    // 1) 进度卡
+    const progressStat = doc.createElement('div');
+    progressStat.className = 'lightink-library-detail-stat';
+    progressStat.dataset.detailStat = 'progress';
+    const progressStatLabel = doc.createElement('span');
+    progressStatLabel.className = 'lightink-library-detail-stat-label';
+    progressStatLabel.textContent = labels().progress;
+    const progressStatValue = doc.createElement('strong');
+    progressStatValue.className = 'lightink-library-detail-stat-value';
+    if (detailProgress === null || detailProgress.status === 'not-started') {
+      progressStatValue.textContent = labels().notStarted;
+    } else if (detailProgress.status === 'finished') {
+      progressStatValue.textContent = '100%';
+    } else if (isDisplayablePercent(detailProgress.percent)) {
+      progressStatValue.textContent = `${Math.min(100, Math.round(detailProgress.percent))}%`;
+    } else {
+      progressStatValue.textContent = labels().inReading;
+    }
+    progressStat.append(progressStatLabel, progressStatValue);
+    statsStrip.append(progressStat);
+
+    // 2) 阅读时长卡（累计 + 今日）
+    const timeStat = doc.createElement('div');
+    timeStat.className = 'lightink-library-detail-stat';
+    timeStat.dataset.detailStat = 'readingTime';
+    const timeStatLabel = doc.createElement('span');
+    timeStatLabel.className = 'lightink-library-detail-stat-label';
+    timeStatLabel.textContent = labels().readingTime;
+    const timeStatValue = doc.createElement('strong');
+    timeStatValue.className = 'lightink-library-detail-stat-value';
+    timeStatValue.textContent = totalDuration !== '' ? totalDuration : '0m';
+    timeStat.append(timeStatLabel, timeStatValue);
+    if (todayDuration !== '') {
+      const todaySub = doc.createElement('small');
+      todaySub.className = 'lightink-library-detail-stat-sub';
+      todaySub.textContent = isEnDetail ? `Today ${todayDuration}` : `今日 ${todayDuration}`;
+      timeStat.append(todaySub);
+    }
+    statsStrip.append(timeStat);
+
+    // 3) 标注/书签卡（点击可直达该书标注面板）
+    if (annotationSummary !== null || deps.onOpenBookAnnotations !== undefined) {
+      const noteCount = annotationSummary?.annotations ?? 0;
+      const bookmarkCount = annotationSummary?.bookmarks ?? 0;
+      const totalMarks = noteCount + bookmarkCount;
+      const markStat = button(
+        doc,
+        '',
+        'lightink-library-detail-stat lightink-library-detail-stat-btn',
+      );
+      markStat.dataset.detailStat = 'annotations';
+      const markLabel = doc.createElement('span');
+      markLabel.className = 'lightink-library-detail-stat-label';
+      markLabel.textContent = isEnDetail ? 'Notes & Marks' : '标注与书签';
+      const markValue = doc.createElement('strong');
+      markValue.className = 'lightink-library-detail-stat-value';
+      markValue.textContent = String(totalMarks);
+      const markSub = doc.createElement('small');
+      markSub.className = 'lightink-library-detail-stat-sub';
+      markSub.textContent = isEnDetail
+        ? `${noteCount} notes · ${bookmarkCount} marks`
+        : `${noteCount} 标注 · ${bookmarkCount} 书签`;
+      markStat.append(markLabel, markValue, markSub);
+      const targetItem = selected.item;
+      markStat.addEventListener('click', () => {
+        if (deps.onOpenBookAnnotations !== undefined) {
+          deps.onOpenBookAnnotations(targetItem);
+        } else {
+          void openSelected();
+        }
+      });
+      statsStrip.append(markStat);
+    }
+    detail.appendChild(statsStrip);
+
+    // 进度详情：当前位置（章节名或第 N 页/章）、百分比、最近阅读时间、累计时长。
     if (detailProgress !== null && detailProgress.status !== 'not-started') {
       const progressFacts: Array<[string, string]> = [];
       const positionText = positionLabel(detailProgress);
@@ -7385,9 +7542,8 @@ export function createLibraryView(
       if (clock > 0) {
         progressFacts.push([labels().lastRead, formatReadingClock(clock, deps.getLocale())]);
       }
-      const duration = formatLibraryReadingDuration(libraryProgressReadingMs(detailProgress));
-      if (duration !== '') {
-        progressFacts.push([labels().readingTime, duration]);
+      if (totalDuration !== '') {
+        progressFacts.push([labels().readingTime, totalDuration]);
       }
       if (progressFacts.length > 0) {
         const progressMeta = doc.createElement('dl');
@@ -7482,6 +7638,12 @@ export function createLibraryView(
     }
     const actions = doc.createElement('div');
     actions.className = 'lightink-library-detail-actions';
+    const primaryActions = doc.createElement('div');
+    primaryActions.className = 'lightink-library-detail-actions-primary';
+    const organizeActions = doc.createElement('div');
+    organizeActions.className = 'lightink-library-detail-actions-organize';
+    const dangerActions = doc.createElement('div');
+    dangerActions.className = 'lightink-library-detail-actions-danger';
     const selectedProgress = progressFor(selected);
     const open = button(
       doc,
@@ -7495,7 +7657,7 @@ export function createLibraryView(
         : (!isLocalItem(selected.item) && selected.links.length === 0) ||
           (managedBodyMissing && deps.onDownload === undefined);
     open.addEventListener('click', () => void openSelected());
-    actions.appendChild(open);
+    primaryActions.appendChild(open);
     if (selectedProgress?.status === 'in-progress' || selectedProgress?.status === 'finished') {
       const statusToggle = button(
         doc,
@@ -7509,9 +7671,9 @@ export function createLibraryView(
           selectedProgress.status === 'finished' ? 'in-progress' : 'finished',
         );
       });
-      actions.appendChild(statusToggle);
+      organizeActions.appendChild(statusToggle);
     }
-    appendDetailOrganizeActions(actions, selected);
+    appendDetailOrganizeActions(organizeActions, selected);
     if (canEditItemMetadata(selected) && !editingMetadataHere) {
       const editMeta = button(doc, labels().editMetadata, 'lightink-library-detail-edit');
       editMeta.dataset.detailAction = 'edit-meta';
@@ -7519,7 +7681,7 @@ export function createLibraryView(
       editMeta.addEventListener('click', () => {
         startDetailMetadataEdit(targetDisplay);
       });
-      actions.appendChild(editMeta);
+      organizeActions.appendChild(editMeta);
     }
     if (managedBodyMissing && deps.onDownload !== undefined) {
       const download = button(doc, labels().downloadBook);
@@ -7552,7 +7714,7 @@ export function createLibraryView(
           }
         }
       });
-      actions.appendChild(download);
+      organizeActions.appendChild(download);
     }
     if (isManagedItem(selected.item) && deps.library.setOfflinePinned !== undefined) {
       const pinLabel = doc.createElement('label');
@@ -7581,7 +7743,7 @@ export function createLibraryView(
       const pinText = doc.createElement('span');
       pinText.textContent = pin.checked ? labels().removeOffline : labels().keepOffline;
       pinLabel.append(pin, pinText);
-      actions.appendChild(pinLabel);
+      organizeActions.appendChild(pinLabel);
     }
     if (!isLocalItem(selected.item)) {
       const cache = button(doc, labels().cacheBook);
@@ -7603,12 +7765,19 @@ export function createLibraryView(
           cache.textContent = labels().cacheBook;
         }
       });
-      actions.appendChild(cache);
+      organizeActions.appendChild(cache);
     }
     if (canRemoveFromLibrary(selected)) {
       const remove = button(doc, labels().remove, 'lightink-library-danger');
       remove.addEventListener('click', () => void removeItem(selected!.item));
-      actions.appendChild(remove);
+      dangerActions.appendChild(remove);
+    }
+    actions.appendChild(primaryActions);
+    if (organizeActions.childElementCount > 0) {
+      actions.appendChild(organizeActions);
+    }
+    if (dangerActions.childElementCount > 0) {
+      actions.appendChild(dangerActions);
     }
     // 整本翻译进度（R4）：入口已改到封面右键；详情只在运行/暂停/出错时显示进度。
     const translateController = deps.bookTranslation;
@@ -9389,6 +9558,17 @@ export function createLibraryView(
     retranslate,
     focusSearch,
     openOnboarding: openOnboardingGuideDialog,
+    async openSettings(sectionId?: SettingsSectionId) {
+      root.hidden = false;
+      deps.onVisibilityChange?.(true);
+      await showManage();
+      if (sectionId !== undefined) {
+        manage.selectSection(sectionId);
+      }
+    },
+    isSettingsOpen() {
+      return !root.hidden && activeSection === 'manage';
+    },
     destroy() {
       closeSavedEditor?.();
       requestGeneration += 1;

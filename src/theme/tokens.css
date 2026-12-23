@@ -115,24 +115,28 @@
   --lightink-annotation: color-mix(in srgb, var(--lightink-accent) 35%, var(--lightink-bg-elevated));
   --lightink-annotation-wash: color-mix(in srgb, var(--lightink-accent) 32%, transparent);
 
-  /* Markdown default: cool gray desk, pure white sheet, neutral ink. */
-  --lightink-bg: #f5f6f8;
+  /* 现代纸墨四层表面层级（R3 / ADR-3）：窗口底 → 内容画布 → 纸页/卡片 → 浮层/弹窗 */
+  --lightink-bg: #f6f5f2;
   --lightink-bg-elevated: #ffffff;
-  --lightink-bg-sunken: #eef0f3;
-  --lightink-fg: #1c1f24; /* ~14:1 on white */
-  --lightink-fg-strong: #101216;
-  --lightink-muted: #5c6570;
+  --lightink-bg-sunken: #eceae4;
+  --lightink-surface-base: #eceae4;
+  --lightink-surface-canvas: #f6f5f2;
+  --lightink-surface-paper: #ffffff;
+  --lightink-surface-overlay: #ffffff;
+  --lightink-fg: #1d2024; /* ~14:1 on white */
+  --lightink-fg-strong: #111316;
+  --lightink-muted: #5c626b;
   --lightink-accent: #1d4e89;
   /* accent-ink：accent 当「字」用而非当「底」用时的取色（比 accent 更沉）。
      阅读器/编辑器/助手面板过去引用它，但它只在 library.css 里定义，
      宿主表面一律回退到 accent，进度数字会被画成强调色块。 */
   --lightink-accent-ink: #163e6c;
-  --lightink-accent-soft: #e7eef6;
+  --lightink-accent-soft: #e6eef7;
   --lightink-accent-contrast: #ffffff;
-  --lightink-border: #e3e6eb;
-  --lightink-border-strong: #c5cbd3;
+  --lightink-border: #e1dfd9;
+  --lightink-border-strong: #c6c2b8;
   /* Code surface sits one step off the white sheet so fences stay visible. */
-  --lightink-code-bg: #f3f4f6;
+  --lightink-code-bg: #f2f1ed;
   --lightink-code-fg: #1c2128;
   --lightink-selection: rgba(29, 78, 137, 0.16);
   --lightink-selection-strong: color-mix(in srgb, var(--lightink-accent) 32%, var(--lightink-bg));
@@ -210,6 +214,10 @@
   --lightink-bg: #f3f5f8;
   --lightink-bg-elevated: #fcfdff;
   --lightink-bg-sunken: #e8ebf0;
+  --lightink-surface-base: #e8ebf0;
+  --lightink-surface-canvas: #f3f5f8;
+  --lightink-surface-paper: #fcfdff;
+  --lightink-surface-overlay: #ffffff;
   --lightink-fg: #20262f;
   --lightink-fg-strong: #12171f;
   --lightink-muted: #5b6472;
@@ -265,25 +273,29 @@
   --lightink-syntax-punctuation: #5c616c; /* cool-neutral gray, weaker than keys */
 }
 
-/* 墨夜深色：暖炭底、蜜蜡强调，夜间护眼。 */
+/* 墨夜深色：柔和深墨炭底、克制浅星蓝强调，与书架暗色同属现代纸墨家族。 */
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --lightink-bg: #171513;
-  --lightink-bg-elevated: #211f1c;
-  --lightink-bg-sunken: #100f0d;
-  --lightink-fg: #e6dfd2;
-  --lightink-fg-strong: #f5efe4;
-  --lightink-muted: #a29886;
-  --lightink-accent: #e08a6a;
-  --lightink-accent-ink: #f0a184;
-  --lightink-accent-soft: #3a2a23;
-  --lightink-accent-contrast: #1c0f0a;
-  --lightink-border: #37322a;
-  --lightink-border-strong: #4b4438;
-  --lightink-code-bg: #201d19;
-  --lightink-code-fg: #d6cdbb;
-  --lightink-selection: rgba(224, 138, 106, 0.26);
+  --lightink-bg: #161618;
+  --lightink-bg-elevated: #1f2024;
+  --lightink-bg-sunken: #101113;
+  --lightink-surface-base: #101113;
+  --lightink-surface-canvas: #161618;
+  --lightink-surface-paper: #1f2024;
+  --lightink-surface-overlay: #26282d;
+  --lightink-fg: #e5e2dc;
+  --lightink-fg-strong: #f4f2ee;
+  --lightink-muted: #9b9994;
+  --lightink-accent: #7da8db;
+  --lightink-accent-ink: #9bc0ec;
+  --lightink-accent-soft: #222d3d;
+  --lightink-accent-contrast: #0f1622;
+  --lightink-border: #313339;
+  --lightink-border-strong: #464952;
+  --lightink-code-bg: #1b1c20;
+  --lightink-code-fg: #d6d3cb;
+  --lightink-selection: rgba(125, 168, 219, 0.24);
   --lightink-selection-strong: color-mix(in srgb, var(--lightink-accent) 45%, var(--lightink-bg));
   --lightink-danger: #dd7c6d;
   --lightink-success: #86b18f;
@@ -337,6 +349,10 @@
   --lightink-bg: #11141a;
   --lightink-bg-elevated: #191e27;
   --lightink-bg-sunken: #0a0c11;
+  --lightink-surface-base: #0a0c11;
+  --lightink-surface-canvas: #11141a;
+  --lightink-surface-paper: #191e27;
+  --lightink-surface-overlay: #202633;
   --lightink-fg: #d6dce7;
   --lightink-fg-strong: #eaf0fa;
   --lightink-muted: #8c95a6;

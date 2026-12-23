@@ -389,3 +389,25 @@ html[data-touch-primary] .lightink-titlebar-anchor {
   top: 8px;
 }
 
+/* R11：≤560px 窄窗（含 480×360 最小窗）压缩左端品牌文字，仅保留 ☰ 与主题快切，
+   为菜单栏与顶栏主动作腾出空间，避免与右端系统窗控碰撞重叠。 */
+@media (max-width: 560px) {
+  #app.is-workspace-editor {
+    --lightink-titlebar-leading: 76px;
+  }
+
+  html[data-platform='mac'] #app.is-workspace-editor {
+    --lightink-titlebar-leading: 154px;
+  }
+
+  .lightink-titlebar-brand {
+    display: none;
+  }
+
+  .lightink-titlebar-anchor {
+    padding: 0 4px;
+    gap: 2px;
+  }
+}
+
+

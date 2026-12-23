@@ -164,6 +164,61 @@ describe('tooltip text resolution', () => {
     hover(document.querySelector('button svg title')!);
     expect(tooltip()?.textContent).toBe('目录');
   });
+
+  it('recognizes visible text inside child elements (e.g. reader icon+label buttons)', () => {
+    mount(
+      '<button aria-label="排版" title="排版"><svg><title>排版</title></svg><span>排版</span></button>',
+    );
+    const button = document.querySelector('button')!;
+    install();
+    hover(button);
+    expect(tooltip()).toBeNull();
+    expect(button.getAttribute('title')).toBe('排版');
+  });
+
+  it('ignores visually hidden or display:none child spans when deciding whether text is visible', () => {
+    mount(
+      '<button aria-label="导入"><svg></svg><span style="display: none">导入</span></button>',
+    );
+    install();
+    hover(document.querySelector('button')!);
+    expect(tooltip()?.textContent).toBe('导入');
+  });
+});
+
+describe('overlay and aria-expanded suppression (R5)', () => {
+  it('suppresses tooltip when anchor has aria-expanded="true"', () => {
+    mount('<button aria-label="排版" aria-expanded="true"></button>');
+    install();
+    hover(document.querySelector('button')!);
+    expect(tooltip()).toBeNull();
+  });
+
+  it('hides an active tooltip immediately when aria-expanded transitions to "true"', async () => {
+    mount('<button aria-label="排版" aria-expanded="false"></button>');
+    const button = document.querySelector('button')!;
+    install();
+    hover(button);
+    expect(tooltip()?.hidden).toBe(false);
+    button.setAttribute('aria-expanded', 'true');
+    await Promise.resolve();
+    expect(tooltip()?.hidden).toBe(true);
+  });
+
+  it('suppresses topbar tooltip while a reader floating panel is open, while still allowing icon buttons inside the panel', () => {
+    mount(`
+      <button id="topbar-btn" aria-label="排版"></button>
+      <div class="lightink-reader-chrome-panel">
+        <button id="inside-btn" aria-label="关闭"></button>
+      </div>
+    `);
+    install();
+    hover(document.querySelector('#topbar-btn')!);
+    expect(tooltip()).toBeNull();
+
+    hover(document.querySelector('#inside-btn')!);
+    expect(tooltip()?.textContent).toBe('关闭');
+  });
 });
 
 describe('native title adoption', () => {
