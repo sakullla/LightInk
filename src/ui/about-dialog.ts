@@ -371,6 +371,13 @@ export function openAboutDialog(doc: Document, options: AboutDialogOptions): Abo
       updateStatusText.textContent = l.checkingUpdates;
       return;
     }
+    if (state.lastCheck?.kind === 'error') {
+      updateStatusRow.dataset.updateStatus = 'error';
+      updateStatusText.textContent = state.lastCheck.message;
+      retryUpdateBtn.hidden = false;
+      viewUpdateBtn.hidden = state.availableUpdate === null;
+      return;
+    }
     if (state.availableUpdate !== null) {
       updateStatusRow.dataset.updateStatus = 'available';
       updateStatusText.textContent = l.updateAvailable(state.availableUpdate.version);
@@ -380,12 +387,6 @@ export function openAboutDialog(doc: Document, options: AboutDialogOptions): Abo
     if (state.lastCheck?.kind === 'up-to-date') {
       updateStatusRow.dataset.updateStatus = 'up-to-date';
       updateStatusText.textContent = l.upToDate;
-      return;
-    }
-    if (state.lastCheck?.kind === 'error') {
-      updateStatusRow.dataset.updateStatus = 'error';
-      updateStatusText.textContent = state.lastCheck.message;
-      retryUpdateBtn.hidden = false;
       return;
     }
     delete updateStatusRow.dataset.updateStatus;
@@ -405,15 +406,22 @@ export function openAboutDialog(doc: Document, options: AboutDialogOptions): Abo
     const update = updateService.getState().availableUpdate;
     if (update === null) return;
     if (options.onOpenUpdateDialog) {
+      close();
       options.onOpenUpdateDialog(update);
       return;
     }
     const locale = inferLocaleFromTitle(options.labels().title);
+    const transferOwnership = ownsUpdateService;
+    if (transferOwnership) {
+      ownsUpdateService = false;
+    }
+    close();
     openUpdateDialog(doc, {
       service: updateService,
       update,
       labels: () => defaultUpdateDialogLabels(locale),
       themeHost: options.themeHost,
+      ...(transferOwnership ? { onClose: () => updateService.destroy() } : {}),
     });
   });
 

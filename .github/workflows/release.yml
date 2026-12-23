@@ -355,8 +355,20 @@ jobs:
             --arg linux_url "$LINUX_URL" \
             '{
               "windows-x86_64": { signature: $win_sig, url: $win_url },
-              "linux-x86_64": { signature: $linux_sig, url: $linux_url }
+              "windows-x86_64-nsis": { signature: $win_sig, url: $win_url },
+              "linux-x86_64": { signature: $linux_sig, url: $linux_url },
+              "linux-x86_64-appimage": { signature: $linux_sig, url: $linux_url }
             }')
+
+          WIN_MSI=$(jq -r '.assets[].name | select(test("\\.msi$"))' <<< "$RELEASE_JSON" | head -1 || true)
+          if [ -n "$WIN_MSI" ] && jq -e --arg name "${WIN_MSI}.sig" '.assets[] | select(.name == $name)' <<< "$RELEASE_JSON" > /dev/null; then
+            WIN_MSI_SIG=$(fetch_sig "${WIN_MSI}.sig")
+            WIN_MSI_URL=$(asset_url "$WIN_MSI")
+            PLATFORMS=$(jq \
+              --arg msi_sig "$WIN_MSI_SIG" \
+              --arg msi_url "$WIN_MSI_URL" \
+              '. + { "windows-x86_64-msi": { signature: $msi_sig, url: $msi_url } }' <<< "$PLATFORMS")
+          fi
 
           MAC_TARBALL=$(jq -r '.assets[].name | select(test("\\.app\\.tar\\.gz$"))' <<< "$RELEASE_JSON" | head -1 || true)
           if [ -n "$MAC_TARBALL" ] && jq -e --arg name "${MAC_TARBALL}.sig" '.assets[] | select(.name == $name)' <<< "$RELEASE_JSON" > /dev/null; then
@@ -385,8 +397,19 @@ jobs:
               and (.pub_date | length > 0)
               and (.platforms["windows-x86_64"].signature | length > 0)
               and (.platforms["windows-x86_64"].url | startswith($prefix))
+              and (.platforms["windows-x86_64-nsis"].signature | length > 0)
+              and (.platforms["windows-x86_64-nsis"].url | startswith($prefix))
+              and (
+                (.platforms["windows-x86_64-msi"] == null)
+                or (
+                  (.platforms["windows-x86_64-msi"].signature | length > 0)
+                  and (.platforms["windows-x86_64-msi"].url | startswith($prefix))
+                )
+              )
               and (.platforms["linux-x86_64"].signature | length > 0)
               and (.platforms["linux-x86_64"].url | startswith($prefix))
+              and (.platforms["linux-x86_64-appimage"].signature | length > 0)
+              and (.platforms["linux-x86_64-appimage"].url | startswith($prefix))
             ' latest.json > /dev/null
 
           # Remove any partial latest.json uploaded by parallel matrix jobs to prevent races.

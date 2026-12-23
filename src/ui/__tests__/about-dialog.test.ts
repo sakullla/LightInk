@@ -27,7 +27,23 @@ import {
   resolveAppVersion,
   type AboutDialogHandle,
 } from '../about-dialog.js';
-import { createUpdateService, type UpdateService } from '../update-service.js';
+import {
+  createUpdateService,
+  type PluginUpdateHandle,
+  type UpdateService,
+} from '../update-service.js';
+
+let ownedServiceFactoryOverride: (() => UpdateService) | null = null;
+vi.mock('../update-service.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../update-service.js')>();
+  return {
+    ...actual,
+    createUpdateService: (...args: Parameters<typeof actual.createUpdateService>) =>
+      ownedServiceFactoryOverride
+        ? ownedServiceFactoryOverride()
+        : actual.createUpdateService(...args),
+  };
+});
 
 const t =
   (locale: LocaleId) =>
@@ -82,6 +98,7 @@ async function flushMicrotasks(): Promise<void> {
 }
 
 afterEach(() => {
+  ownedServiceFactoryOverride = null;
   document.body.replaceChildren();
   vi.restoreAllMocks();
 });
@@ -275,7 +292,179 @@ describe('about 对话框', () => {
     expect(actionButton('view-update').hidden).toBe(false);
 
     actionButton('view-update').click();
+    expect(overlayOf()).toBeNull();
     expect(onOpenUpdateDialog).toHaveBeenCalledWith(expect.objectContaining({ version: '0.4.0' }));
     service.destroy();
+  });
+
+  it('已有缓存更新时再次手动检查失败，仍内联展示错误与重试按钮且保留查看更新入口', async () => {
+    const checkGithubRelease = vi
+      .fn()
+      .mockResolvedValueOnce({
+        currentVersion: '0.3.11',
+        latestVersion: '0.4.0',
+        hasUpdate: true,
+        notes: 'Cached update notes',
+        releaseUrl: 'https://github.com/sakullla/LightInk/releases/tag/v0.4.0',
+        publishedAt: '2026-12-23T12:00:00Z',
+      })
+      .mockRejectedValueOnce(new Error('Rate limit exceeded'))
+      .mockResolvedValueOnce({
+        currentVersion: '0.3.11',
+        latestVersion: '0.4.0',
+        hasUpdate: true,
+        notes: 'Cached update notes',
+        releaseUrl: 'https://github.com/sakullla/LightInk/releases/tag/v0.4.0',
+        publishedAt: '2026-12-23T12:00:00Z',
+      });
+    const service = createUpdateService({
+      storage: null,
+      getPlatformInfo: async () => ({
+        platform: 'macos',
+        inAppInstallSupported: false,
+        releasePageUrl: 'https://github.com/sakullla/LightInk/releases/latest',
+      }),
+      checkGithubRelease,
+    });
+
+    // 先由自动检查缓存一个可用更新（或已忽略版本）。
+    await service.checkForUpdates({ source: 'auto' });
+    expect(service.getState().availableUpdate?.version).toBe('0.4.0');
+
+    openAbout({ updateService: service });
+    const status = document.querySelector<HTMLElement>('[data-about-row="updates"] [role="status"]');
+    expect(status?.dataset.updateStatus).toBe('available');
+    expect(actionButton('view-update').hidden).toBe(false);
+    expect(actionButton('retry-update').hidden).toBe(true);
+
+    // 离线/限流时触发手动检查：必须优先展示错误和内联重试入口，不得被 availableUpdate 吞掉。
+    actionButton('check-update').click();
+    await flushMicrotasks();
+    expect(status?.dataset.updateStatus).toBe('error');
+    expect(status?.textContent).toContain('Rate limit exceeded');
+    expect(actionButton('retry-update').hidden).toBe(false);
+    expect(actionButton('view-update').hidden).toBe(false);
+
+    // 点击重试成功后恢复 available 状态并隐藏重试按钮。
+    actionButton('retry-update').click();
+    await flushMicrotasks();
+    expect(status?.dataset.updateStatus).toBe('available');
+    expect(actionButton('retry-update').hidden).toBe(true);
+    expect(actionButton('view-update').hidden).toBe(false);
+    service.destroy();
+  });
+
+  it('从关于对话框进入内建更新详情时关闭关于、移交 updateService 所有权且不破坏安装期 Esc/Tab 行为', async () => {
+    const sibling = document.createElement('div');
+    document.body.appendChild(sibling);
+
+    let finishInstall!: () => void;
+    const install = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishInstall = resolve;
+        }),
+    );
+    const relaunchApp = vi.fn().mockResolvedValue(undefined);
+    const handle: PluginUpdateHandle = {
+      currentVersion: '0.3.11',
+      version: '0.4.0',
+      body: 'In-app update notes',
+      download: vi.fn().mockResolvedValue(undefined),
+      install,
+    };
+
+    const ownedService = createUpdateService({
+      storage: null,
+      getPlatformInfo: async () => ({
+        platform: 'windows',
+        inAppInstallSupported: true,
+        releasePageUrl: 'https://github.com/sakullla/LightInk/releases/latest',
+      }),
+      checkPluginUpdate: async () => handle,
+      relaunchApp,
+    });
+    const destroySpy = vi.spyOn(ownedService, 'destroy');
+    ownedServiceFactoryOverride = () => ownedService;
+
+    // 模拟 main.ts 不传 updateService / onOpenUpdateDialog 的调用方式（ownsUpdateService = true）。
+    openAbout();
+    actionButton('check-update').click();
+    await flushMicrotasks();
+
+    // 点击「查看更新」：必须先关闭关于弹窗再打开更新详情，且不得提前销毁 updateService。
+    actionButton('view-update').click();
+    expect(overlayOf()).toBeNull();
+    const updateOverlay = document.querySelector<HTMLElement>('.lightink-update-overlay');
+    expect(updateOverlay).not.toBeNull();
+    expect(destroySpy).not.toHaveBeenCalled();
+    expect(sibling.inert).toBe(true);
+
+    // Tab 焦点陷阱应仅在更新详情对话框内部循环，不落到已关闭的关于弹窗。
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    expect(updateOverlay?.contains(document.activeElement)).toBe(true);
+
+    // 启动原地下载安装并进入 installing 阶段：按 Esc 不得关闭弹窗或销毁 updateService。
+    const primaryBtn = updateOverlay?.querySelector<HTMLButtonElement>(
+      '[data-update-action="primary"]',
+    );
+    primaryBtn?.click();
+    await flushMicrotasks();
+    expect(ownedService.getState().installStage).toBe('installing');
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.querySelector('.lightink-update-overlay')).not.toBeNull();
+    expect(destroySpy).not.toHaveBeenCalled();
+
+    // 安装完成并关闭更新详情后，移交的 updateService 在 onClose 时统一销毁。
+    finishInstall();
+    await flushMicrotasks();
+    expect(relaunchApp).toHaveBeenCalledTimes(1);
+
+    const dismissBtn = updateOverlay?.querySelector<HTMLButtonElement>(
+      '[data-update-action="dismiss"]',
+    );
+    dismissBtn?.click();
+    expect(document.querySelector('.lightink-update-overlay')).toBeNull();
+    expect(sibling.inert).toBeFalsy();
+    expect(destroySpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('从关于对话框进入内建更新详情在空闲态按 Esc 正常关闭并销毁移交的 updateService', async () => {
+    const sibling = document.createElement('div');
+    document.body.appendChild(sibling);
+
+    const ownedService = createUpdateService({
+      storage: null,
+      getPlatformInfo: async () => ({
+        platform: 'macos',
+        inAppInstallSupported: false,
+        releasePageUrl: 'https://github.com/sakullla/LightInk/releases/latest',
+      }),
+      checkGithubRelease: async () => ({
+        currentVersion: '0.3.11',
+        latestVersion: '0.4.0',
+        hasUpdate: true,
+        notes: 'Release notes',
+        releaseUrl: 'https://github.com/sakullla/LightInk/releases/tag/v0.4.0',
+        publishedAt: '2026-12-23T12:00:00Z',
+      }),
+    });
+    const destroySpy = vi.spyOn(ownedService, 'destroy');
+    ownedServiceFactoryOverride = () => ownedService;
+
+    openAbout();
+    actionButton('check-update').click();
+    await flushMicrotasks();
+
+    actionButton('view-update').click();
+    expect(overlayOf()).toBeNull();
+    expect(document.querySelector('.lightink-update-overlay')).not.toBeNull();
+    expect(destroySpy).not.toHaveBeenCalled();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.querySelector('.lightink-update-overlay')).toBeNull();
+    expect(sibling.inert).toBeFalsy();
+    expect(destroySpy).toHaveBeenCalledTimes(1);
   });
 });

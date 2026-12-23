@@ -397,8 +397,13 @@ export function openUpdateDialog(
       void options.service.openDownloadPage(update.releaseUrl);
     }
   });
+  const isInstallLocked = (): boolean => {
+    const stage = options.service.getState().installStage;
+    return stage === 'installing' || stage === 'restarting';
+  };
+
   overlay.addEventListener('pointerdown', (event) => {
-    if (event.target === overlay && options.service.getState().installStage !== 'installing') {
+    if (event.target === overlay && !isInstallLocked()) {
       close();
     }
   });
@@ -411,7 +416,7 @@ export function openUpdateDialog(
   releaseModal = mountModalFocus(doc, overlay, dialog, {
     initialFocus: primaryBtn,
     onEscape: () => {
-      if (options.service.getState().installStage !== 'installing') {
+      if (!isInstallLocked()) {
         close();
       }
     },
