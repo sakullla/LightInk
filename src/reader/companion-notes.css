@@ -1,4 +1,4 @@
-/* R9：桌面端左右分屏伴读笔记（独立于 #lightink-editor-area，不受阅读纸张变量污染） */
+/* R9：桌面端左右分屏伴读工作室（Bear / Craft / Readwise 级同色系协调设计） */
 
 #lightink-main.is-companion-open {
   display: flex;
@@ -13,13 +13,107 @@
   min-width: 0;
 }
 
+/* ── 四套同色系伴读工作室主题令牌（与左侧阅读纸张无缝融合） ─────────── */
+.lightink-companion-pane,
+.lightink-companion-resizer,
+.lightink-companion-pane[data-companion-tone='white'],
+.lightink-companion-resizer[data-companion-tone='white'] {
+  --companion-canvas: #f8f7f4;
+  --companion-header: #f8f7f4;
+  --companion-surface: #fcfbf9;
+  --companion-surface-elevated: #ffffff;
+  --companion-border: rgba(28, 25, 23, 0.08);
+  --companion-border-strong: rgba(28, 25, 23, 0.14);
+  --companion-ink: #1f1d1a;
+  --companion-muted: #7b756c;
+  --companion-accent: #2b4f7e;
+  --companion-accent-soft: rgba(43, 79, 126, 0.09);
+  --companion-accent-hover: rgba(43, 79, 126, 0.15);
+  --companion-quote-bg: rgba(43, 79, 126, 0.045);
+  --companion-hover: rgba(28, 25, 23, 0.05);
+  --companion-dirty: #c67d1a;
+  --companion-dirty-soft: rgba(198, 125, 26, 0.12);
+  --companion-shadow: 0 12px 32px rgba(24, 21, 18, 0.12), 0 2px 6px rgba(24, 21, 18, 0.06);
+  --companion-scrollbar: rgba(28, 25, 23, 0.16);
+  color-scheme: light;
+}
+
+.lightink-companion-pane[data-companion-tone='sepia'],
+.lightink-companion-resizer[data-companion-tone='sepia'] {
+  --companion-canvas: #f3ece0;
+  --companion-header: #f3ece0;
+  --companion-surface: #faf5eb;
+  --companion-surface-elevated: #fdf9f1;
+  --companion-border: rgba(58, 46, 32, 0.11);
+  --companion-border-strong: rgba(58, 46, 32, 0.18);
+  --companion-ink: #3a2e20;
+  --companion-muted: #82715c;
+  --companion-accent: #8f5a30;
+  --companion-accent-soft: rgba(143, 90, 48, 0.1);
+  --companion-accent-hover: rgba(143, 90, 48, 0.17);
+  --companion-quote-bg: rgba(143, 90, 48, 0.055);
+  --companion-hover: rgba(58, 46, 32, 0.06);
+  --companion-dirty: #c06a1b;
+  --companion-dirty-soft: rgba(192, 106, 27, 0.13);
+  --companion-shadow: 0 12px 32px rgba(58, 46, 32, 0.15), 0 2px 8px rgba(58, 46, 32, 0.08);
+  --companion-scrollbar: rgba(58, 46, 32, 0.18);
+  color-scheme: light;
+}
+
+.lightink-companion-pane[data-companion-tone='gray'],
+.lightink-companion-resizer[data-companion-tone='gray'] {
+  --companion-canvas: #1b1c1f;
+  --companion-header: #1b1c1f;
+  --companion-surface: #222327;
+  --companion-surface-elevated: #2a2b30;
+  --companion-border: rgba(255, 255, 255, 0.08);
+  --companion-border-strong: rgba(255, 255, 255, 0.14);
+  --companion-ink: #dcd9d2;
+  --companion-muted: #8e8b84;
+  --companion-accent: #c8a06e;
+  --companion-accent-soft: rgba(200, 160, 110, 0.14);
+  --companion-accent-hover: rgba(200, 160, 110, 0.22);
+  --companion-quote-bg: rgba(200, 160, 110, 0.075);
+  --companion-hover: rgba(255, 255, 255, 0.07);
+  --companion-dirty: #e0a44b;
+  --companion-dirty-soft: rgba(224, 164, 75, 0.16);
+  --companion-shadow: 0 14px 36px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.24);
+  --companion-scrollbar: rgba(255, 255, 255, 0.16);
+  color-scheme: dark;
+}
+
+.lightink-companion-pane[data-companion-tone='night'],
+.lightink-companion-resizer[data-companion-tone='night'] {
+  --companion-canvas: #161922;
+  --companion-header: #161922;
+  --companion-surface: #1b1f2a;
+  --companion-surface-elevated: #232837;
+  --companion-border: rgba(255, 255, 255, 0.08);
+  --companion-border-strong: rgba(255, 255, 255, 0.15);
+  --companion-ink: #d5dbe6;
+  --companion-muted: #7e8799;
+  --companion-accent: #7aa2f7;
+  --companion-accent-soft: rgba(122, 162, 247, 0.14);
+  --companion-accent-hover: rgba(122, 162, 247, 0.22);
+  --companion-quote-bg: rgba(122, 162, 247, 0.075);
+  --companion-hover: rgba(255, 255, 255, 0.07);
+  --companion-dirty: #e5b567;
+  --companion-dirty-soft: rgba(229, 181, 103, 0.16);
+  --companion-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.28);
+  --companion-scrollbar: rgba(255, 255, 255, 0.16);
+  color-scheme: dark;
+}
+
+/* ── 极细隐形拖拽分割线 + 悬停柔和胶囊抓手 ─────────────────────────── */
 .lightink-companion-resizer {
-  flex: 0 0 6px;
-  width: 6px;
+  flex: 0 0 9px;
+  width: 9px;
+  margin-left: -4px;
+  margin-right: -4px;
   position: relative;
   cursor: col-resize;
   background: transparent;
-  z-index: 8;
+  z-index: 12;
   user-select: none;
   touch-action: none;
 }
@@ -27,33 +121,70 @@
 .lightink-companion-resizer::before {
   content: '';
   position: absolute;
-  inset: 0 2px;
-  background: var(--lightink-border);
-  transition: background-color 140ms ease;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: var(--companion-border);
+  transition: background-color 160ms ease;
+}
+
+.lightink-companion-resizer::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 3px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--companion-accent);
+  opacity: 0;
+  transform: translateY(-50%) scaleY(0.84);
+  transition: opacity 160ms ease, transform 160ms ease;
 }
 
 .lightink-companion-resizer:hover::before,
 .lightink-companion-resizer:focus-visible::before,
 .lightink-companion-resizer.is-dragging::before {
-  background: var(--lightink-accent);
+  background: color-mix(in srgb, var(--companion-accent) 42%, var(--companion-border));
+}
+
+.lightink-companion-resizer:hover::after,
+.lightink-companion-resizer:focus-visible::after,
+.lightink-companion-resizer.is-dragging::after {
+  opacity: 1;
+  transform: translateY(-50%) scaleY(1);
 }
 
 .lightink-companion-resizer:focus-visible {
   outline: none;
 }
 
+/* ── 右栏伴读工作室主容器 ──────────────────────────────────────────── */
 .lightink-companion-pane {
   display: flex;
   flex-direction: column;
   min-width: 280px;
   max-width: 58%;
   height: 100%;
-  background: var(--lightink-surface-canvas, var(--lightink-bg));
-  color: var(--lightink-fg);
-  border-left: 1px solid var(--lightink-border);
+  background: var(--companion-canvas);
+  color: var(--companion-ink);
   overflow: hidden;
   box-sizing: border-box;
   z-index: 6;
+  /* 局部映射 ProseMirror / Markdown 排版变量，避免全局编辑器冷色调渗入 */
+  --lightink-fg: var(--companion-ink);
+  --lightink-muted: var(--companion-muted);
+  --lightink-accent: var(--companion-accent);
+  --lightink-accent-soft: var(--companion-accent-soft);
+  --lightink-border: var(--companion-border);
+  --lightink-bg: var(--companion-surface);
+  --lightink-bg-elevated: var(--companion-surface-elevated);
+  --lightink-surface-base: var(--companion-surface);
+  --lightink-surface-canvas: var(--companion-canvas);
+  --lightink-surface-paper: var(--companion-surface);
+  --lightink-link: var(--companion-accent);
+  --lightink-focus-ring: color-mix(in srgb, var(--companion-accent) 45%, transparent);
 }
 
 .lightink-companion-pane[hidden],
@@ -61,105 +192,400 @@
   display: none !important;
 }
 
+/* ── 1. 44px 极简工作室顶栏（与左侧阅读顶栏齐平） ───────────────────── */
 .lightink-companion-header {
-  flex: 0 0 auto;
+  flex: 0 0 44px;
+  height: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px;
-  min-height: 44px;
-  background: var(--lightink-surface-paper, var(--lightink-bg-elevated));
-  border-bottom: 1px solid var(--lightink-border);
+  padding: 0 10px 0 12px;
+  background: var(--companion-header);
+  border-bottom: 1px solid var(--companion-border);
   -webkit-app-region: drag;
+  position: relative;
+  z-index: 10;
 }
 
 /* Windows/Linux 无边框覆盖窗控位于右上角：为伴读栏头留出窗控宽度，避免按钮重叠截断。 */
 html:not([data-platform='mac']):not([data-android]):not([data-touch-primary])
   .lightink-companion-header {
-  padding-right: calc(var(--lightink-titlebar-caption, 36px) * 3 + 20px);
+  padding-right: calc(var(--lightink-titlebar-caption, 36px) * 3 + 16px);
 }
 
-.lightink-companion-select-wrap {
+/* ── 自定义无边框笔记切换触发胶囊 + 浮层下拉菜单 ───────────────────── */
+.lightink-companion-switcher {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
   min-width: 0;
   flex: 1 1 auto;
 }
 
-.lightink-companion-dirty-dot {
-  flex: 0 0 7px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--lightink-warning, #d97706);
-}
-
-.lightink-companion-note-select {
+.lightink-companion-switcher-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
   min-width: 0;
-  width: 100%;
   height: 30px;
   padding: 0 8px;
-  border: 1px solid var(--lightink-border);
-  border-radius: var(--lightink-radius-sm, 6px);
-  background: var(--lightink-surface-base, var(--lightink-bg));
-  color: var(--lightink-fg);
-  font-size: 13px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--companion-ink);
   font-family: inherit;
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: -0.005em;
   cursor: pointer;
   -webkit-app-region: no-drag;
+  transition: background-color 130ms ease, color 130ms ease;
 }
 
-.lightink-companion-note-select:focus-visible {
+.lightink-companion-switcher-btn:hover,
+.lightink-companion-switcher.is-open .lightink-companion-switcher-btn {
+  background: var(--companion-hover);
+}
+
+.lightink-companion-switcher-btn:focus-visible {
   outline: 2px solid var(--lightink-focus-ring);
   outline-offset: 1px;
 }
 
+.lightink-companion-switcher-icon {
+  flex: 0 0 auto;
+  color: var(--companion-muted);
+  transition: color 130ms ease;
+}
+
+.lightink-companion-switcher-btn:hover .lightink-companion-switcher-icon,
+.lightink-companion-switcher.is-open .lightink-companion-switcher-icon {
+  color: var(--companion-accent);
+}
+
+.lightink-companion-switcher-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lightink-companion-dirty-dot {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--companion-dirty);
+}
+
+.lightink-companion-switcher-chevron {
+  flex: 0 0 auto;
+  color: var(--companion-muted);
+  transition: transform 160ms ease, color 130ms ease;
+}
+
+.lightink-companion-switcher.is-open .lightink-companion-switcher-chevron {
+  transform: rotate(180deg);
+  color: var(--companion-ink);
+}
+
+.lightink-companion-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 224px;
+  max-width: min(320px, calc(100vw - 48px));
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--companion-surface-elevated);
+  border: 1px solid var(--companion-border-strong);
+  box-shadow: var(--companion-shadow);
+  z-index: 40;
+  -webkit-app-region: no-drag;
+}
+
+.lightink-companion-menu[hidden] {
+  display: none !important;
+}
+
+.lightink-companion-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--companion-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.lightink-companion-menu-item:hover,
+.lightink-companion-menu-item:focus-visible {
+  background: var(--companion-hover);
+  outline: none;
+}
+
+.lightink-companion-menu-item.is-active {
+  color: var(--companion-accent);
+  font-weight: 560;
+}
+
+.lightink-companion-menu-item--action {
+  color: var(--companion-muted);
+}
+
+.lightink-companion-menu-item--action:hover,
+.lightink-companion-menu-item--action:focus-visible {
+  color: var(--companion-ink);
+}
+
+.lightink-companion-menu-check {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: currentColor;
+}
+
+.lightink-companion-menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lightink-companion-menu-dirty {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--companion-dirty);
+}
+
+.lightink-companion-menu-divider {
+  height: 1px;
+  margin: 5px 6px;
+  background: var(--companion-border);
+}
+
+/* ── 顶栏右侧统一纯图标动作按钮（28×28px，圆角 7px，无边框幽灵态） ─── */
 .lightink-companion-actions {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 3px;
 }
 
-.lightink-companion-btn {
+.lightink-companion-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--lightink-border);
-  border-radius: var(--lightink-radius-sm, 6px);
-  background: var(--lightink-surface-base, var(--lightink-bg));
-  color: var(--lightink-fg);
-  font-size: 12px;
-  font-family: inherit;
-  cursor: pointer;
-  white-space: nowrap;
-  -webkit-app-region: no-drag;
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-
-.lightink-companion-btn:hover {
-  background: var(--lightink-accent-soft);
-  border-color: color-mix(in srgb, var(--lightink-accent) 45%, var(--lightink-border));
-}
-
-.lightink-companion-btn--close {
-  width: 30px;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  font-size: 16px;
-  line-height: 1;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--companion-muted);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
+.lightink-companion-icon-btn:hover {
+  background: var(--companion-hover);
+  color: var(--companion-ink);
+}
+
+.lightink-companion-icon-btn:focus-visible {
+  outline: 2px solid var(--lightink-focus-ring);
+  outline-offset: 1px;
+}
+
+.lightink-companion-icon-btn--save.is-dirty {
+  color: var(--companion-dirty);
+  background: var(--companion-dirty-soft);
+}
+
+.lightink-companion-icon-btn--save.is-dirty:hover {
+  background: color-mix(in srgb, var(--companion-dirty) 20%, transparent);
+  color: var(--companion-dirty);
+}
+
+/* ── 2. 36px 实用伴读微工具栏 + 实时字数 ───────────────────────────── */
+.lightink-companion-toolbar {
+  flex: 0 0 36px;
+  height: 36px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 14px;
+  background: var(--companion-header);
+  border-bottom: 1px solid var(--companion-border);
+}
+
+.lightink-companion-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lightink-companion-toolbar-group::-webkit-scrollbar {
+  display: none;
+}
+
+.lightink-companion-tool-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--companion-muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.lightink-companion-tool-btn:hover {
+  background: var(--companion-hover);
+  color: var(--companion-ink);
+}
+
+.lightink-companion-tool-btn:active {
+  background: var(--companion-accent-soft);
+  color: var(--companion-accent);
+}
+
+.lightink-companion-tool-btn:focus-visible {
+  outline: 2px solid var(--lightink-focus-ring);
+  outline-offset: 1px;
+}
+
+.lightink-companion-toolbar-divider {
+  flex: 0 0 1px;
+  width: 1px;
+  height: 14px;
+  margin: 0 5px;
+  background: var(--companion-border-strong);
+}
+
+.lightink-companion-location-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--companion-accent-soft);
+  color: var(--companion-accent);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 540;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.lightink-companion-location-btn:hover {
+  background: var(--companion-accent-hover);
+}
+
+.lightink-companion-location-btn:focus-visible {
+  outline: 2px solid var(--lightink-focus-ring);
+  outline-offset: 1px;
+}
+
+.lightink-companion-location-icon {
+  flex: 0 0 auto;
+}
+
+.lightink-companion-wordcount {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--companion-muted);
+  white-space: nowrap;
+  user-select: none;
+  letter-spacing: 0.01em;
+}
+
+/* ── 3. 舒适编辑画布、空态写作引导与精致 Markdown 排版 ──────────────── */
 .lightink-companion-editor-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 16px 20px 40px;
+  padding: 22px 26px 72px;
+  background: var(--companion-surface);
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--companion-scrollbar) transparent;
+}
+
+.lightink-companion-editor-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.lightink-companion-editor-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.lightink-companion-editor-scroll::-webkit-scrollbar-thumb {
+  background: var(--companion-scrollbar);
+  border-radius: 999px;
+}
+
+.lightink-companion-editor-canvas {
+  position: relative;
+  min-height: 100%;
+  max-width: 660px;
+  margin: 0 auto;
+}
+
+.lightink-companion-placeholder {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  user-select: none;
+  color: var(--companion-muted);
+  opacity: 0.56;
+  font-size: 15px;
+  line-height: 1.78;
+  letter-spacing: 0.005em;
+}
+
+.lightink-companion-placeholder[hidden] {
+  display: none !important;
 }
 
 .lightink-companion-editor-host {
@@ -168,8 +594,83 @@ html:not([data-platform='mac']):not([data-android]):not([data-touch-primary])
 }
 
 .lightink-companion-editor-host .ProseMirror {
-  min-height: 320px;
+  min-height: 340px;
   outline: none;
+  font-size: 15px;
+  line-height: 1.78;
+  color: var(--companion-ink);
+  caret-color: var(--companion-accent);
+}
+
+/* 防止与编辑器默认空段 placeholder 叠加造成双层提示文字 */
+.lightink-companion-editor-host
+  .ProseMirror
+  p.lightink-empty-paragraph[data-placeholder]::before {
+  content: none;
+}
+
+.lightink-companion-editor-host .ProseMirror :is(h1, h2, h3, h4) {
+  color: var(--companion-ink);
+  font-weight: 640;
+  letter-spacing: -0.015em;
+}
+
+.lightink-companion-editor-host .ProseMirror blockquote {
+  margin: 14px 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--companion-accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--companion-quote-bg);
+  color: var(--companion-ink);
+}
+
+.lightink-companion-editor-host .ProseMirror blockquote > :first-child {
+  margin-top: 0;
+}
+
+.lightink-companion-editor-host .ProseMirror blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* 书内回跳深链：温润内联书签胶囊样式，一眼可辨可点 */
+.lightink-companion-editor-host .ProseMirror a[href^='lightink-book:'] {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--companion-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--companion-accent) 22%, transparent);
+  color: var(--companion-accent);
+  text-decoration: none;
+  font-size: 0.9em;
+  font-weight: 520;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.lightink-companion-editor-host .ProseMirror a[href^='lightink-book:']:hover {
+  background: var(--companion-accent-hover);
+  border-color: color-mix(in srgb, var(--companion-accent) 38%, transparent);
+}
+
+.lightink-companion-editor-host .ProseMirror a:not([href^='lightink-book:']) {
+  color: var(--companion-accent);
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--companion-accent) 42%, transparent);
+}
+
+.lightink-companion-editor-host .ProseMirror :not(pre) > code {
+  background: var(--companion-hover);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 0.88em;
+}
+
+.lightink-companion-editor-host .ProseMirror hr {
+  border: 0;
+  border-top: 1px solid var(--companion-border);
 }
 
 html[data-android] .lightink-companion-resizer,

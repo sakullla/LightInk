@@ -4468,14 +4468,13 @@ body {
   content: '/';
 }
 
-/* ---- 3. 编辑器顶栏：玻璃纸带 + 胶囊菜单项 ---- */
+/* ---- 3. 编辑器顶栏：轻盈纸墨栏 + 胶囊菜单项 ---- */
 #lightink-toolbar {
-  min-height: 40px;
-  gap: 6px;
-  padding: 4px 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 58%, transparent);
-  background: color-mix(in srgb, var(--lightink-bg-elevated) 74%, transparent);
-  backdrop-filter: blur(20px) saturate(1.15);
+  min-height: 38px;
+  gap: 4px;
+  padding: 3px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 68%, transparent);
+  background: color-mix(in srgb, var(--lightink-bg-sunken) 64%, var(--lightink-bg));
 }
 
 .lightink-menu-bar {
@@ -4576,17 +4575,17 @@ body {
   color: var(--lightink-fg-strong, var(--lightink-fg));
 }
 
-/* ---- 4. 标签栏：文件芯片取代浏览器标签 ---- */
+/* ---- 4. 标签栏：纤细纸卡标签取代粗框浏览器标签 ---- */
 .lightink-tabs-host.is-tabs-revealed #lightink-tabbar {
-  min-height: 42px;
+  min-height: 36px;
 }
 
 #lightink-tabbar {
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px 6px;
-  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 48%, transparent);
-  background: color-mix(in srgb, var(--lightink-bg-sunken) 58%, var(--lightink-bg));
+  gap: 5px;
+  padding: 3px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 72%, transparent);
+  background: var(--lightink-bg-sunken);
 }
 
 .lightink-tab {
@@ -4594,7 +4593,6 @@ body {
   gap: 4px;
   max-width: 15rem;
   border: 1px solid transparent;
-  border-bottom: 2px solid transparent;
   border-radius: var(--lightink-radius-control, 8px);
   padding: 0 3px 0 0;
   color: var(--lightink-muted);
@@ -4605,8 +4603,8 @@ body {
 }
 
 .lightink-tab-button {
-  padding: 7px 0 7px 11px;
-  min-height: 32px;
+  padding: 4px 0 4px 11px;
+  min-height: 28px;
 }
 
 .lightink-tab:hover {
@@ -4615,19 +4613,21 @@ body {
   color: var(--lightink-fg);
 }
 
-.lightink-tab.active {
-  border-color: var(--lightink-border);
-  border-bottom-color: var(--lightink-accent);
+.lightink-tab.active,
+.lightink-tab.is-active {
+  border-color: color-mix(in srgb, var(--lightink-border) 92%, transparent);
   background: var(--lightink-bg-elevated);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 7%, transparent);
+  box-shadow:
+    0 1px 3px rgba(20, 18, 15, 0.06),
+    inset 0 -2px 0 color-mix(in srgb, var(--lightink-accent) 72%, transparent);
   color: var(--lightink-fg-strong, var(--lightink-fg));
 }
 
 .lightink-tab-close {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  font-size: 14px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 13.5px;
   color: color-mix(in srgb, var(--lightink-muted) 82%, transparent);
 }
 
@@ -4636,16 +4636,16 @@ body {
   color: var(--lightink-danger);
 }
 
-/* ---- 5. 大纲侧栏：更安静的索引 ---- */
+/* ---- 5. 大纲侧栏：温润凹面与胶囊索引 ---- */
 #lightink-outline-sidebar {
-  border-right: 1px solid color-mix(in srgb, var(--lightink-border) 55%, transparent);
-  background: color-mix(in srgb, var(--lightink-bg-sunken) 74%, var(--lightink-bg));
+  border-right: 1px solid color-mix(in srgb, var(--lightink-border) 72%, transparent);
+  background: var(--lightink-bg-sunken);
 }
 
 .lightink-outline-header {
   min-height: 38px;
-  padding: 6px 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 34%, transparent);
+  padding: 6px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 42%, transparent);
 }
 
 .lightink-outline-title {
@@ -4659,47 +4659,63 @@ body {
 .lightink-outline-search {
   width: calc(100% - 20px);
   margin: 8px 10px 4px;
-  padding: 5px 9px;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 70%, transparent);
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--lightink-bg-elevated) 62%, transparent);
+  padding: 5px 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--lightink-bg-elevated) 78%, transparent);
   font-size: 12px;
+  transition:
+    background-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    border-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    box-shadow var(--lightink-duration-fast) var(--lightink-easing-standard);
 }
 
 .lightink-outline-search:focus {
   outline: none;
-  border-color: var(--lightink-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lightink-accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--lightink-accent) 65%, transparent);
+  box-shadow: 0 0 0 3px var(--lightink-accent-soft);
   background: var(--lightink-bg-elevated);
 }
 
 .lightink-outline-body {
-  padding: 6px 6px 12px;
+  padding: 6px 8px 12px;
 }
 
 .lightink-outline-item {
   position: relative;
-  min-height: 26px;
-  padding: 3px 10px;
-  border-radius: 6px;
-  color: color-mix(in srgb, var(--lightink-fg) 86%, var(--lightink-muted));
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  color: color-mix(in srgb, var(--lightink-fg) 84%, var(--lightink-muted));
   font-size: 12.5px;
-  transition: background-color var(--lightink-duration-fast) var(--lightink-easing-standard);
+  transition:
+    background-color var(--lightink-duration-fast) var(--lightink-easing-standard),
+    color var(--lightink-duration-fast) var(--lightink-easing-standard);
 }
 
 .lightink-outline-item:hover {
-  background: color-mix(in srgb, var(--lightink-bg-elevated) 62%, transparent);
+  background: color-mix(in srgb, var(--lightink-bg-elevated) 72%, transparent);
+  color: var(--lightink-fg);
 }
 
 .lightink-outline-item.is-current {
   background: var(--lightink-accent-soft);
-  box-shadow: inset 2px 0 0 var(--lightink-accent);
-  color: var(--lightink-fg-strong, var(--lightink-fg));
+  box-shadow: none;
+  color: var(--lightink-accent-ink, var(--lightink-accent));
   font-weight: 600;
 }
 
 .lightink-outline-item.is-active {
   background: var(--lightink-accent-soft);
+}
+
+/* 纸卡版心细修：14px 柔和圆角与克制环境阴影，匹配现代编辑工作室气质。 */
+#lightink-editor-area .lightink-tab-host.is-paper-card {
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 78%, transparent);
+  border-radius: 14px;
+  box-shadow:
+    0 1px 3px rgba(20, 18, 15, 0.04),
+    0 16px 40px -24px rgba(20, 18, 15, 0.14);
 }
 
 /* ---- 6. 菜单与右键菜单：实心纸片浮层（无透明重影，也不做无效 backdrop-filter） ---- */

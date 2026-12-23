@@ -13,114 +13,114 @@
  */
 
 [data-library-theme='gallery'] {
-  --lightink-bg: #f6f7f9;
+  --lightink-bg: #f7f6f2;
   --lightink-bg-elevated: #ffffff;
-  --lightink-bg-sunken: #eceff4;
-  --lightink-surface-base: #eceff4;
-  --lightink-surface-canvas: #f6f7f9;
+  --lightink-bg-sunken: #f1efea;
+  --lightink-surface-base: #f1efea;
+  --lightink-surface-canvas: #f7f6f2;
   --lightink-surface-paper: #ffffff;
   --lightink-surface-overlay: #ffffff;
-  --lightink-fg: #1c2128;
-  --lightink-fg-strong: #11151c;
-  --lightink-accent-ink: #163e6c;
-  --lightink-muted: #57606a;
-  --lightink-border: #dfe4ec;
-  --lightink-border-strong: #c5cedb;
-  --lightink-accent: #1d4e89;
-  --lightink-accent-soft: #e6eff9;
+  --lightink-fg: #1c1a17;
+  --lightink-fg-strong: #11100e;
+  --lightink-accent-ink: #1f3e66;
+  --lightink-muted: #706a60;
+  --lightink-border: #e6e2da;
+  --lightink-border-strong: #cfc9be;
+  --lightink-accent: #2b4f7e;
+  --lightink-accent-soft: #ebf0f7;
   --lightink-accent-contrast: #ffffff;
-  --lightink-overlay: #11151c48;
-  --lightink-shadow: 0 10px 28px #11151c14;
-  --lightink-shadow-pop: 0 6px 20px #11151c1a, 0 1px 3px #11151c10;
-  --lightink-shadow-strong: 0 24px 60px rgba(17, 21, 28, 0.18), 0 6px 18px rgba(17, 21, 28, 0.08);
-  --lightink-danger: #b42318;
-  --lightink-success: #236947;
-  --lightink-warning: #915d16;
-  --lightink-info: #1d4e89;
+  --lightink-overlay: #14120f48;
+  --lightink-shadow: 0 10px 28px #14120f12;
+  --lightink-shadow-pop: 0 8px 24px #14120f18, 0 2px 6px #14120f0d;
+  --lightink-shadow-strong: 0 24px 60px rgba(20, 18, 15, 0.16), 0 6px 18px rgba(20, 18, 15, 0.07);
+  --lightink-danger: #b83b32;
+  --lightink-success: #2d6a4f;
+  --lightink-warning: #9a6318;
+  --lightink-info: #2b4f7e;
   color: var(--lightink-fg);
   color-scheme: light;
 }
 
 [data-library-theme='paper'] {
-  --lightink-bg: #faf8f4;
-  --lightink-bg-elevated: #ffffff;
-  --lightink-bg-sunken: #f1ede5;
-  --lightink-surface-base: #f1ede5;
-  --lightink-surface-canvas: #faf8f4;
-  --lightink-surface-paper: #ffffff;
+  --lightink-bg: #faf7f0;
+  --lightink-bg-elevated: #fffefb;
+  --lightink-bg-sunken: #f2ede2;
+  --lightink-surface-base: #f2ede2;
+  --lightink-surface-canvas: #faf7f0;
+  --lightink-surface-paper: #fffefb;
   --lightink-surface-overlay: #ffffff;
-  --lightink-fg: #25231f;
-  --lightink-fg-strong: #161411;
-  --lightink-accent-ink: #23455a;
-  --lightink-muted: #625d54;
-  --lightink-border: #e5dfd3;
-  --lightink-border-strong: #cfc6b6;
-  --lightink-accent: #325a73;
-  --lightink-accent-soft: #e7eff4;
+  --lightink-fg: #24201a;
+  --lightink-fg-strong: #16130f;
+  --lightink-accent-ink: #5f371d;
+  --lightink-muted: #6d6559;
+  --lightink-border: #e6dfd1;
+  --lightink-border-strong: #cfc4b0;
+  --lightink-accent: #7c4b2b;
+  --lightink-accent-soft: #f4ebe3;
   --lightink-accent-contrast: #ffffff;
-  --lightink-overlay: #16141148;
-  --lightink-shadow: 0 10px 28px #16141114;
-  --lightink-shadow-pop: 0 6px 20px #1614111a, 0 1px 3px #16141110;
-  --lightink-shadow-strong: 0 24px 60px rgba(22, 20, 17, 0.18), 0 6px 18px rgba(22, 20, 17, 0.08);
-  --lightink-danger: #b42318;
+  --lightink-overlay: #16130f48;
+  --lightink-shadow: 0 10px 28px #16130f12;
+  --lightink-shadow-pop: 0 8px 24px #16130f18, 0 2px 6px #16130f0d;
+  --lightink-shadow-strong: 0 24px 60px rgba(22, 19, 15, 0.16), 0 6px 18px rgba(22, 19, 15, 0.07);
+  --lightink-danger: #b83b32;
   --lightink-success: #2e6b4a;
-  --lightink-warning: #8f6218;
+  --lightink-warning: #936016;
   --lightink-info: #325a73;
   color: var(--lightink-fg);
   color-scheme: light;
 }
 
 [data-library-theme='moss'] {
-  --lightink-bg: #f2f6f4;
-  --lightink-bg-elevated: #fbfdfc;
-  --lightink-bg-sunken: #e6eeea;
-  --lightink-surface-base: #e6eeea;
-  --lightink-surface-canvas: #f2f6f4;
-  --lightink-surface-paper: #fbfdfc;
+  --lightink-bg: #f3f6f3;
+  --lightink-bg-elevated: #fcfdfc;
+  --lightink-bg-sunken: #e8efe9;
+  --lightink-surface-base: #e8efe9;
+  --lightink-surface-canvas: #f3f6f3;
+  --lightink-surface-paper: #fcfdfc;
   --lightink-surface-overlay: #ffffff;
-  --lightink-fg: #1c2823;
-  --lightink-fg-strong: #111b17;
-  --lightink-accent-ink: #1f4e3e;
-  --lightink-muted: #506159;
-  --lightink-border: #d4e0da;
-  --lightink-border-strong: #b7c9c0;
-  --lightink-accent: #2c6652;
-  --lightink-accent-soft: #e1efe9;
+  --lightink-fg: #1c2620;
+  --lightink-fg-strong: #101914;
+  --lightink-accent-ink: #1f4c3b;
+  --lightink-muted: #55665c;
+  --lightink-border: #d7e2da;
+  --lightink-border-strong: #bacbc0;
+  --lightink-accent: #2d644f;
+  --lightink-accent-soft: #e2efe9;
   --lightink-accent-contrast: #ffffff;
-  --lightink-overlay: #111b1748;
-  --lightink-shadow: 0 10px 28px #111b1714;
-  --lightink-shadow-pop: 0 6px 20px #111b171a, 0 1px 3px #111b1710;
-  --lightink-shadow-strong: 0 24px 60px rgba(17, 27, 23, 0.18), 0 6px 18px rgba(17, 27, 23, 0.08);
-  --lightink-danger: #b42318;
-  --lightink-success: #1f6b4e;
-  --lightink-warning: #8f6218;
+  --lightink-overlay: #10191448;
+  --lightink-shadow: 0 10px 28px #10191412;
+  --lightink-shadow-pop: 0 8px 24px #10191418, 0 2px 6px #1019140d;
+  --lightink-shadow-strong: 0 24px 60px rgba(16, 25, 20, 0.16), 0 6px 18px rgba(16, 25, 20, 0.07);
+  --lightink-danger: #b83b32;
+  --lightink-success: #246b4b;
+  --lightink-warning: #936016;
   --lightink-info: #2d5e7a;
   color: var(--lightink-fg);
   color-scheme: light;
 }
 
 [data-library-theme='walnut'] {
-  --lightink-bg: #1a1715;
-  --lightink-bg-elevated: #24201d;
-  --lightink-bg-sunken: #13110f;
-  --lightink-surface-base: #13110f;
-  --lightink-surface-canvas: #1a1715;
-  --lightink-surface-paper: #24201d;
-  --lightink-surface-overlay: #2b2622;
-  --lightink-fg: #ece6de;
-  --lightink-fg-strong: #f7f3ed;
-  --lightink-accent-ink: #dfb98f;
-  --lightink-muted: #a69d92;
-  --lightink-border: #36302b;
-  --lightink-border-strong: #4e463e;
-  --lightink-accent: #cca276;
-  --lightink-accent-soft: #2f2720;
-  --lightink-accent-contrast: #1a1510;
-  --lightink-overlay: #0c0a0978;
-  --lightink-shadow: 0 12px 32px #0c0a095c;
-  --lightink-shadow-pop: 0 8px 22px #0c0a0968, 0 2px 6px #0c0a0944;
+  --lightink-bg: #161619;
+  --lightink-bg-elevated: #1f1f24;
+  --lightink-bg-sunken: #121214;
+  --lightink-surface-base: #121214;
+  --lightink-surface-canvas: #161619;
+  --lightink-surface-paper: #1f1f24;
+  --lightink-surface-overlay: #27272d;
+  --lightink-fg: #eae8e3;
+  --lightink-fg-strong: #f7f6f2;
+  --lightink-accent-ink: #e5c094;
+  --lightink-muted: #8e8c88;
+  --lightink-border: #2a2a30;
+  --lightink-border-strong: #3d3d46;
+  --lightink-accent: #d4a977;
+  --lightink-accent-soft: #2c251e;
+  --lightink-accent-contrast: #18130e;
+  --lightink-overlay: #0a0a0c78;
+  --lightink-shadow: 0 12px 32px #0a0a0c5c;
+  --lightink-shadow-pop: 0 8px 24px #0a0a0c68, 0 2px 6px #0a0a0c44;
   --lightink-shadow-strong: 0 28px 70px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.32);
-  --lightink-danger: #f97066;
+  --lightink-danger: #ef746a;
   --lightink-success: #7eb693;
   --lightink-warning: #d5ae64;
   --lightink-info: #8eaad0;
@@ -129,30 +129,30 @@
 }
 
 [data-library-theme='ink'] {
-  --lightink-bg: #12151a;
-  --lightink-bg-elevated: #1a1f27;
-  --lightink-bg-sunken: #0d1014;
-  --lightink-surface-base: #0d1014;
-  --lightink-surface-canvas: #12151a;
-  --lightink-surface-paper: #1a1f27;
-  --lightink-surface-overlay: #212732;
-  --lightink-fg: #e3e8f0;
-  --lightink-fg-strong: #f3f6fb;
-  --lightink-accent-ink: #9bc0ea;
-  --lightink-muted: #909aa8;
-  --lightink-border: #28303d;
-  --lightink-border-strong: #3d495c;
-  --lightink-accent: #7aa7db;
-  --lightink-accent-soft: #1e2a3b;
-  --lightink-accent-contrast: #0d1520;
-  --lightink-overlay: #080a0e78;
-  --lightink-shadow: 0 12px 32px #080a0e5c;
-  --lightink-shadow-pop: 0 8px 22px #080a0e68, 0 2px 6px #080a0e44;
+  --lightink-bg: #11141b;
+  --lightink-bg-elevated: #191e28;
+  --lightink-bg-sunken: #0c0f14;
+  --lightink-surface-base: #0c0f14;
+  --lightink-surface-canvas: #11141b;
+  --lightink-surface-paper: #191e28;
+  --lightink-surface-overlay: #202634;
+  --lightink-fg: #e4e9f2;
+  --lightink-fg-strong: #f5f7fc;
+  --lightink-accent-ink: #9ab9fa;
+  --lightink-muted: #8b95a7;
+  --lightink-border: #252d3c;
+  --lightink-border-strong: #384459;
+  --lightink-accent: #7aa2f7;
+  --lightink-accent-soft: #1c263b;
+  --lightink-accent-contrast: #0b1120;
+  --lightink-overlay: #07090d78;
+  --lightink-shadow: 0 12px 32px #07090d5c;
+  --lightink-shadow-pop: 0 8px 24px #07090d68, 0 2px 6px #07090d44;
   --lightink-shadow-strong: 0 28px 70px rgba(0, 0, 0, 0.58), 0 6px 18px rgba(0, 0, 0, 0.34);
-  --lightink-danger: #f97066;
+  --lightink-danger: #ef746a;
   --lightink-success: #6eb89f;
   --lightink-warning: #cda960;
-  --lightink-info: #7aa7db;
+  --lightink-info: #7aa2f7;
   color: var(--lightink-fg);
   color-scheme: dark;
 }
@@ -10801,11 +10801,11 @@ html:not([data-android]):not([data-touch-primary])
 
 .lightink-library-manage-home.lightink-settings-shell {
   display: grid;
-  grid-template-columns: 204px minmax(0, 1fr);
+  grid-template-columns: 220px minmax(0, 1fr);
   gap: var(--lightink-space-5, 24px);
   align-items: start;
   align-content: start;
-  max-width: 1040px;
+  max-width: 980px;
   width: 100%;
   margin: 0 auto;
 }
@@ -11346,6 +11346,1089 @@ html:not([data-android]):not([data-touch-primary])
   html:not([data-android]):not([data-touch-primary]) .lightink-library-header-actions {
     flex: 0 0 auto;
     gap: 4px;
+  }
+}
+
+/* =====================================================================
+ * 16. 2026-12 Editorial Studio Redesign (Porcelain & Ink / Obsidian Ink)
+ * Apple Books + Bear + Craft + Linear 统一视觉升级：
+ *   16.1 顶栏与居中胶囊搜索
+ *   16.2 8 套出版布面无封面书衣与实体书脊光影
+ *   16.3 继续阅读主卡层次与操作收口
+ *   16.4 书籍详情抽屉 3 列统计卡与 2 列网格操作区
+ *   16.5 设置中心消除双顶栏 + macOS/Linear 两栏 + 现代开关与下拉控件
+ * ===================================================================== */
+
+/* ---- 16.1 顶栏：48px 呼吸感 + 胶囊搜索 + 轻盈动作按钮 ---- */
+html:not([data-android]):not([data-touch-primary]) .lightink-library-header {
+  min-height: 48px;
+  background: color-mix(in srgb, var(--lightink-bg-elevated) 86%, var(--lightink-bg));
+  border-bottom: 1px solid var(--lightink-border);
+}
+
+html:not([data-android]):not([data-touch-primary]) .lightink-library-header-main {
+  min-height: 48px;
+}
+
+html:not([data-android]):not([data-touch-primary]) .lightink-library-search {
+  height: 34px;
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--lightink-bg-sunken);
+  box-shadow: none;
+}
+
+html:not([data-android]):not([data-touch-primary]) .lightink-library-search:hover {
+  background: color-mix(in srgb, var(--lightink-bg-sunken) 78%, var(--lightink-border));
+}
+
+html:not([data-android]):not([data-touch-primary]) .lightink-library-search:focus-within {
+  border-color: color-mix(in srgb, var(--lightink-accent) 65%, transparent);
+  background: var(--lightink-bg-elevated);
+  box-shadow: 0 0 0 3px var(--lightink-accent-soft);
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button.lightink-library-header-import:not([hidden]) {
+  border-radius: 999px;
+  padding: 0 14px;
+  border: 1px solid var(--lightink-border);
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+  box-shadow: 0 1px 2px rgba(20, 18, 15, 0.05);
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button.lightink-library-header-import:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--lightink-accent) 42%, var(--lightink-border));
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library-edit.lightink-workspace-travel {
+  border-radius: 999px;
+  border: 1px solid var(--lightink-border);
+  background: transparent;
+  box-shadow: none;
+  color: var(--lightink-fg);
+  padding: 4px 14px;
+  font-weight: 500;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library-edit.lightink-workspace-travel:hover {
+  border-color: var(--lightink-border-strong);
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+}
+
+/* ---- 16.2 实体书封工艺 + 8 套现代出版布面无封面书衣 ---- */
+.lightink-library-cover,
+.lightink-library[data-library-nav='shelf'] .lightink-library-home .lightink-library-cover {
+  border-radius: 3px 10px 10px 3px;
+  box-shadow:
+    inset 10px 0 12px -8px rgba(0, 0, 0, 0.28),
+    inset 3px 0 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.07),
+    0 8px 20px rgba(20, 18, 15, 0.12),
+    0 2px 6px rgba(20, 18, 15, 0.08);
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-item:not(.lightink-library-item--list):hover
+  .lightink-library-cover,
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-item:not(.lightink-library-item--list):focus-visible
+  .lightink-library-cover {
+  transform: translateY(-4px);
+  box-shadow:
+    inset 10px 0 12px -8px rgba(0, 0, 0, 0.28),
+    inset 3px 0 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 16px 32px -6px rgba(20, 18, 15, 0.2),
+    0 4px 10px rgba(20, 18, 15, 0.1);
+}
+
+.lightink-library-cover-glaze {
+  box-shadow:
+    inset 10px 0 12px -8px rgba(0, 0, 0, 0.24),
+    inset 3px 0 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+  background:
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.2) 0,
+      rgba(255, 255, 255, 0.14) 2.5%,
+      rgba(0, 0, 0, 0.08) 4.2%,
+      rgba(255, 255, 255, 0) 9%
+    ),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0, rgba(255, 255, 255, 0) 38%);
+}
+
+.lightink-library-cover-spine {
+  width: 10px;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.24) 0%,
+    rgba(255, 255, 255, 0.2) 32%,
+    rgba(0, 0, 0, 0.14) 68%,
+    transparent 100%
+  );
+}
+
+.lightink-library-cover-kind {
+  top: 9px;
+  left: 13px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(18, 16, 14, 0.36);
+  color: rgba(255, 253, 248, 0.92);
+  font-size: 8.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+}
+
+/* 8 套出版布面书衣色板：象牙暖纸、赤陶粘土、植物鼠尾草、普鲁士靛蓝、赭石亚麻、烟紫布面、雪松木褐、炭灰典藏 */
+.lightink-library-cover--jacket[data-jacket-palette='0'],
+:is(html[data-android], html[data-touch-primary])
+  .lightink-library-cover-wall
+  .lightink-library-cover--jacket[data-jacket-palette='0'] {
+  --jacket-bg-1: #f5f1e8;
+  --jacket-bg-2: #e8e0d1;
+  --jacket-fg: #241f1a;
+  --jacket-sub: rgba(36, 31, 26, 0.66);
+  --jacket-line: rgba(36, 31, 26, 0.18);
+  --jacket-tint: rgba(145, 118, 86, 0.13);
+  --jacket-title-shadow: none;
+}
+
+.lightink-library-cover--jacket[data-jacket-palette='1'],
+:is(html[data-android], html[data-touch-primary])
+  .lightink-library-cover-wall
+  .lightink-library-cover--jacket[data-jacket-palette='1'] {
+  --jacket-bg-1: #c26249;
+  --jacket-bg-2: #9e4731;
+  --jacket-fg: #fbf6f0;
+  --jacket-sub: rgba(251, 246, 240, 0.8);
+  --jacket-line: rgba(251, 246, 240, 0.28);
+  --jacket-tint: rgba(255, 242, 230, 0.12);
+  --jacket-title-shadow: 0 1px 2px rgba(45, 16, 8, 0.28);
+}
+
+.lightink-library-cover--jacket[data-jacket-palette='2'],
+:is(html[data-android], html[data-touch-primary])
+  .lightink-library-cover-wall
+  .lightink-library-cover--jacket[data-jacket-palette='2'] {
+  --jacket-bg-1: #527566;
+  --jacket-bg-2: #3d5b4e;
+  --jacket-fg: #f5f8f6;
+  --jacket-sub: rgba(245, 248, 246, 0.8);
+  --jacket-line: rgba(245, 248, 246, 0.26);
+  --jacket-tint: rgba(235, 248, 240, 0.12);
+  --jacket-title-shadow: 0 1px 2px rgba(14, 28, 22, 0.28);
+}
+
+.lightink-library-cover--jacket[data-jacket-palette='3'],
+:is(html[data-android], html[data-touch-primary])
+  .lightink-library-cover-wall
+  .lightink-library-cover--jacket[data-jacket-palette='3'] {
+  --jacket-bg-1: #375577;
+  --jacket-bg-2: #263e5b;
+  --jacket-fg: #f3f6fa;
+  --jacket-sub: rgba(243, 246, 250, 0.8);
+  --jacket-line: rgba(243, 246, 250, 0.26);
+  --jacket-tint: rgba(226, 238, 255, 0.11);
+  --jacket-title-shadow: 0 1px 2px rgba(10, 20, 34, 0.3);
+}
+
+.lightink-library-cover--jacket[data-jacket-palette='4'],
+:is(html[data-android], html[data-touch-primary])
+  .lightink-library-cover-wall
+  .lightink-library-cover--jacket[data-jacket-palette='4'] {
+  --jacket-bg-1: #d9b06b;
+  --jacket-bg-2: #c29147;
+  --jacket-fg: #23190b;
+  --jacket-sub: rgba(35, 25, 11, 0.7);
+  --jacket-line: rgba(35, 25, 11, 0.2);
+  --jacket-tint: rgba(255, 248, 232, 0.22);
+  --jacket-title-shadow: none;
+}
+
+.lightink-library-cover--jacket[data-jacket-palette='5'],
+:is(html[data-android], html[data-touch-primary])
+  .lightink-library-cover-wall
+  .lightink-library-cover--jacket[data-jacket-palette='5'] {
+  --jacket-bg-1: #7c546e;
+  --jacket-bg-2: #5e3c52;
+  --jacket-fg: #faf4f8;
+  --jacket-sub: rgba(250, 244, 248, 0.8);
+  --jacket-line: rgba(250, 244, 248, 0.26);
+  --jacket-tint: rgba(255, 238, 249, 0.12);
+  --jacket-title-shadow: 0 1px 2px rgba(32, 16, 28, 0.28);
+}
+
+.lightink-library-cover--jacket[data-jacket-palette='6'],
+:is(html[data-android], html[data-touch-primary])
+  .lightink-library-cover-wall
+  .lightink-library-cover--jacket[data-jacket-palette='6'] {
+  --jacket-bg-1: #8b5e44;
+  --jacket-bg-2: #6b442f;
+  --jacket-fg: #faf5f0;
+  --jacket-sub: rgba(250, 245, 240, 0.8);
+  --jacket-line: rgba(250, 245, 240, 0.26);
+  --jacket-tint: rgba(255, 243, 232, 0.12);
+  --jacket-title-shadow: 0 1px 2px rgba(34, 18, 10, 0.3);
+}
+
+.lightink-library-cover--jacket[data-jacket-palette='7'],
+:is(html[data-android], html[data-touch-primary])
+  .lightink-library-cover-wall
+  .lightink-library-cover--jacket[data-jacket-palette='7'] {
+  --jacket-bg-1: #3a3e47;
+  --jacket-bg-2: #272a31;
+  --jacket-fg: #f4f5f7;
+  --jacket-sub: rgba(244, 245, 247, 0.76);
+  --jacket-line: rgba(244, 245, 247, 0.22);
+  --jacket-tint: rgba(255, 255, 255, 0.09);
+  --jacket-title-shadow: 0 1px 2px rgba(0, 0, 0, 0.34);
+}
+
+.lightink-library-cover--jacket[data-jacket-palette],
+:is(html[data-android], html[data-touch-primary])
+  .lightink-library-cover-wall
+  .lightink-library-cover--jacket[data-jacket-palette] {
+  background:
+    radial-gradient(120% 80% at 88% 6%, rgba(255, 255, 255, 0.14), transparent 58%),
+    linear-gradient(160deg, var(--jacket-bg-1), var(--jacket-bg-2));
+  color: var(--jacket-fg);
+}
+
+.lightink-library-cover--jacket[data-jacket-palette] .lightink-library-cover-jacket-title {
+  color: var(--jacket-fg);
+  text-shadow: var(--jacket-title-shadow);
+  margin-top: 26%;
+  padding-inline: 2px;
+  font-size: clamp(14px, 1.25vw, 17.5px);
+  font-weight: 650;
+  line-height: 1.38;
+  letter-spacing: 0.03em;
+}
+
+.lightink-library-cover--jacket[data-jacket-palette] .lightink-library-cover-jacket-author {
+  color: var(--jacket-sub);
+  opacity: 1;
+  font-size: 9.5px;
+  font-weight: 550;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* 浅色布面（象牙/赭石）上的格式角标改用柔和墨色玻璃，避免刺眼黑块 */
+.lightink-library-cover--jacket[data-jacket-palette='0'] .lightink-library-cover-kind,
+.lightink-library-cover--jacket[data-jacket-palette='4'] .lightink-library-cover-kind {
+  background: rgba(36, 31, 26, 0.12);
+  color: rgba(36, 31, 26, 0.78);
+}
+
+/* 4 套几何装帧构图统一走 --jacket-line / --jacket-tint，确保 8 套色板皆清雅克制 */
+.lightink-library-cover--jacket[data-jacket-palette][data-jacket-motif='band'] .lightink-library-cover-motif {
+  inset: auto 0 0 0;
+  height: 40%;
+  border-top: 1px solid var(--jacket-line);
+  background: linear-gradient(180deg, var(--jacket-tint) 0%, transparent 100%);
+  opacity: 1;
+}
+
+.lightink-library-cover--jacket[data-jacket-palette][data-jacket-motif='band'] .lightink-library-cover-motif::after {
+  top: 5px;
+  right: 12px;
+  left: 14px;
+  height: 1px;
+  background: var(--jacket-line);
+  opacity: 0.65;
+}
+
+.lightink-library-cover--jacket[data-jacket-palette][data-jacket-motif='split'] .lightink-library-cover-motif {
+  inset: 0 0 0 42%;
+  border-left: 1px solid var(--jacket-line);
+  background: linear-gradient(165deg, var(--jacket-tint) 0%, transparent 85%);
+  opacity: 1;
+}
+
+.lightink-library-cover--jacket[data-jacket-palette][data-jacket-motif='frame'] .lightink-library-cover-motif {
+  inset: 11px 11px 11px 17px;
+  border: 1px solid var(--jacket-line);
+  border-radius: 2px;
+  background: transparent;
+  opacity: 1;
+}
+
+.lightink-library-cover--jacket[data-jacket-palette][data-jacket-motif='frame'] .lightink-library-cover-motif::after {
+  inset: 4px;
+  border: 1px solid var(--jacket-line);
+  border-radius: 1px;
+  opacity: 0.55;
+}
+
+.lightink-library-cover--jacket[data-jacket-palette][data-jacket-motif='seal'] .lightink-library-cover-motif {
+  top: 12px;
+  right: 12px;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--jacket-line);
+  border-radius: 50%;
+  background: var(--jacket-tint);
+  opacity: 1;
+}
+
+.lightink-library-cover--jacket[data-jacket-palette][data-jacket-motif='seal'] .lightink-library-cover-motif::after {
+  inset: 5px;
+  border: 1px solid var(--jacket-line);
+  border-radius: 2px;
+  opacity: 0.7;
+}
+
+/* ---- 16.3 继续阅读主卡：精致书案焦点 + 收敛次级徽标 ---- */
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue {
+  padding: 18px 22px;
+  border-radius: 16px;
+  border: 1px solid var(--lightink-border);
+  background: var(--lightink-bg-elevated);
+  box-shadow:
+    0 1px 2px rgba(20, 18, 15, 0.04),
+    0 12px 28px -18px rgba(20, 18, 15, 0.14);
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue
+  .lightink-library-cover {
+  width: 72px;
+  border-radius: 3px 9px 9px 3px;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue
+  .lightink-library-continue-meter {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--lightink-bg-sunken);
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue-aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 10px;
+  padding-top: 12px;
+}
+
+.lightink-library-continue-meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button.lightink-library-continue-reading-all {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 88%, transparent);
+  border-radius: 999px;
+  background: var(--lightink-bg-sunken);
+  color: var(--lightink-muted);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button.lightink-library-continue-reading-all:hover {
+  border-color: color-mix(in srgb, var(--lightink-accent) 42%, var(--lightink-border));
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button.lightink-library-continue-details {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--lightink-border);
+  border-radius: 999px;
+  background: var(--lightink-bg-sunken);
+  color: var(--lightink-fg);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library
+  button.lightink-library-continue-details:hover {
+  border-color: var(--lightink-border-strong);
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+}
+
+html:not([data-android]):not([data-touch-primary])
+  .lightink-library[data-library-nav='shelf']
+  .lightink-library-continue-cue {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 22px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-library-continue-meta {
+  display: none;
+}
+
+/* ---- 16.4 书籍详情抽屉：340px 浮纸面板 + 零溢出 3 列统计卡 + 2 列动作网格 ---- */
+@media (min-width: 900px) {
+  .lightink-library-detail {
+    padding: 22px 22px 36px;
+    border-left: 1px solid var(--lightink-border);
+    background: var(--lightink-bg-elevated);
+    box-shadow: -8px 0 32px rgba(20, 18, 15, 0.06);
+  }
+
+  .lightink-library[data-library-theme='walnut'] .lightink-library-detail,
+  .lightink-library[data-library-theme='ink'] .lightink-library-detail {
+    box-shadow: -8px 0 32px rgba(0, 0, 0, 0.28);
+  }
+
+  .lightink-library-detail::before {
+    display: none;
+  }
+}
+
+.lightink-library-detail-stats[data-detail-stats='true'] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.lightink-library-detail-stats[data-detail-stats='true'] .lightink-library-detail-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 10px 8px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 78%, transparent);
+  border-radius: 10px;
+  background: var(--lightink-bg-sunken);
+  text-align: left;
+}
+
+.lightink-library-detail-stats[data-detail-stats='true'] .lightink-library-detail-stat-label {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--lightink-muted);
+}
+
+.lightink-library-detail-stats[data-detail-stats='true'] .lightink-library-detail-stat-value {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+  font-variant-numeric: tabular-nums;
+}
+
+.lightink-library-detail-stats[data-detail-stats='true'] .lightink-library-detail-stat-sub {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: var(--lightink-muted);
+}
+
+.lightink-library-detail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.lightink-library-detail-actions-primary {
+  display: flex;
+  width: 100%;
+}
+
+.lightink-library-detail-actions-primary > button.lightink-library-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--lightink-accent);
+  color: var(--lightink-accent-contrast);
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--lightink-accent) 26%, transparent);
+  transition:
+    background-color 120ms ease,
+    transform 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.lightink-library-detail-actions-primary > button.lightink-library-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--lightink-accent) 88%, var(--lightink-fg));
+  color: var(--lightink-accent-contrast);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -4px color-mix(in srgb, var(--lightink-accent) 42%, transparent);
+}
+
+.lightink-library-detail-actions-organize {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.lightink-library-detail-actions-organize > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 75%, transparent);
+  border-radius: 9px;
+  background: var(--lightink-bg-sunken);
+  color: var(--lightink-fg);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    transform 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.lightink-library-detail-actions-organize > button:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.lightink-library-detail-actions-organize > button:hover:not(:disabled) {
+  background: var(--lightink-bg-elevated);
+  border-color: var(--lightink-border-strong);
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+  box-shadow: 0 2px 6px rgba(20, 18, 15, 0.06);
+  transform: translateY(-1px);
+}
+
+.lightink-library-detail-actions-danger {
+  display: flex;
+  width: 100%;
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--lightink-border);
+}
+
+.lightink-library-detail-actions-danger > button.lightink-library-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid color-mix(in srgb, var(--lightink-danger) 28%, transparent);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--lightink-danger);
+  font-size: 12.5px;
+  font-weight: 550;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.lightink-library-detail-actions-danger > button.lightink-library-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--lightink-danger) 10%, transparent);
+  border-color: color-mix(in srgb, var(--lightink-danger) 48%, transparent);
+}
+
+/* ---- 16.5 设置中心重构：消除双顶栏 + macOS/Linear 两栏 + 现代开关与下拉框 ---- */
+
+/* 消除双顶栏：设置模式下顶部条退化为极简无边界拖拽栏，隐藏重复的「管理」与无效的侧栏折叠钮 */
+html:not([data-android]):not([data-touch-primary]) .lightink-library.is-settings-mode .lightink-library-header {
+  min-height: var(--lightink-titlebar-height, 40px);
+  background: var(--lightink-bg);
+  border-bottom: 0;
+}
+
+html:not([data-android]):not([data-touch-primary]) .lightink-library.is-settings-mode .lightink-library-header-main {
+  min-height: var(--lightink-titlebar-height, 40px);
+}
+
+html:not([data-android]):not([data-touch-primary]) .lightink-library.is-settings-mode .lightink-library-header-main > h1,
+html:not([data-android]):not([data-touch-primary]) .lightink-library.is-settings-mode .lightink-library-nav-collapse {
+  display: none;
+}
+
+.lightink-library.is-settings-mode .lightink-library-content {
+  padding: 0 28px 40px;
+}
+
+.lightink-library.is-settings-mode .lightink-library-manage-panel {
+  padding: 0;
+  min-height: 100%;
+}
+
+.lightink-settings-topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 980px;
+  width: 100%;
+  margin: 0 auto 20px;
+  padding: 4px 0 16px;
+  border-bottom: 1px solid var(--lightink-border);
+}
+
+.lightink-settings-heading {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+}
+
+.lightink-library button.lightink-settings-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--lightink-border);
+  border-radius: 999px;
+  background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(20, 18, 15, 0.04);
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.lightink-library button.lightink-settings-back-btn:hover {
+  background: var(--lightink-accent-soft);
+  border-color: color-mix(in srgb, var(--lightink-accent) 36%, var(--lightink-border));
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+}
+
+.lightink-library-manage-home.lightink-settings-shell {
+  gap: 28px;
+  max-width: 980px;
+}
+
+.lightink-settings-sidebar.lightink-library-manage-nav-bar {
+  top: 12px;
+  gap: 10px;
+}
+
+.lightink-settings-sidebar .lightink-library-manage-search-wrap {
+  width: 100%;
+}
+
+.lightink-settings-sidebar input.lightink-library-manage-search {
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 30px 0 32px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--lightink-bg-sunken);
+  color: var(--lightink-fg);
+  font-size: 13px;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.lightink-settings-sidebar input.lightink-library-manage-search:focus {
+  outline: none;
+  border-color: var(--lightink-accent);
+  background: var(--lightink-bg-elevated);
+  box-shadow: 0 0 0 3px var(--lightink-accent-soft);
+}
+
+.lightink-settings-sidebar .lightink-library-manage-anchors {
+  gap: 3px;
+}
+
+.lightink-settings-sidebar button.lightink-library-manage-anchor {
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--lightink-muted);
+}
+
+.lightink-settings-sidebar button.lightink-library-manage-anchor::before {
+  content: '';
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  background-color: currentColor;
+  opacity: 0.78;
+  -webkit-mask: var(--settings-anchor-icon) center / 16px 16px no-repeat;
+  mask: var(--settings-anchor-icon) center / 16px 16px no-repeat;
+}
+
+.lightink-settings-sidebar button.lightink-library-manage-anchor.is-active::before {
+  opacity: 1;
+}
+
+.lightink-settings-sidebar button.lightink-library-manage-anchor[data-manage-anchor='general'] {
+  --settings-anchor-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='3'/><path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'/></svg>");
+}
+
+.lightink-settings-sidebar button.lightink-library-manage-anchor[data-manage-anchor='appearance'] {
+  --settings-anchor-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='13.5' cy='6.5' r='1.5'/><circle cx='17.5' cy='10.5' r='1.5'/><circle cx='8.5' cy='7.5' r='1.5'/><circle cx='6.5' cy='12.5' r='1.5'/><path d='M12 2a10 10 0 0 0 0 20 2.5 2.5 0 0 0 2.5-2.5c0-.6-.2-1.2-.6-1.6-.4-.4-.6-1-.6-1.6a2.5 2.5 0 0 1 2.5-2.5H18a4 4 0 0 0 4-4A10 10 0 0 0 12 2Z'/></svg>");
+}
+
+.lightink-settings-sidebar button.lightink-library-manage-anchor[data-manage-anchor='reading'] {
+  --settings-anchor-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z'/><path d='M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z'/></svg>");
+}
+
+.lightink-settings-sidebar button.lightink-library-manage-anchor[data-manage-anchor='editor'] {
+  --settings-anchor-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M12 20h9'/><path d='M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z'/></svg>");
+}
+
+.lightink-settings-sidebar button.lightink-library-manage-anchor[data-manage-anchor='ai'] {
+  --settings-anchor-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z'/></svg>");
+}
+
+.lightink-settings-sidebar button.lightink-library-manage-anchor[data-manage-anchor='storage'] {
+  --settings-anchor-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'/><path d='M3 5v14a9 3 0 0 0 18 0V5'/><path d='M3 12a9 3 0 0 0 18 0'/></svg>");
+}
+
+.lightink-settings-sidebar button.lightink-library-manage-anchor[data-manage-anchor='sync'] {
+  --settings-anchor-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/><path d='M3 3v5h5'/><path d='M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16'/><path d='M16 16h5v5'/></svg>");
+}
+
+.lightink-settings-sidebar button.lightink-library-manage-anchor[data-manage-anchor='conceal'] {
+  --settings-anchor-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94'/><path d='M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19'/><line x1='1' y1='1' x2='23' y2='23'/></svg>");
+}
+
+.lightink-settings-sidebar button.lightink-library-manage-anchor[data-manage-anchor='updates'] {
+  --settings-anchor-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><polyline points='16 12 12 8 8 12'/><line x1='12' y1='16' x2='12' y2='8'/></svg>");
+}
+
+.lightink-settings-sidebar button.lightink-library-manage-anchor.is-active {
+  background: var(--lightink-accent-soft);
+  border-color: transparent;
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+  font-weight: 600;
+}
+
+.lightink-settings-stage {
+  max-width: 732px;
+  width: 100%;
+}
+
+.lightink-settings-stage > .lightink-library-manage-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 22px 24px;
+  border: 1px solid var(--lightink-border);
+  border-radius: 14px;
+  background: var(--lightink-bg-elevated);
+  box-shadow:
+    0 1px 2px rgba(20, 18, 15, 0.03),
+    0 8px 24px -18px rgba(20, 18, 15, 0.12);
+}
+
+.lightink-settings-stage > .lightink-library-manage-group:hover {
+  border-color: var(--lightink-border);
+  box-shadow:
+    0 1px 2px rgba(20, 18, 15, 0.03),
+    0 8px 24px -18px rgba(20, 18, 15, 0.12);
+}
+
+.lightink-settings-stage > .lightink-library-manage-group > h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.lightink-settings-stage > .lightink-library-manage-group > .lightink-settings-hint,
+.lightink-settings-stage > .lightink-library-manage-group > .lightink-library-appearance-hint {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  color: var(--lightink-muted);
+}
+
+/* 设置行内部 1px 细分隔线 + 左标签 / 右控件对齐 */
+.lightink-settings-stage .lightink-library-page-turn-field,
+.lightink-settings-stage .lightink-library-reader-pref,
+.lightink-settings-stage .lightink-settings-toggle-block {
+  width: 100%;
+  padding: 12px 0;
+  border-top: 1px solid color-mix(in srgb, var(--lightink-border) 68%, transparent);
+}
+
+.lightink-settings-stage .lightink-settings-toggle-block > .lightink-library-reader-pref {
+  padding: 0;
+  border-top: 0;
+  min-height: 32px;
+}
+
+.lightink-settings-stage .lightink-settings-toggle-block > .lightink-settings-hint {
+  margin: 4px 48px 0 0;
+  font-size: 12px;
+}
+
+.lightink-settings-stage .lightink-library-reader-pref {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--lightink-fg);
+}
+
+.lightink-settings-stage .lightink-library-page-turn-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 50px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--lightink-fg);
+}
+
+.lightink-settings-stage .lightink-library-manage-row {
+  min-height: 44px;
+  padding: 10px 6px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+/* 现代 iOS / macOS 胶囊拨动开关（彻底取代原生 2005 方形复选框） */
+.lightink-library-manage-panel input[type='checkbox'] {
+  position: relative;
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  order: 2;
+  width: 38px;
+  min-width: 38px;
+  height: 22px;
+  min-height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lightink-border-strong);
+  cursor: pointer;
+  transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.lightink-library-manage-panel input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.22),
+    0 1px 1px rgba(0, 0, 0, 0.08);
+  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.lightink-library-manage-panel input[type='checkbox']:checked {
+  border-color: transparent;
+  background: var(--lightink-accent);
+}
+
+.lightink-library-manage-panel input[type='checkbox']:checked::before {
+  transform: translateX(16px);
+}
+
+.lightink-library-manage-panel input[type='checkbox']:checked::after {
+  display: none;
+}
+
+.lightink-library-manage-panel input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 2px;
+}
+
+.lightink-library-manage-panel input[type='checkbox']:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 摸鱼设置内部的小开关行同样走左标签 + 右胶囊开关 */
+.lightink-library-manage-panel .lightink-library-conceal-switch > label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  min-height: 36px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* 现代定制下拉框（自定义 SVG 箭头 + 圆角柔底 + 聚焦光环） */
+.lightink-library-manage-panel select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 32px 0 12px;
+  border: 1px solid var(--lightink-border);
+  border-radius: 8px;
+  background-color: var(--lightink-bg-sunken);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23706a60' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'><path d='M4.5 6.5L8 10l3.5-3.5'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 14px 14px;
+  color: var(--lightink-fg);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.lightink-library[data-library-theme='walnut'] .lightink-library-manage-panel select,
+.lightink-library[data-library-theme='ink'] .lightink-library-manage-panel select {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a6a39d' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'><path d='M4.5 6.5L8 10l3.5-3.5'/></svg>");
+}
+
+.lightink-library-manage-panel select:hover:not(:disabled) {
+  background-color: var(--lightink-bg-elevated);
+  border-color: var(--lightink-border-strong);
+}
+
+.lightink-library-manage-panel select:focus-visible {
+  outline: none;
+  background-color: var(--lightink-bg-elevated);
+  border-color: var(--lightink-accent);
+  box-shadow: 0 0 0 3px var(--lightink-accent-soft);
+}
+
+/* 设置页文本 / URL / 密钥输入框同样现代圆角化 */
+.lightink-library-manage-panel :is(input[type='text'], input[type='url'], input[type='password'], input[type='number']) {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--lightink-border);
+  border-radius: 8px;
+  background: var(--lightink-bg-sunken);
+  color: var(--lightink-fg);
+  font-size: 13px;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.lightink-library-manage-panel :is(input[type='text'], input[type='url'], input[type='password'], input[type='number']):focus {
+  outline: none;
+  background: var(--lightink-bg-elevated);
+  border-color: var(--lightink-accent);
+  box-shadow: 0 0 0 3px var(--lightink-accent-soft);
+}
+
+/* 主题色板在外观卡片内留出舒适底部呼吸 */
+.lightink-settings-stage .lightink-library-theme-swatches {
+  padding-bottom: 14px;
+}
+
+/* 窄窗（≤640px）下隐藏左侧导航项图标以保持横向胶囊紧凑 */
+@media (max-width: 640px) {
+  .lightink-settings-sidebar button.lightink-library-manage-anchor::before {
+    display: none;
+  }
+
+  .lightink-settings-topbar {
+    margin-bottom: 12px;
+    padding: 4px 0 12px;
+  }
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-settings-sidebar button.lightink-library-manage-anchor::before {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lightink-library-manage-panel input[type='checkbox'],
+  .lightink-library-manage-panel input[type='checkbox']::before {
+    transition: none;
   }
 }
 

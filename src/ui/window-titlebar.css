@@ -167,6 +167,9 @@ html[data-touch-primary] {
   background: transparent;
   color: var(--lightink-muted);
   cursor: pointer;
+  transition:
+    background-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
+    color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard);
 }
 
 .lightink-window-caption > span {
@@ -308,6 +311,9 @@ html[data-platform='mac'] .lightink-titlebar-anchor {
   cursor: pointer;
   pointer-events: auto;
   -webkit-app-region: no-drag;
+  transition:
+    background-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
+    color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard);
 }
 
 .lightink-titlebar-anchor-btn:hover {

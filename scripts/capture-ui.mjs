@@ -1616,6 +1616,18 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     await shot('reader-typography');
     await closeReaderPanel('typography');
   });
+  await step('reader:immersive', async () => {
+    await revealReaderChrome();
+    const immBtn = page.locator('[data-reader-chrome-action="immersive"]:visible').first();
+    if (await immBtn.count()) {
+      await immBtn.click();
+      await page.waitForTimeout(320);
+      await shot('reader-immersive');
+      await page.keyboard.press('f');
+      await page.waitForTimeout(280);
+      await revealReaderChrome();
+    }
+  });
   if (width >= 900) {
     await step('reader:companion', async () => {
       await revealReaderChrome();
@@ -1626,6 +1638,12 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
       await page.locator('#lightink-companion-pane .ProseMirror').waitFor({ timeout: 8_000 });
       await page.waitForTimeout(350);
       await shot('reader-companion');
+      const linkSpotBtn = page.locator('#lightink-companion-pane [data-companion-action="insert-location"]:visible').first();
+      if (await linkSpotBtn.count()) {
+        await linkSpotBtn.click();
+        await page.waitForTimeout(250);
+        await shot('reader-companion-filled');
+      }
       await page.locator('#lightink-companion-pane [data-companion-action="close"]').click();
       await page.locator('#lightink-companion-pane').waitFor({ state: 'hidden', timeout: 5_000 });
     });

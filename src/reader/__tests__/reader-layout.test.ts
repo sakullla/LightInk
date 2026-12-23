@@ -1163,10 +1163,10 @@ describe('readerPageSpread compact / narrow (R5)', () => {
       /\.lightink-reader\[data-reading-layout='scroll'\] \.lightink-reader-chapter\s*\{[^}]*max-width:\s*min\(100%,[^}]*--lightink-reader-measure[^}]*margin-inline:\s*auto/,
     );
     expect(css).toMatch(
-      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader:not\(\[data-reading-layout='scroll'\]\)\s+\.lightink-reader-scroll\s*\{[^}]*box-sizing:\s*border-box;[^}]*padding:\s*60px/,
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader:not\(\[data-reading-layout='scroll'\]\)\s+\.lightink-reader-scroll\s*\{[^}]*box-sizing:\s*border-box;[^}]*padding:\s*clamp\(56px,\s*7\.5vh,\s*80px\)/,
     );
     expect(css).toMatch(
-      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader\[data-reading-layout='scroll'\]\s+\.lightink-reader-scroll\s*\{[^}]*box-sizing:\s*border-box;[^}]*padding:\s*62px/,
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader\[data-reading-layout='scroll'\]\s+\.lightink-reader-scroll\s*\{[^}]*box-sizing:\s*border-box;[^}]*padding:\s*clamp\(56px,\s*7\.5vh,\s*80px\)/,
     );
     expect(css).toMatch(
       /\.lightink-reader-chapter\.is-active\[data-reader-columns='2'\]::after/,
@@ -2185,7 +2185,7 @@ describe('reader Ctrl+M vs editor layout key', () => {
       /\.lightink-reader:not\(\[data-reading-layout='scroll'\]\)\s+\.lightink-reader-chapter\.is-active\s*\{[^}]*width:\s*100%[^}]*max-width:\s*none/,
     );
     expect(css).toMatch(
-      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader:not\(\[data-reading-layout='scroll'\]\)\s+\.lightink-reader-scroll\s*\{[^}]*padding:\s*60px/,
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader:not\(\[data-reading-layout='scroll'\]\)\s+\.lightink-reader-scroll\s*\{[^}]*padding:\s*clamp\(56px,\s*7\.5vh,\s*80px\)/,
     );
 
     const root = document.createElement('div');

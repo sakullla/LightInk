@@ -1,5 +1,5 @@
 /**
- * `companion-notes` — 桌面端左读右写分屏伴读控制器（R9 / ADR-5）。
+ * `companion-notes` — 桌面端左读右写分屏伴读工作室控制器（R9 / ADR-5）。
  *
  * 核心契约：
  * - 仅桌面端且窗口宽度 ≥ 900px 允许并排开启；窄窗点击给出友好提示，开启后
@@ -7,6 +7,10 @@
  * - 右栏 `#lightink-companion-pane` 挂载独立 `mountEditor` 实例（独立 ProseMirror
  *   撤销栈与滚动条），与 `TabManager` 中的关联 Markdown 标签双向同步，完整复用
  *   未保存脏标、崩溃快照、自动保存与 WebDAV 受管同步。
+ * - 右栏通过 `setReaderThemeTone(tone)` 与左侧阅读纸张（white / sepia / gray / night）
+ *   保持柔和同色系协调，并配备极细隐形拖拽分割线、44px 极简工作室顶栏、自定义
+ *   无边框笔记切换菜单、36px 实用伴读微工具栏（格式快捷 + 一键插入当前位置深链 +
+ *   实时字数统计）以及温和的空态写作引导。
  * - 拖拽分隔条 `#lightink-companion-resizer` 持久化分栏比例到
  *   `lightink.companion.splitRatio`（默认 `0.42`，钳制 `0.28–0.58`），松手与
  *   开关伴读均触发 `onViewportRefresh` 重排左侧阅读区。
@@ -22,6 +26,8 @@ export const COMPANION_BOOK_NOTES_KEY = 'lightink.companion.bookNotes.v1';
 export const COMPANION_DEFAULT_SPLIT_RATIO = 0.42;
 export const COMPANION_MIN_SPLIT_RATIO = 0.28;
 export const COMPANION_MAX_SPLIT_RATIO = 0.58;
+
+export type CompanionReaderThemeTone = 'white' | 'sepia' | 'gray' | 'night';
 
 export interface CompanionStorageLike {
   getItem(key: string): string | null;
@@ -53,6 +59,20 @@ export interface CompanionLabels {
   readonly close: string;
   readonly unsaved: string;
   readonly resize: string;
+  readonly save?: string;
+  readonly saved?: string;
+  readonly toolbar?: string;
+  readonly toolHeading?: string;
+  readonly toolBold?: string;
+  readonly boldPlaceholder?: string;
+  readonly toolQuote?: string;
+  readonly toolList?: string;
+  readonly toolTask?: string;
+  readonly taskPlaceholder?: string;
+  readonly insertLocation?: string;
+  readonly insertLocationTitle?: string;
+  readonly emptyPlaceholder?: string;
+  readonly wordCount?: (count: number) => string;
 }
 
 interface StoredBookNoteRef {
@@ -85,6 +105,8 @@ export interface CompanionNotesDeps {
   ) => Promise<EditorInstance>;
   readonly onLinkNavigate?: (href: string) => void;
   readonly onOpenInFullEditor: (tabId: string) => void;
+  readonly onSaveTab?: (tabId: string) => Promise<boolean> | boolean | void;
+  readonly onInsertCurrentLocation?: () => Promise<string | null> | string | null;
   readonly onStateChange?: (open: boolean) => void;
   readonly onViewportRefresh?: () => void;
   readonly notify: (message: string, kind?: 'info' | 'warning' | 'success' | 'error') => void;
@@ -97,6 +119,7 @@ export interface CompanionNotesController {
   getActiveBookId(): string | null;
   getSplitRatio(): number;
   setSplitRatio(ratio: number): number;
+  setReaderThemeTone(tone: CompanionReaderThemeTone): void;
   openForBook(context: CompanionBookContext): Promise<boolean>;
   toggleForBook(context: CompanionBookContext): Promise<boolean>;
   close(): Promise<void>;
@@ -107,6 +130,43 @@ export interface CompanionNotesController {
   retranslate(): void;
   handleWindowResize(): void;
   destroy(): Promise<void>;
+}
+
+const BOOK_EXT_PATTERN =
+  /\.(?:epub|txt|pdf|cbz|cbr|cb7|mobi|azw3|azw|fb2|md|markdown|rar|7z)$/i;
+
+/**
+ * 清理书名尾部的常见电子书/文档扩展名，避免伴读笔记标题泄露 `.txt` / `.epub` 等文件名后缀。
+ */
+export function sanitizeCompanionBookTitle(rawTitle: string): string {
+  const trimmed = rawTitle.trim();
+  if (trimmed === '') return '';
+  const stripped = trimmed.replace(BOOK_EXT_PATTERN, '').trim();
+  return stripped !== '' ? stripped : trimmed;
+}
+
+/**
+ * 统计伴读笔记正文字数（中文字按字计、拉丁/数字词按词计），并剔除 Markdown
+ * 链接地址（如 `lightink-book://...` 深链）与纯语法符号，避免插链接后字数虚高。
+ */
+export function countCompanionWords(markdown: string): number {
+  if (markdown.trim() === '') return 0;
+  const cleaned = markdown
+    // 保留链接可见文本，去掉 URL 目标
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    // 去掉行首标题/引用/任务/列表标记
+    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s*|[-*+]\s+\[[ xX]\]\s*|[-*+]\s+|\d+\.\s+)/gm, ' ')
+    // 去掉强调/行内代码等语法字符
+    .replace(/[`*_~]/g, ' ');
+
+  const cjkMatches = cleaned.match(/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g);
+  const cjkCount = cjkMatches !== null ? cjkMatches.length : 0;
+
+  const nonCjk = cleaned.replace(/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g, ' ');
+  const latinMatches = nonCjk.match(/[A-Za-z0-9]+(?:['’_-][A-Za-z0-9]+)*/g);
+  const latinCount = latinMatches !== null ? latinMatches.length : 0;
+
+  return cjkCount + latinCount;
 }
 
 /** 钳制伴读分栏宽度比例到安全区间 `[0.28, 0.58]`。 */
@@ -201,8 +261,154 @@ export function isCompanionPaneTarget(target: EventTarget | null): boolean {
   return el.closest('#lightink-companion-pane, #lightink-companion-resizer') !== null;
 }
 
-const OPTION_NEW_NOTE = '__companion_new__';
-const OPTION_OPEN_EXISTING = '__companion_open__';
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+interface SvgIconSpec {
+  readonly viewBox?: string;
+  readonly size?: number;
+  readonly strokeWidth?: number;
+  readonly paths?: readonly string[];
+  readonly circles?: readonly { readonly cx: number; readonly cy: number; readonly r: number }[];
+}
+
+function createSvgIcon(doc: Document, spec: SvgIconSpec, className?: string): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NS, 'svg');
+  const size = spec.size ?? 15;
+  svg.setAttribute('viewBox', spec.viewBox ?? '0 0 16 16');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', String(spec.strokeWidth ?? 1.6));
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  if (className !== undefined) {
+    svg.setAttribute('class', className);
+  }
+  for (const d of spec.paths ?? []) {
+    const path = doc.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    svg.appendChild(path);
+  }
+  for (const c of spec.circles ?? []) {
+    const circle = doc.createElementNS(SVG_NS, 'circle');
+    circle.setAttribute('cx', String(c.cx));
+    circle.setAttribute('cy', String(c.cy));
+    circle.setAttribute('r', String(c.r));
+    svg.appendChild(circle);
+  }
+  return svg;
+}
+
+const ICONS = {
+  notebook: {
+    size: 15,
+    strokeWidth: 1.5,
+    paths: [
+      'M3.5 2.5h8a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-8a1 1 0 0 1-1-1v-9.5a1 1 0 0 1 1-1Z',
+      'M5.5 2.5v11.5',
+      'M8 6h2.8',
+      'M8 8.8h2.2',
+    ],
+  },
+  chevronDown: {
+    size: 12,
+    strokeWidth: 1.7,
+    paths: ['M4.2 6.2 8 10l3.8-3.8'],
+  },
+  check: {
+    size: 13,
+    strokeWidth: 1.9,
+    paths: ['M3.2 8.4 6.4 11.5 12.8 4.8'],
+  },
+  plus: {
+    size: 13,
+    strokeWidth: 1.7,
+    paths: ['M8 3.2v9.6', 'M3.2 8h9.6'],
+  },
+  folderOpen: {
+    size: 13,
+    strokeWidth: 1.55,
+    paths: [
+      'M2.2 4.5a1.2 1.2 0 0 1 1.2-1.2h3l1.3 1.4h4.9a1.2 1.2 0 0 1 1.2 1.2v5.4a1.2 1.2 0 0 1-1.2 1.2H3.4a1.2 1.2 0 0 1-1.2-1.2V4.5Z',
+    ],
+  },
+  save: {
+    size: 15,
+    strokeWidth: 1.55,
+    paths: [
+      'M3 3.4A1.4 1.4 0 0 1 4.4 2h6.2L13 4.4v8.2A1.4 1.4 0 0 1 11.6 14H4.4A1.4 1.4 0 0 1 3 12.6V3.4Z',
+      'M5.4 2v3.6h4.6V2',
+      'M5.4 14v-4.2h5.2V14',
+    ],
+  },
+  expand: {
+    size: 15,
+    strokeWidth: 1.6,
+    paths: [
+      'M9.5 2.8h3.7v3.7',
+      'M13.2 2.8 8.8 7.2',
+      'M6.5 13.2H2.8V9.5',
+      'M2.8 13.2 7.2 8.8',
+    ],
+  },
+  close: {
+    size: 14,
+    strokeWidth: 1.7,
+    paths: ['M4 4l8 8', 'M12 4l-8 8'],
+  },
+  heading: {
+    size: 14,
+    strokeWidth: 1.75,
+    paths: ['M4 3.5v9', 'M12 3.5v9', 'M4 8h8'],
+  },
+  bold: {
+    size: 14,
+    strokeWidth: 1.9,
+    paths: [
+      'M4.8 3.5h4a2.25 2.25 0 0 1 0 4.5h-4V3.5Z',
+      'M4.8 8h4.5a2.25 2.25 0 0 1 0 4.5H4.8V8Z',
+    ],
+  },
+  quote: {
+    size: 14,
+    strokeWidth: 1.65,
+    paths: ['M3.4 3.6v8.8', 'M6.8 5.2h6', 'M6.8 8.2h5.2', 'M6.8 11.2h3.8'],
+  },
+  list: {
+    size: 14,
+    strokeWidth: 1.65,
+    paths: [
+      'M6.4 4.5h6.6',
+      'M6.4 8h6.6',
+      'M6.4 11.5h6.6',
+    ],
+    circles: [
+      { cx: 3.3, cy: 4.5, r: 0.7 },
+      { cx: 3.3, cy: 8, r: 0.7 },
+      { cx: 3.3, cy: 11.5, r: 0.7 },
+    ],
+  },
+  task: {
+    size: 14,
+    strokeWidth: 1.6,
+    paths: [
+      'M3.2 4.7a1.5 1.5 0 0 1 1.5-1.5h6.6a1.5 1.5 0 0 1 1.5 1.5v6.6a1.5 1.5 0 0 1-1.5 1.5H4.7a1.5 1.5 0 0 1-1.5-1.5V4.7Z',
+      'M5.7 8.1 7.3 9.7 10.5 6.4',
+    ],
+  },
+  locationPin: {
+    size: 13,
+    strokeWidth: 1.6,
+    paths: [
+      'M8 13.8s4.4-3.8 4.4-7.1a4.4 4.4 0 1 0-8.8 0C3.6 10 8 13.8 8 13.8Z',
+    ],
+    circles: [{ cx: 8, cy: 6.7, r: 1.4 }],
+  },
+} as const satisfies Record<string, SvgIconSpec>;
+
+type MicroToolId = 'heading' | 'bold' | 'quote' | 'list' | 'task';
 
 export function createCompanionNotesController(
   deps: CompanionNotesDeps,
@@ -212,6 +418,7 @@ export function createCompanionNotesController(
   const storage = deps.storage ?? null;
 
   let open = false;
+  let menuOpen = false;
   let splitRatio = loadCompanionSplitRatio(storage);
   let activeBook: CompanionBookContext | null = null;
   let activeTabId: string | null = null;
@@ -222,46 +429,154 @@ export function createCompanionNotesController(
   let userInteractedWithEditor = false;
   let destroyed = false;
 
-  // ── 构建伴读右栏 DOM ──────────────────────────────────────────────
+  // 默认与阅读器默认羊皮纸色系保持一致；宿主随时通过 setReaderThemeTone 同步。
+  if (deps.pane.dataset.companionTone === undefined) {
+    deps.pane.dataset.companionTone = 'sepia';
+  }
+  if (deps.resizer.dataset.companionTone === undefined) {
+    deps.resizer.dataset.companionTone = deps.pane.dataset.companionTone;
+  }
+
+  // ── 1. 44px 极简工作室顶栏 ──────────────────────────────────────────
   const header = doc.createElement('div');
   header.className = 'lightink-companion-header';
 
-  const selectWrap = doc.createElement('div');
-  selectWrap.className = 'lightink-companion-select-wrap';
+  const switcher = doc.createElement('div');
+  switcher.className = 'lightink-companion-switcher';
+
+  const switcherBtn = doc.createElement('button');
+  switcherBtn.type = 'button';
+  switcherBtn.className = 'lightink-companion-switcher-btn';
+  switcherBtn.dataset.companionAction = 'switch-note';
+  switcherBtn.setAttribute('aria-haspopup', 'menu');
+  switcherBtn.setAttribute('aria-expanded', 'false');
+
+  const switcherIcon = createSvgIcon(doc, ICONS.notebook, 'lightink-companion-switcher-icon');
+
+  const switcherTitle = doc.createElement('span');
+  switcherTitle.className = 'lightink-companion-switcher-title';
 
   const dirtyDot = doc.createElement('span');
   dirtyDot.className = 'lightink-companion-dirty-dot';
   dirtyDot.hidden = true;
   dirtyDot.setAttribute('aria-hidden', 'true');
 
-  const noteSelect = doc.createElement('select');
-  noteSelect.className = 'lightink-companion-note-select';
+  const switcherChevron = createSvgIcon(
+    doc,
+    ICONS.chevronDown,
+    'lightink-companion-switcher-chevron',
+  );
 
-  selectWrap.append(dirtyDot, noteSelect);
+  switcherBtn.append(switcherIcon, switcherTitle, dirtyDot, switcherChevron);
+
+  const switcherMenu = doc.createElement('div');
+  switcherMenu.className = 'lightink-companion-menu';
+  switcherMenu.setAttribute('role', 'menu');
+  switcherMenu.hidden = true;
+
+  switcher.append(switcherBtn, switcherMenu);
 
   const actions = doc.createElement('div');
   actions.className = 'lightink-companion-actions';
 
-  const fullEditorBtn = doc.createElement('button');
-  fullEditorBtn.type = 'button';
-  fullEditorBtn.className = 'lightink-companion-btn lightink-companion-btn--full';
-  fullEditorBtn.dataset.companionAction = 'open-full';
+  const saveBtn = doc.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'lightink-companion-icon-btn lightink-companion-icon-btn--save';
+  saveBtn.dataset.companionAction = 'save';
+  saveBtn.appendChild(createSvgIcon(doc, ICONS.save));
+
+  const expandBtn = doc.createElement('button');
+  expandBtn.type = 'button';
+  expandBtn.className = 'lightink-companion-icon-btn lightink-companion-icon-btn--expand';
+  expandBtn.dataset.companionAction = 'expand';
+  expandBtn.appendChild(createSvgIcon(doc, ICONS.expand));
 
   const closeBtn = doc.createElement('button');
   closeBtn.type = 'button';
-  closeBtn.className = 'lightink-companion-btn lightink-companion-btn--close';
+  closeBtn.className = 'lightink-companion-icon-btn lightink-companion-icon-btn--close';
   closeBtn.dataset.companionAction = 'close';
-  closeBtn.textContent = '×';
+  closeBtn.appendChild(createSvgIcon(doc, ICONS.close));
 
-  actions.append(fullEditorBtn, closeBtn);
-  header.append(selectWrap, actions);
+  actions.append(saveBtn, expandBtn, closeBtn);
+  header.append(switcher, actions);
 
+  // ── 2. 36px 实用阅读笔记微工具栏 + 实时字数 ──────────────────────────
+  const toolbar = doc.createElement('div');
+  toolbar.className = 'lightink-companion-toolbar';
+  toolbar.setAttribute('role', 'toolbar');
+
+  const toolbarGroup = doc.createElement('div');
+  toolbarGroup.className = 'lightink-companion-toolbar-group';
+
+  const makeToolBtn = (tool: MicroToolId, icon: SvgIconSpec): HTMLButtonElement => {
+    const btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.className = 'lightink-companion-tool-btn';
+    btn.dataset.companionTool = tool;
+    btn.appendChild(createSvgIcon(doc, icon));
+    // 防止点击格式工具按钮时先抢走 ProseMirror 选区焦点（确保加粗能作用于已选文字）。
+    btn.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+    });
+    return btn;
+  };
+
+  const headingBtn = makeToolBtn('heading', ICONS.heading);
+  const boldBtn = makeToolBtn('bold', ICONS.bold);
+  const quoteBtn = makeToolBtn('quote', ICONS.quote);
+  const listBtn = makeToolBtn('list', ICONS.list);
+  const taskBtn = makeToolBtn('task', ICONS.task);
+
+  const toolbarDivider = doc.createElement('span');
+  toolbarDivider.className = 'lightink-companion-toolbar-divider';
+  toolbarDivider.setAttribute('aria-hidden', 'true');
+
+  const locationBtn = doc.createElement('button');
+  locationBtn.type = 'button';
+  locationBtn.className = 'lightink-companion-location-btn';
+  locationBtn.dataset.companionAction = 'insert-location';
+  const locationLabelEl = doc.createElement('span');
+  locationLabelEl.className = 'lightink-companion-location-label';
+  locationBtn.append(
+    createSvgIcon(doc, ICONS.locationPin, 'lightink-companion-location-icon'),
+    locationLabelEl,
+  );
+  locationBtn.addEventListener('mousedown', (event) => {
+    event.preventDefault();
+  });
+
+  toolbarGroup.append(
+    headingBtn,
+    boldBtn,
+    quoteBtn,
+    listBtn,
+    taskBtn,
+    toolbarDivider,
+    locationBtn,
+  );
+
+  const wordCountEl = doc.createElement('span');
+  wordCountEl.className = 'lightink-companion-wordcount';
+  wordCountEl.setAttribute('aria-live', 'polite');
+
+  toolbar.append(toolbarGroup, wordCountEl);
+
+  // ── 3. 编辑画布 + 温和空态写作引导 ───────────────────────────────────
   const editorScroll = doc.createElement('div');
   editorScroll.className = 'lightink-companion-editor-scroll';
 
+  const editorCanvas = doc.createElement('div');
+  editorCanvas.className = 'lightink-companion-editor-canvas';
+
+  const placeholderEl = doc.createElement('div');
+  placeholderEl.className = 'lightink-companion-placeholder';
+  placeholderEl.setAttribute('aria-hidden', 'true');
+
   const editorHost = doc.createElement('div');
   editorHost.className = 'lightink-companion-editor-host';
-  editorScroll.appendChild(editorHost);
+
+  editorCanvas.append(placeholderEl, editorHost);
+  editorScroll.appendChild(editorCanvas);
 
   const markEditorInteracted = (): void => {
     userInteractedWithEditor = true;
@@ -269,11 +584,47 @@ export function createCompanionNotesController(
   editorHost.addEventListener('pointerdown', markEditorInteracted);
   editorHost.addEventListener('keydown', markEditorInteracted);
 
-  deps.pane.replaceChildren(header, editorScroll);
+  const onCanvasBlankClick = (event: MouseEvent): void => {
+    if (event.target === editorScroll || event.target === editorCanvas) {
+      userInteractedWithEditor = true;
+      editor?.focus();
+    }
+  };
+  editorScroll.addEventListener('click', onCanvasBlankClick);
+
+  deps.pane.replaceChildren(header, toolbar, editorScroll);
   deps.resizer.tabIndex = 0;
 
   const viewportWidth = (): number =>
     Number.isFinite(win.innerWidth) ? win.innerWidth : COMPANION_MIN_WINDOW_WIDTH;
+
+  const currentMarkdown = (): string => {
+    if (editor !== null) {
+      try {
+        return editor.getMarkdown();
+      } catch {
+        return '';
+      }
+    }
+    const active = deps.listMarkdownTabs().find((t) => t.id === activeTabId);
+    return active?.markdown ?? '';
+  };
+
+  const formatWordCount = (count: number): string => {
+    const l = deps.labels();
+    if (l.wordCount !== undefined) {
+      return l.wordCount(count);
+    }
+    return `${count} 字`;
+  };
+
+  const syncCanvasMeta = (markdownOverride?: string): void => {
+    const md = markdownOverride ?? currentMarkdown();
+    const isEmpty = md.trim() === '';
+    placeholderEl.hidden = !isEmpty;
+    editorCanvas.classList.toggle('is-empty', isEmpty);
+    wordCountEl.textContent = formatWordCount(countCompanionWords(md));
+  };
 
   const applySplitLayout = (): void => {
     const pct = (splitRatio * 100).toFixed(2);
@@ -284,66 +635,221 @@ export function createCompanionNotesController(
     deps.resizer.setAttribute('aria-valuemax', String(Math.round(COMPANION_MAX_SPLIT_RATIO * 100)));
   };
 
+  const setMenuOpen = (nextOpen: boolean, restoreFocus = false): void => {
+    if (menuOpen === nextOpen) return;
+    menuOpen = nextOpen;
+    switcherMenu.hidden = !nextOpen;
+    switcherBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    switcher.classList.toggle('is-open', nextOpen);
+    if (restoreFocus) {
+      switcherBtn.focus();
+    }
+  };
+
+  const updateSaveButtonState = (dirty: boolean): void => {
+    const l = deps.labels();
+    const saveText = dirty
+      ? (l.save ?? '保存笔记')
+      : (l.saved ?? l.save ?? '已保存');
+    saveBtn.classList.toggle('is-dirty', dirty);
+    saveBtn.title = saveText;
+    saveBtn.setAttribute('aria-label', saveText);
+  };
+
   const applyLabels = (): void => {
     const l = deps.labels();
     deps.pane.setAttribute('aria-label', l.title);
-    noteSelect.setAttribute('aria-label', l.selectNote);
-    fullEditorBtn.textContent = l.openFullEditor;
-    fullEditorBtn.title = l.openFullEditor;
-    fullEditorBtn.setAttribute('aria-label', l.openFullEditor);
+    switcherBtn.setAttribute('aria-label', l.selectNote);
+    switcherMenu.setAttribute('aria-label', l.selectNote);
+    expandBtn.title = l.openFullEditor;
+    expandBtn.setAttribute('aria-label', l.openFullEditor);
     closeBtn.title = l.close;
     closeBtn.setAttribute('aria-label', l.close);
     dirtyDot.title = l.unsaved;
     deps.resizer.title = l.resize;
     deps.resizer.setAttribute('aria-label', l.resize);
+
+    toolbar.setAttribute('aria-label', l.toolbar ?? l.title);
+    const headingLabel = l.toolHeading ?? '插入标题';
+    headingBtn.title = headingLabel;
+    headingBtn.setAttribute('aria-label', headingLabel);
+
+    const boldLabel = l.toolBold ?? '加粗';
+    boldBtn.title = boldLabel;
+    boldBtn.setAttribute('aria-label', boldLabel);
+
+    const quoteLabel = l.toolQuote ?? '插入引用块';
+    quoteBtn.title = quoteLabel;
+    quoteBtn.setAttribute('aria-label', quoteLabel);
+
+    const listLabel = l.toolList ?? '插入无序列表';
+    listBtn.title = listLabel;
+    listBtn.setAttribute('aria-label', listLabel);
+
+    const taskLabel = l.toolTask ?? '插入任务清单';
+    taskBtn.title = taskLabel;
+    taskBtn.setAttribute('aria-label', taskLabel);
+
+    const locText = l.insertLocation ?? '标记位置';
+    const locTitle = l.insertLocationTitle ?? locText;
+    locationLabelEl.textContent = locText;
+    locationBtn.title = locTitle;
+    locationBtn.setAttribute('aria-label', locTitle);
+
+    placeholderEl.textContent =
+      l.emptyPlaceholder ?? '记录阅读想法，或在左侧划选文字点击「插入引用」…';
+
+    const activeTab = deps.listMarkdownTabs().find((t) => t.id === activeTabId) ?? null;
+    updateSaveButtonState(activeTab?.dirty === true);
+    syncCanvasMeta();
+  };
+
+  const createNewNoteForActiveBook = (): void => {
+    if (activeBook === null) return;
+    const cleanTitle = sanitizeCompanionBookTitle(activeBook.bookTitle);
+    const baseTitle = deps.labels().noteTitle(cleanTitle);
+    const existingTitles = new Set(deps.listMarkdownTabs().map((t) => t.title));
+    let nextTitle = baseTitle;
+    let suffix = 2;
+    while (existingTitles.has(nextTitle)) {
+      nextTitle = `${baseTitle} (${suffix})`;
+      suffix += 1;
+    }
+    void deps.createNoteTab(nextTitle).then((tab) => bindTab(tab));
+  };
+
+  const renderSwitcherMenu = (tabs: readonly CompanionNoteTabInfo[]): void => {
+    const l = deps.labels();
+    switcherMenu.replaceChildren();
+
+    for (const tab of tabs) {
+      const item = doc.createElement('button');
+      item.type = 'button';
+      item.className = 'lightink-companion-menu-item';
+      item.setAttribute('role', 'menuitemradio');
+      const isActive = tab.id === activeTabId;
+      item.setAttribute('aria-checked', isActive ? 'true' : 'false');
+      item.classList.toggle('is-active', isActive);
+      item.dataset.companionNoteId = tab.id;
+
+      const checkSlot = doc.createElement('span');
+      checkSlot.className = 'lightink-companion-menu-check';
+      checkSlot.setAttribute('aria-hidden', 'true');
+      if (isActive) {
+        checkSlot.appendChild(createSvgIcon(doc, ICONS.check));
+      }
+
+      const labelSpan = doc.createElement('span');
+      labelSpan.className = 'lightink-companion-menu-label';
+      labelSpan.textContent = tab.title;
+
+      item.append(checkSlot, labelSpan);
+
+      if (tab.dirty) {
+        const dot = doc.createElement('span');
+        dot.className = 'lightink-companion-menu-dirty';
+        dot.title = l.unsaved;
+        dot.setAttribute('aria-hidden', 'true');
+        item.appendChild(dot);
+      }
+
+      item.addEventListener('click', () => {
+        setMenuOpen(false);
+        if (tab.id !== activeTabId) {
+          void bindTab(tab);
+        }
+      });
+      switcherMenu.appendChild(item);
+    }
+
+    if (tabs.length > 0) {
+      const divider = doc.createElement('div');
+      divider.className = 'lightink-companion-menu-divider';
+      divider.setAttribute('role', 'separator');
+      switcherMenu.appendChild(divider);
+    }
+
+    const newItem = doc.createElement('button');
+    newItem.type = 'button';
+    newItem.className = 'lightink-companion-menu-item lightink-companion-menu-item--action';
+    newItem.setAttribute('role', 'menuitem');
+    newItem.dataset.companionMenuAction = 'new-note';
+    const newIconSlot = doc.createElement('span');
+    newIconSlot.className = 'lightink-companion-menu-check';
+    newIconSlot.appendChild(createSvgIcon(doc, ICONS.plus));
+    const newLabel = doc.createElement('span');
+    newLabel.className = 'lightink-companion-menu-label';
+    newLabel.textContent = l.newNote;
+    newItem.append(newIconSlot, newLabel);
+    newItem.addEventListener('click', () => {
+      setMenuOpen(false);
+      createNewNoteForActiveBook();
+    });
+    switcherMenu.appendChild(newItem);
+
+    if (deps.pickExistingNote !== undefined) {
+      const openItem = doc.createElement('button');
+      openItem.type = 'button';
+      openItem.className = 'lightink-companion-menu-item lightink-companion-menu-item--action';
+      openItem.setAttribute('role', 'menuitem');
+      openItem.dataset.companionMenuAction = 'open-existing';
+      const openIconSlot = doc.createElement('span');
+      openIconSlot.className = 'lightink-companion-menu-check';
+      openIconSlot.appendChild(createSvgIcon(doc, ICONS.folderOpen));
+      const openLabel = doc.createElement('span');
+      openLabel.className = 'lightink-companion-menu-label';
+      openLabel.textContent = l.openExistingNote;
+      openItem.append(openIconSlot, openLabel);
+      openItem.addEventListener('click', () => {
+        setMenuOpen(false);
+        void deps.pickExistingNote?.().then((tab) => {
+          if (tab !== null) {
+            return bindTab(tab);
+          }
+          refreshTabs();
+          return undefined;
+        });
+      });
+      switcherMenu.appendChild(openItem);
+    }
   };
 
   const refreshTabs = (): void => {
     const l = deps.labels();
     const tabs = deps.listMarkdownTabs();
-    noteSelect.replaceChildren();
-
-    for (const tab of tabs) {
-      const opt = doc.createElement('option');
-      opt.value = tab.id;
-      opt.textContent = tab.dirty ? `● ${tab.title}` : tab.title;
-      noteSelect.appendChild(opt);
-    }
-
-    const newOpt = doc.createElement('option');
-    newOpt.value = OPTION_NEW_NOTE;
-    newOpt.textContent = `+ ${l.newNote}`;
-    noteSelect.appendChild(newOpt);
-
-    if (deps.pickExistingNote !== undefined) {
-      const openOpt = doc.createElement('option');
-      openOpt.value = OPTION_OPEN_EXISTING;
-      openOpt.textContent = l.openExistingNote;
-      noteSelect.appendChild(openOpt);
-    }
+    renderSwitcherMenu(tabs);
 
     const currentTab = tabs.find((t) => t.id === activeTabId) ?? null;
     if (currentTab !== null) {
-      noteSelect.value = currentTab.id;
+      switcherTitle.textContent = currentTab.title;
+      switcherBtn.title = currentTab.title;
       dirtyDot.hidden = !currentTab.dirty;
+      updateSaveButtonState(currentTab.dirty);
     } else if (open && activeTabId !== null && !recoveringMissingTab) {
       // Bound tab was closed externally: switch cleanly to fallback tab or close companion.
       const fallback = tabs[0] ?? null;
       activeTabId = null;
       dirtyDot.hidden = true;
+      updateSaveButtonState(false);
       recoveringMissingTab = true;
       if (fallback !== null) {
-        noteSelect.value = fallback.id;
+        switcherTitle.textContent = fallback.title;
+        switcherBtn.title = fallback.title;
         void bindTab(fallback).finally(() => {
           recoveringMissingTab = false;
         });
       } else {
+        switcherTitle.textContent = l.title;
+        switcherBtn.title = l.title;
         void close().finally(() => {
           recoveringMissingTab = false;
         });
       }
     } else {
+      switcherTitle.textContent = l.title;
+      switcherBtn.title = l.title;
       dirtyDot.hidden = true;
+      updateSaveButtonState(false);
     }
   };
 
@@ -391,6 +897,7 @@ export function createCompanionNotesController(
     activeTabId = tab.id;
     rememberBinding(tab);
     refreshTabs();
+    syncCanvasMeta(tab.markdown);
 
     const instance = await deps.mountEditor(editorHost, {
       initialMarkdown: tab.markdown,
@@ -398,12 +905,15 @@ export function createCompanionNotesController(
         if (destroyed || gen !== mountGeneration || activeTabId !== tab.id || syncingFromCompanion) {
           return;
         }
+        let nextMd = '';
         try {
+          nextMd = instance.getMarkdown();
           syncingFromCompanion = true;
-          deps.syncTabMarkdown(tab.id, instance.getMarkdown());
+          deps.syncTabMarkdown(tab.id, nextMd);
         } finally {
           syncingFromCompanion = false;
         }
+        syncCanvasMeta(nextMd);
         refreshTabs();
       },
       onLinkNavigate: deps.onLinkNavigate,
@@ -414,6 +924,7 @@ export function createCompanionNotesController(
       return;
     }
     editor = instance;
+    syncCanvasMeta(instance.getMarkdown());
     refreshTabs();
   };
 
@@ -434,7 +945,8 @@ export function createCompanionNotesController(
         if (reopened !== null) return reopened;
       }
     }
-    const defaultTitle = deps.labels().noteTitle(context.bookTitle);
+    const cleanTitle = sanitizeCompanionBookTitle(context.bookTitle);
+    const defaultTitle = deps.labels().noteTitle(cleanTitle);
     const byTitle = tabs.find((t) => t.title === defaultTitle);
     if (byTitle !== undefined) {
       return byTitle;
@@ -450,6 +962,7 @@ export function createCompanionNotesController(
     if (nextOpen) {
       applySplitLayout();
     } else {
+      setMenuOpen(false);
       deps.pane.style.flex = '';
       deps.pane.style.width = '';
     }
@@ -460,6 +973,7 @@ export function createCompanionNotesController(
       return;
     }
     mountGeneration += 1;
+    setMenuOpen(false);
     flushActiveContentToTab();
     setOpenVisible(false);
     await destroyMountedEditor();
@@ -476,10 +990,13 @@ export function createCompanionNotesController(
       deps.notify(deps.labels().narrowWindow, 'warning');
       return false;
     }
-    activeBook = context;
+    activeBook = {
+      bookId: context.bookId,
+      bookTitle: sanitizeCompanionBookTitle(context.bookTitle),
+    };
     applyLabels();
     setOpenVisible(true);
-    const tab = await resolveOrCreateNoteForBook(context);
+    const tab = await resolveOrCreateNoteForBook(activeBook);
     if (destroyed || !open) {
       return false;
     }
@@ -525,9 +1042,66 @@ export function createCompanionNotesController(
       }
     }
     flushActiveContentToTab();
+    syncCanvasMeta(editor.getMarkdown());
     refreshTabs();
     editor.focus();
     return true;
+  };
+
+  const insertMicroToolSnippet = (tool: MicroToolId): void => {
+    if (!open || editor === null || activeTabId === null) {
+      return;
+    }
+    const l = deps.labels();
+    userInteractedWithEditor = true;
+
+    if (tool === 'bold') {
+      const selectedText = editor.getSelectedText?.() ?? '';
+      if (selectedText.trim() !== '') {
+        editor.toggleMark('strong');
+        flushActiveContentToTab();
+        syncCanvasMeta(editor.getMarkdown());
+        refreshTabs();
+        editor.focus();
+        return;
+      }
+      const boldText = `**${l.boldPlaceholder ?? '重点'}**`;
+      if (!editor.insertMarkdown(boldText)) {
+        const current = editor.getMarkdown();
+        const sep = current.trim() === '' ? '' : '\n\n';
+        editor.setMarkdown(`${current.trimEnd()}${sep}${boldText}`);
+      }
+      flushActiveContentToTab();
+      syncCanvasMeta(editor.getMarkdown());
+      refreshTabs();
+      editor.focus();
+      return;
+    }
+
+    let snippet: string;
+    if (tool === 'heading') {
+      snippet = '## ';
+    } else if (tool === 'quote') {
+      snippet = '> ';
+    } else if (tool === 'list') {
+      snippet = '- ';
+    } else {
+      snippet = `- [ ] ${l.taskPlaceholder ?? '待办'}`;
+    }
+
+    const current = editor.getMarkdown();
+    const sel = editor.getSelection();
+    const atDefaultInitialCaret = sel === null || (sel.empty && sel.from <= 1);
+    if (current.trim() !== '' && atDefaultInitialCaret) {
+      editor.setMarkdown(`${current.trimEnd()}\n\n${snippet}`);
+    } else if (!editor.insertMarkdown(snippet)) {
+      const sep = current.trim() === '' ? '' : '\n\n';
+      editor.setMarkdown(`${current.trimEnd()}${sep}${snippet}`);
+    }
+    flushActiveContentToTab();
+    syncCanvasMeta(editor.getMarkdown());
+    refreshTabs();
+    editor.focus();
   };
 
   const reloadActiveTabContent = (markdown: string): boolean => {
@@ -535,6 +1109,7 @@ export function createCompanionNotesController(
       return false;
     }
     if (editor.getMarkdown() === markdown) {
+      syncCanvasMeta(markdown);
       refreshTabs();
       return false;
     }
@@ -545,44 +1120,85 @@ export function createCompanionNotesController(
       syncingFromCompanion = false;
     }
     userInteractedWithEditor = false;
+    syncCanvasMeta(markdown);
     refreshTabs();
     return true;
   };
 
-  // ── 头部交互 ─────────────────────────────────────────────────────
-  noteSelect.addEventListener('change', () => {
-    const selected = noteSelect.value;
-    if (selected === OPTION_NEW_NOTE) {
-      if (activeBook === null) return;
-      const baseTitle = deps.labels().noteTitle(activeBook.bookTitle);
-      const existingTitles = new Set(deps.listMarkdownTabs().map((t) => t.title));
-      let nextTitle = baseTitle;
-      let suffix = 2;
-      while (existingTitles.has(nextTitle)) {
-        nextTitle = `${baseTitle} (${suffix})`;
-        suffix += 1;
+  const setReaderThemeTone = (tone: CompanionReaderThemeTone): void => {
+    deps.pane.dataset.companionTone = tone;
+    deps.resizer.dataset.companionTone = tone;
+  };
+
+  // ── 顶栏 & 自定义菜单交互 ───────────────────────────────────────────
+  switcherBtn.addEventListener('click', () => {
+    const next = !menuOpen;
+    if (next) {
+      renderSwitcherMenu(deps.listMarkdownTabs());
+    }
+    setMenuOpen(next);
+  });
+
+  switcherBtn.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
+      if (!menuOpen && event.key === 'ArrowDown') {
+        event.preventDefault();
+        renderSwitcherMenu(deps.listMarkdownTabs());
+        setMenuOpen(true);
+        switcherMenu.querySelector<HTMLButtonElement>('button')?.focus();
       }
-      void deps.createNoteTab(nextTitle).then((tab) => bindTab(tab));
-      return;
-    }
-    if (selected === OPTION_OPEN_EXISTING) {
-      if (deps.pickExistingNote === undefined) return;
-      void deps.pickExistingNote().then((tab) => {
-        if (tab !== null) {
-          return bindTab(tab);
-        }
-        refreshTabs();
-        return undefined;
-      });
-      return;
-    }
-    const target = deps.listMarkdownTabs().find((t) => t.id === selected);
-    if (target !== undefined) {
-      void bindTab(target);
+    } else if (event.key === 'Escape' && menuOpen) {
+      event.preventDefault();
+      setMenuOpen(false);
     }
   });
 
-  fullEditorBtn.addEventListener('click', () => {
+  switcherMenu.addEventListener('keydown', (event) => {
+    const items = Array.from(switcherMenu.querySelectorAll<HTMLButtonElement>('button'));
+    if (items.length === 0) return;
+    const currentIndex = items.indexOf(doc.activeElement as HTMLButtonElement);
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setMenuOpen(false, true);
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      const next = items[(currentIndex + 1 + items.length) % items.length];
+      next?.focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      const prev = items[(currentIndex - 1 + items.length) % items.length];
+      prev?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      items[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  });
+
+  const onDocumentPointerDown = (event: PointerEvent): void => {
+    if (!menuOpen) return;
+    const target = event.target as Node | null;
+    if (target !== null && switcher.contains(target)) {
+      return;
+    }
+    setMenuOpen(false);
+  };
+  doc.addEventListener('pointerdown', onDocumentPointerDown);
+
+  saveBtn.addEventListener('click', () => {
+    const targetId = activeTabId;
+    if (targetId === null) return;
+    flushActiveContentToTab();
+    if (deps.onSaveTab !== undefined) {
+      void Promise.resolve(deps.onSaveTab(targetId)).finally(() => {
+        refreshTabs();
+      });
+    }
+  });
+
+  expandBtn.addEventListener('click', () => {
     const targetId = activeTabId;
     if (targetId === null) return;
     flushActiveContentToTab();
@@ -593,6 +1209,25 @@ export function createCompanionNotesController(
 
   closeBtn.addEventListener('click', () => {
     void close();
+  });
+
+  // ── 微工具栏交互 ────────────────────────────────────────────────────
+  headingBtn.addEventListener('click', () => insertMicroToolSnippet('heading'));
+  boldBtn.addEventListener('click', () => insertMicroToolSnippet('bold'));
+  quoteBtn.addEventListener('click', () => insertMicroToolSnippet('quote'));
+  listBtn.addEventListener('click', () => insertMicroToolSnippet('list'));
+  taskBtn.addEventListener('click', () => insertMicroToolSnippet('task'));
+
+  locationBtn.addEventListener('click', () => {
+    if (!open || editor === null || activeTabId === null || deps.onInsertCurrentLocation === undefined) {
+      return;
+    }
+    void Promise.resolve(deps.onInsertCurrentLocation()).then((snippet) => {
+      if (destroyed || !open || snippet === null || snippet.trim() === '') {
+        return;
+      }
+      insertQuote(snippet);
+    });
   });
 
   // ── 拖拽调节宽度比例 ─────────────────────────────────────────────
@@ -677,6 +1312,7 @@ export function createCompanionNotesController(
     getActiveBookId: () => activeBook?.bookId ?? null,
     getSplitRatio: () => splitRatio,
     setSplitRatio,
+    setReaderThemeTone,
     openForBook,
     toggleForBook,
     close,
@@ -690,6 +1326,8 @@ export function createCompanionNotesController(
     handleWindowResize,
     destroy: async () => {
       destroyed = true;
+      doc.removeEventListener('pointerdown', onDocumentPointerDown);
+      editorScroll.removeEventListener('click', onCanvasBlankClick);
       editorHost.removeEventListener('pointerdown', markEditorInteracted);
       editorHost.removeEventListener('keydown', markEditorInteracted);
       win.removeEventListener('resize', handleWindowResize as EventListener);

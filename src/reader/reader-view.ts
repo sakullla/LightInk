@@ -320,8 +320,51 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
   ctx.root.addEventListener('keydown', noteReadingActivity);
   // 分页滚轮提到窗口级（main.ts，与 Markdown R1 同源）：大纲/chrome/空白区
   // 悬停也翻正文。章节 iframe 内事件到不了宿主，仍由 flow-renderer 转发。
+  // R8：文档级快捷键 F（非输入态、无修饰键、无模态/伴读焦点）在点击沉浸按钮失焦后仍可随时切回顶底栏。
+  const onDocumentImmersiveKey = (event: KeyboardEvent): void => {
+    if (
+      ctx.destroyed ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      (event.key !== 'f' && event.key !== 'F')
+    ) {
+      return;
+    }
+    if (!ctx.sessionAnnotation.tabActive() || !ctx.root.isConnected) {
+      return;
+    }
+    // 书架或独立编辑器遮盖阅读器时不抢占 F 键。
+    const appRoot = document.getElementById('app');
+    if (appRoot !== null && !appRoot.classList.contains('is-workspace-reader')) {
+      return;
+    }
+    if (
+      hasActiveModalOverlay(document) ||
+      isApplicationModalTarget(event.target) ||
+      pagingShouldIgnoreTarget(event.target)
+    ) {
+      return;
+    }
+    if (
+      event.target instanceof Element &&
+      event.target.closest('#lightink-companion-pane') !== null
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (ctx.cbzHandle !== null) {
+      ctx.cbzHandle.toggleChrome?.();
+    } else {
+      ctx.readerChrome?.toggle();
+      ctx.chrome.syncChromeRevealAttr();
+    }
+  };
   if (typeof document !== 'undefined') {
     document.addEventListener('keydown', ctx.chrome.onDocumentEscapeCapture, true);
+    document.addEventListener('keydown', onDocumentImmersiveKey);
   }
   if (typeof document !== 'undefined') {
     document.addEventListener('lightink:font-scale', ctx.zoom.onFontScaleChange);
@@ -400,6 +443,7 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
     }
     // R8：快捷键 F（非输入态、无修饰键）显式切换沉浸阅读模式（文本 / PDF / 漫画统一）。
     if (
+      !event.defaultPrevented &&
       !event.isComposing &&
       !event.ctrlKey &&
       !event.metaKey &&
@@ -700,6 +744,7 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange);
         document.removeEventListener('keydown', ctx.chrome.onDocumentEscapeCapture, true);
+        document.removeEventListener('keydown', onDocumentImmersiveKey);
         document.removeEventListener('lightink:font-scale', ctx.zoom.onFontScaleChange);
         document.removeEventListener('lightink:pdf-user-zoom', ctx.zoom.onPdfUserZoom);
         document.removeEventListener('lightink:theme-change', ctx.chrome.onThemeChange);

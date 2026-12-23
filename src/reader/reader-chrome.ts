@@ -632,26 +632,33 @@ export function createReaderChrome(
 
   const ACTION_ICON_SHAPES: Partial<Record<string, readonly ActionIconShape[]>> = {
     backToShelf: [
-      { kind: 'path', d: 'M14.7 5.3 8 12l6.7 6.7 1.4-1.4L10.8 12l5.3-5.3z' },
+      { kind: 'path', d: 'M19 12H5' },
+      { kind: 'path', d: 'M11.5 5.5 5 12l6.5 6.5' },
     ],
     toc: [
-      { kind: 'path', d: 'M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z' },
+      { kind: 'path', d: 'M4 7h16' },
+      { kind: 'path', d: 'M4 12h13' },
+      { kind: 'path', d: 'M4 17h10' },
     ],
     typography: [
-      { kind: 'path', d: 'M5 6h14v2H13v12h-2V8H5z' },
+      { kind: 'path', d: 'M4 6.5h11' },
+      { kind: 'path', d: 'M9.5 6.5V19' },
+      { kind: 'path', d: 'M14.5 11.5h6' },
+      { kind: 'path', d: 'M17.5 11.5V19' },
     ],
     bookmark: [
-      { kind: 'path', d: 'M6 3h12v18l-6-4.5L6 21V3zm2 2v12.8l4-3 4 3V5H8z' },
+      { kind: 'path', d: 'M6.5 4.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1V20l-5.5-3.8L6.5 20V4.5Z' },
     ],
     search: [
-      { kind: 'circle', cx: 11, cy: 11, r: 6 },
+      { kind: 'circle', cx: 11, cy: 11, r: 6.5 },
       { kind: 'path', d: 'M16 16 20.5 20.5' },
     ],
     assistant: [
-      { kind: 'path', d: 'm12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z' },
+      { kind: 'path', d: 'm12 3.5 2.1 6.4L20.5 12l-6.4 2.1L12 20.5l-2.1-6.4L3.5 12l6.4-2.1Z' },
     ],
     companion: [
-      { kind: 'path', d: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm8 2v10' },
+      { kind: 'path', d: 'M4.5 5.5A1.5 1.5 0 0 1 6 4h12a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 18 20H6a1.5 1.5 0 0 1-1.5-1.5v-13Z' },
+      { kind: 'path', d: 'M13.5 4v16' },
     ],
     settings: [
       { kind: 'circle', cx: 12, cy: 12, r: 3 },
@@ -661,7 +668,7 @@ export function createReaderChrome(
       },
     ],
     immersive: [
-      { kind: 'path', d: 'M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4' },
+      { kind: 'path', d: 'M4.5 9V5.5H8M19.5 9V5.5H16M4.5 15v3.5H8M19.5 15v3.5H16' },
     ],
   };
 
@@ -1184,6 +1191,10 @@ export function createReaderChrome(
     }
     if (revealed) {
       revealed = false;
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && element.contains(focused)) {
+        focused.blur();
+      }
       syncDom();
     }
   };

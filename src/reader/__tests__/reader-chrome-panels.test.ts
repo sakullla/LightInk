@@ -1069,37 +1069,28 @@ describe('reader chrome panels', () => {
     }
     expect(panel.querySelectorAll('.lightink-reader-theme-swatch')).toHaveLength(4);
     expect(panel.querySelectorAll('.lightink-reader-theme-page')).toHaveLength(4);
-    expect(panel.querySelector('.lightink-reader-theme-page')?.querySelectorAll('i')).toHaveLength(3);
-    expect(panel.querySelector('.lightink-reader-theme-swatch-name')?.textContent).toBe('白纸');
+    expect(panel.querySelector('.lightink-reader-theme-specimen')?.textContent).toBe('Aa');
+    expect(panel.querySelector('.lightink-reader-theme-swatch-name')?.textContent).toBe('宣纸白');
     expect(panel.querySelector('.lightink-reader-type-preview')).not.toBeNull();
     expect(panel.querySelector('.lightink-reader-type-hero-sample')?.textContent).toBe(
       '春江潮水连海平，海上明月共潮生。',
     );
-    expect(panel.querySelector('.lightink-reader-type-step-mark')?.textContent).toBe('100%');
+    expect(panel.querySelector('.lightink-reader-type-step-mark')?.textContent).toBe('16px');
     expect(panel.querySelector('.lightink-reader-type-size-track')).not.toBeNull();
+    expect(panel.querySelector('.lightink-reader-type-quick')).toBeNull();
     expect(panel.querySelectorAll('.lightink-reader-type-font')).toHaveLength(4);
     expect(panel.querySelectorAll('.lightink-reader-type-font-glyph')).toHaveLength(4);
     expect(panel.querySelector('.lightink-reader-type-font-glyph')?.textContent).toBe('汉');
-    // 字族分段控件段序（ui-redesign §3.5 v3）：body / serif / mono 一等三段，
-    // sans 殿后；衬线按钮直接以 READER_FONT_FAMILY_PRESETS.serif 渲染预览。
+    // 字族分段控件段序：原文 / 宋体 / 黑体 / 等宽。
     expect(
       [...panel.querySelectorAll<HTMLButtonElement>('.lightink-reader-type-font')].map(
         (button) => button.dataset.fontPreset,
       ),
-    ).toEqual(['body', 'serif', 'mono', 'sans']);
+    ).toEqual(['body', 'serif', 'sans', 'mono']);
     const serifButton = panel.querySelector<HTMLButtonElement>(
       '[data-font-preset="serif"]',
     )!;
     expect(serifButton.style.fontFamily).toBe(READER_FONT_FAMILY_PRESETS.serif);
-    // 快捷字号档：15 / 16 / 17px，默认 16px 段激活。
-    expect(
-      [...panel.querySelectorAll('.lightink-reader-type-quick-step')].map(
-        (button) => button.textContent,
-      ),
-    ).toEqual(['15px', '16px', '17px']);
-    expect(
-      panel.querySelector('.lightink-reader-type-quick-step.is-active')?.textContent,
-    ).toBe('16px');
     expect(panel.querySelectorAll('.lightink-reader-type-mode')).toHaveLength(2);
     expect(panel.querySelectorAll('.lightink-reader-type-slider')).toHaveLength(2);
     expect(
@@ -1116,9 +1107,12 @@ describe('reader chrome panels', () => {
     );
     scroll!.click();
     expect(onLayout).toHaveBeenCalledWith('scroll');
-    expect(panel.querySelectorAll('.lightink-reader-type-glyph--spacing')).toHaveLength(4);
-    expect(panel.querySelectorAll('.lightink-reader-type-glyph--measure')).toHaveLength(5);
-    expect(panel.querySelectorAll('.lightink-reader-type-value')).toHaveLength(2);
+    expect(
+      panel.querySelectorAll('[data-type-section="spacing"] .lightink-reader-type-tick'),
+    ).toHaveLength(4);
+    expect(
+      panel.querySelectorAll('[data-type-section="measure"] .lightink-reader-type-tick'),
+    ).toHaveLength(5);
     expect(panel.textContent).not.toContain('✓');
     expect(panel.getAttribute('aria-modal')).toBe('true');
   });
@@ -1297,7 +1291,7 @@ describe('reader chrome panels', () => {
       /\.is-touch-sheet\s+\.lightink-reader-type-step\s*\{[^}]*min-height:\s*44px/,
     );
     expect(css).toMatch(
-      /\.is-touch-sheet\s+\.lightink-reader-type-quick-step\s*\{[^}]*min-height:\s*44px/,
+      /\.is-touch-sheet\s+\.lightink-reader-type-switch\s*\{[^}]*width:\s*44px/,
     );
   });
 

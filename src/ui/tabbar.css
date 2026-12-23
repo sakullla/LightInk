@@ -11,6 +11,11 @@
 /* 标签栏横向滚动溢出边缘渐隐提示（纯 CSS local/scroll 阴影，未溢出时自动隐去）。 */
 #lightink-tabbar {
   --lightink-tabbar-bg: var(--lightink-surface-base, var(--lightink-bg-sunken));
+  height: 36px;
+  min-height: 36px;
+  padding: 3px 10px;
+  gap: 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 78%, transparent);
   background-color: var(--lightink-tabbar-bg);
   background-image:
     linear-gradient(to right, var(--lightink-tabbar-bg) 35%, transparent),
@@ -23,14 +28,44 @@
   background-attachment: local, local, scroll, scroll;
 }
 
-.lightink-tab.active {
+.lightink-tab {
+  position: relative;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: var(--lightink-radius-control, 8px);
+  background: transparent;
+  color: var(--lightink-muted);
+}
+
+.lightink-tab:hover {
+  border-color: color-mix(in srgb, var(--lightink-border) 55%, transparent);
+  background: color-mix(in srgb, var(--lightink-bg-elevated) 55%, transparent);
+  color: var(--lightink-fg);
+}
+
+/* 优雅纸卡激活态：纯洁纸面 + 1px 细边 + 微浮阴影 + 细腻底缘强调线，绝不画粗蓝外框。 */
+.lightink-tab.active,
+.lightink-tab.is-active {
+  border: 1px solid color-mix(in srgb, var(--lightink-border) 92%, transparent);
   background: var(--lightink-surface-paper, var(--lightink-bg-elevated));
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 8%, transparent);
+  box-shadow:
+    0 1px 3px rgba(20, 18, 15, 0.06),
+    inset 0 -2px 0 color-mix(in srgb, var(--lightink-accent) 72%, transparent);
+  color: var(--lightink-fg-strong, var(--lightink-fg));
 }
 
 .lightink-tab-button {
-  min-height: 32px;
+  min-height: 28px;
+  padding: 4px 0 4px 11px;
   gap: 6px;
+  border-radius: var(--lightink-radius-control, 8px);
+}
+
+/* 克制圆角键盘聚焦环：避免点击/切页后出现刺眼粗蓝矩形框。 */
+.lightink-tab-button:focus-visible,
+.lightink-tab-close:focus-visible {
+  outline: 1.5px solid color-mix(in srgb, var(--lightink-accent) 55%, transparent);
+  outline-offset: -2px;
 }
 
 /* 桌面端收窄关闭按钮外扩热区，防止跨入相邻标签引起误关；触屏保留 44px 热区。 */
@@ -38,8 +73,9 @@ html:not([data-android]):not([data-touch-primary]) .lightink-tab-close::after {
   inset: -3px -2px;
 }
 
-.lightink-tab.active .lightink-tab-label {
-  font-weight: 650;
+.lightink-tab.active .lightink-tab-label,
+.lightink-tab.is-active .lightink-tab-label {
+  font-weight: 600;
 }
 
 /* 脏标双态：未保存实心 warning 点；已存不渲染（app-shell.renderTabBar）。 */

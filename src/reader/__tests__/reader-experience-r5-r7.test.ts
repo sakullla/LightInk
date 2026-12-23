@@ -40,7 +40,11 @@ describe('R5 text reader typography, publisher normalization & TOC bar', () => {
 
     panel.querySelector<HTMLButtonElement>('[data-paragraph-spacing="relaxed"]')!.click();
     panel.querySelector<HTMLButtonElement>('[data-text-align="justify"]')!.click();
-    panel.querySelector<HTMLButtonElement>('[data-text-indent="true"]')!.click();
+    const indentSwitch = panel.querySelector<HTMLButtonElement>(
+      '[data-type-section="text-indent"] [role="switch"]',
+    )!;
+    expect(indentSwitch.getAttribute('aria-checked')).toBe('false');
+    indentSwitch.click();
     panel.querySelector<HTMLButtonElement>('[data-page-margin="wide"]')!.click();
 
     expect(onTypography).toHaveBeenCalledWith({ paragraphSpacing: 'relaxed' });
@@ -76,16 +80,13 @@ describe('R5 text reader typography, publisher normalization & TOC bar', () => {
     expect(flow).toContain('h1, h2, h3, h4, h5, h6');
   });
 
-  it('preserves R5 paper layering and scroll sheet page-margin variable without later overrides in reader.css', () => {
+  it('renders full-bleed editorial paper canvas without floating card borders while preserving scroll page-margin variable', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/reader/reader.css'), 'utf-8');
     expect(css).toMatch(
-      /\.lightink-reader\[data-reading-layout='scroll'\] \.lightink-reader-chapter\s*\{[^}]*padding:\s*1\.75rem var\(--lightink-reader-sheet-pad-x\) 2\.25rem;/,
+      /\.lightink-reader\[data-reading-layout='scroll'\] \.lightink-reader-chapter\s*\{[^}]*padding:\s*1\.25rem var\(--lightink-reader-sheet-pad-x\) 2rem;[^}]*border:\s*none;[^}]*border-radius:\s*0;[^}]*box-shadow:\s*none;/,
     );
-    expect(css).not.toMatch(
-      /\.lightink-reader\[data-reading-layout='scroll'\] \.lightink-reader-chapter\s*\{[^}]*(?:padding:\s*20px 12px 32px|background:\s*transparent|border:\s*0)/,
-    );
-    expect(css).not.toMatch(
-      /\.lightink-reader:not\(\[data-reading-layout='scroll'\]\) \.lightink-reader-chapter\.is-active\s*\{[^}]*(?:background:\s*transparent|border:\s*0|box-shadow:\s*none)/,
+    expect(css).toMatch(
+      /\.lightink-reader:not\(\[data-reading-layout='scroll'\]\) \.lightink-reader-chapter\.is-active\s*\{[^}]*background:\s*var\(--lightink-conceal-page-background,\s*var\(--lightink-bg\)\);[^}]*border:\s*none;[^}]*border-radius:\s*0;[^}]*box-shadow:\s*none;/,
     );
   });
 });

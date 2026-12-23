@@ -681,7 +681,7 @@ describe('createAppShell immersive chrome', () => {
     expect(shelfRes.surface).toBe('shelf');
     expect(shelfRes.colorScheme).toBe('dark');
     expect(shelfRes.dataTheme).toBe('dark');
-    expect(shelfRes.backgroundColor).toBe('#1a1715');
+    expect(shelfRes.backgroundColor).toBe('#161619');
 
     map.set('lightink.general.prefs', JSON.stringify({ startupSurface: 'editor' }));
     const editorRes = resolveStartupPreflight(storage);

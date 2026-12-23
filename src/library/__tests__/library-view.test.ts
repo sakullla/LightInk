@@ -9038,9 +9038,9 @@ describe('LibraryView home visual system (R2)', () => {
     const overlay = document.createElement('div');
     adoptLibraryOverlayTheme(overlay, root);
     expect(overlay.dataset.libraryTheme).toBe('gallery');
-    expect(overlay.style.getPropertyValue('--lightink-accent-ink').toLowerCase()).toBe('#163e6c');
-    expect(overlay.style.getPropertyValue('--lightink-border-strong').toLowerCase()).toBe('#c5cedb');
-    expect(overlay.style.getPropertyValue('--lightink-shadow-strong')).toContain('rgba(17, 21, 28');
+    expect(overlay.style.getPropertyValue('--lightink-accent-ink').toLowerCase()).toBe('#1f3e66');
+    expect(overlay.style.getPropertyValue('--lightink-border-strong').toLowerCase()).toBe('#cfc9be');
+    expect(overlay.style.getPropertyValue('--lightink-shadow-strong')).toContain('rgba(20, 18, 15');
     custom.remove();
     root.remove();
   });
@@ -10716,6 +10716,7 @@ describe('shelf editorial covers, book detail stats/actions, and settings mode (
     expect(jackets).toHaveLength(4);
     for (const jacket of jackets) {
       expect(['band', 'split', 'frame', 'seal']).toContain(jacket.dataset.jacketMotif);
+      expect(['0', '1', '2', '3', '4', '5', '6', '7']).toContain(jacket.dataset.jacketPalette);
       expect(jacket.querySelector('.lightink-library-cover-spine')).not.toBeNull();
       expect(jacket.querySelector('.lightink-library-cover-imprint')).toBeNull();
       expect(jacket.textContent).not.toContain('LIGHTINK');

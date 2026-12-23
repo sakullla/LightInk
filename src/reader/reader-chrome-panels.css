@@ -21,16 +21,16 @@
   pointer-events: auto;
   display: flex;
   flex-direction: column;
-  max-height: min(68vh, 28rem);
+  max-height: min(82vh, 42rem);
   overflow: visible;
   color: var(--lightink-fg);
   background: var(--lightink-bg-elevated);
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 70%, transparent);
+  border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-panel);
-  /* 纸墨工作室 §3.6：chrome 浮层统一 elevated + radius-panel + shadow-pop。 */
-  box-shadow: var(--lightink-shadow-pop, 0 6px 20px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.1));
+  box-shadow: var(--lightink-shadow-pop, 0 18px 44px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.06));
+  backdrop-filter: blur(20px);
   font-family: var(--lightink-font-ui);
-  font-size: var(--lightink-text-md, 0.78rem);
+  font-size: var(--lightink-text-md, 0.8rem);
   line-height: 1.35;
   --lightink-reader-font-scale: 1;
   --lightink-reader-line-height: 1.35;
@@ -63,13 +63,15 @@
   display: none;
 }
 
-/* ===== TOC 面板（原样迁移，不重设计） ===== */
+/* ===== TOC 面板 ===== */
 
 .lightink-reader-chrome-toc {
   top: 3.1rem;
   left: 0.75rem;
-  width: min(19.5rem, calc(100% - 1.5rem));
-  padding: 0.35rem 0 0.4rem;
+  width: min(20rem, calc(100% - 1.5rem));
+  max-height: min(74vh, 34rem);
+  padding: 0.5rem 0 0.5rem;
+  border-radius: 16px;
 }
 
 .lightink-reader-chrome-panel-title {
@@ -301,27 +303,39 @@
   color: inherit;
 }
 
-/* ===== 排版浮层：紧凑 Aa 菜单（Kindle / Apple Books 桌面同款） ===== */
+/* ===== 排版浮层：现代 Apple Books / Readwise 风格 Aa 面板 ===== */
 
 .lightink-reader-chrome-typography {
-  --lightink-reader-seg-track: color-mix(in srgb, var(--lightink-fg) 6.5%, transparent);
-  --lightink-reader-seg-active: color-mix(in srgb, var(--lightink-fg) 8%, var(--lightink-bg-elevated));
+  --lightink-reader-seg-track: var(--lightink-bg-sunken, color-mix(in srgb, var(--lightink-fg) 6%, transparent));
+  --lightink-reader-seg-active: var(--lightink-bg-elevated);
   --lightink-reader-seg-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.08),
-    0 0 0 0.5px color-mix(in srgb, var(--lightink-fg) 10%, transparent);
+    0 1px 3px rgba(0, 0, 0, 0.08),
+    0 0 0 0.5px color-mix(in srgb, var(--lightink-fg) 8%, transparent);
   top: 3.1rem;
   left: 0.75rem;
   right: auto;
-  width: min(21rem, calc(100% - 1.5rem));
-  padding: 0.55rem 0.85rem 0.75rem;
+  width: min(320px, calc(100% - 1.5rem));
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--lightink-bg-elevated);
+  border: 1px solid var(--lightink-border);
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.14),
+    0 2px 8px rgba(0, 0, 0, 0.06);
+  backdrop-filter: blur(20px);
   overflow: visible;
 }
 
 .lightink-reader-chrome-typography[data-reader-theme='gray'],
 .lightink-reader-chrome-typography[data-reader-theme='night'] {
-  --lightink-reader-seg-track: color-mix(in srgb, var(--lightink-fg) 9%, transparent);
-  --lightink-reader-seg-active: color-mix(in srgb, var(--lightink-fg) 16%, var(--lightink-bg-elevated));
-  --lightink-reader-seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --lightink-reader-seg-track: var(--lightink-bg-sunken, color-mix(in srgb, var(--lightink-fg) 9%, transparent));
+  --lightink-reader-seg-active: color-mix(in srgb, var(--lightink-fg) 11%, var(--lightink-bg-elevated));
+  --lightink-reader-seg-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.42),
+    0 0 0 0.5px rgba(255, 255, 255, 0.07);
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.44),
+    0 2px 10px rgba(0, 0, 0, 0.22);
 }
 
 .lightink-reader-chrome-typography .lightink-reader-chrome-panel-title {
@@ -331,8 +345,8 @@
 .lightink-reader-type-sheet {
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
-  max-height: min(68vh, 28rem);
+  gap: 11px;
+  max-height: min(82vh, 42rem);
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -347,11 +361,18 @@
   background: transparent;
 }
 
+.lightink-reader-type-divider {
+  flex: 0 0 auto;
+  height: 1px;
+  margin: 2px 0;
+  background: var(--lightink-border);
+}
+
 .lightink-reader-type-label {
-  margin: 0 0 0.5rem;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  font-weight: 550;
+  letter-spacing: 0.01em;
   color: var(--lightink-muted);
 }
 
@@ -385,130 +406,106 @@
   -webkit-box-orient: vertical;
 }
 
+/* ---- 字号：[ A− ]  16px  [ A+ ] + 细滑杆 ---- */
 .lightink-reader-type-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lightink-reader-type-size-header {
   display: grid;
-  grid-template-columns: 2.6rem minmax(0, 1fr) 2.6rem;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 0.15rem;
+  gap: 10px;
 }
 
 .lightink-reader-type-step {
-  display: grid;
-  place-items: center;
-  width: 2.6rem;
-  height: 2.6rem;
-  padding: 0;
-  border: 0;
-  border-radius: var(--lightink-radius-pill);
-  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--lightink-border);
+  border-radius: 9px;
+  background: var(--lightink-reader-seg-track);
   box-shadow: none;
-  color: inherit;
+  color: var(--lightink-fg);
   font: inherit;
   cursor: pointer;
-  transition: background-color var(--lightink-duration-fast) var(--lightink-easing-standard);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .lightink-reader-type-step--out {
-  font-size: 0.95rem;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 550;
 }
 
 .lightink-reader-type-step--in {
-  font-size: 1.45rem;
-  font-weight: 500;
+  font-size: 14.5px;
+  font-weight: 600;
 }
 
-.lightink-reader-type-step:hover {
-  background: color-mix(in srgb, var(--lightink-fg) 7%, transparent);
+.lightink-reader-type-step:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--lightink-fg) 7%, var(--lightink-reader-seg-track));
+  border-color: color-mix(in srgb, var(--lightink-fg) 18%, transparent);
 }
 
-/* 排版面板控件：键盘焦点统一柔焦环（覆盖全局硬描边兜底），hover 加过渡。 */
+/* 排版面板控件：键盘焦点统一柔焦环，hover 加过渡。 */
 .lightink-reader-type-step:focus-visible,
-.lightink-reader-type-quick-step:focus-visible,
 .lightink-reader-type-font:focus-visible,
 .lightink-reader-type-mode:focus-visible,
+.lightink-reader-type-seg-btn:focus-visible,
+.lightink-reader-type-switch:focus-visible,
 .lightink-reader-theme-swatch:focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 2px var(--lightink-focus-ring);
+  box-shadow: 0 0 0 2px var(--lightink-focus-ring);
 }
 
-.lightink-reader-type-quick-step,
 .lightink-reader-type-font,
-.lightink-reader-type-mode {
-  transition: background-color var(--lightink-duration-fast) var(--lightink-easing-standard),
-    color var(--lightink-duration-fast) var(--lightink-easing-standard);
+.lightink-reader-type-mode,
+.lightink-reader-type-seg-btn {
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 
-.lightink-reader-type-quick-step:hover:not(.is-active),
 .lightink-reader-type-font:hover:not(.is-active),
-.lightink-reader-type-mode:hover:not(.is-active) {
-  background: color-mix(in srgb, var(--lightink-fg) 7%, transparent);
+.lightink-reader-type-mode:hover:not(.is-active),
+.lightink-reader-type-seg-btn:hover:not(.is-active) {
   color: var(--lightink-fg);
 }
 
 .lightink-reader-type-step:disabled {
-  opacity: 0.32;
+  opacity: 0.34;
   cursor: default;
 }
 
 .lightink-reader-type-step-mark {
-  font-size: 0.68rem;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: var(--lightink-muted);
-}
-
-/* 快捷字号档（ui-redesign §3.5）：16px 基准的 15/16/17px，与字族/版式共用
-   分段语言；mono 表格数字让三段等宽对齐。 */
-.lightink-reader-type-quick {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 0;
-  margin-top: 0.15rem;
-  padding: 3px;
-  border-radius: var(--lightink-radius-panel);
-  background: var(--lightink-reader-seg-track);
-}
-
-.lightink-reader-type-quick-step {
-  min-height: 1.9rem;
-  padding: 0.2rem 0.25rem;
-  border: 0;
-  border-radius: var(--lightink-radius-control);
-  background: transparent;
-  color: color-mix(in srgb, var(--lightink-fg) 72%, transparent);
-  font-size: 0.75rem;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.lightink-reader-type-quick-step.is-active {
-  background: var(--lightink-reader-seg-active);
-  box-shadow: var(--lightink-reader-seg-shadow);
-  color: var(--lightink-fg);
+  min-width: 3.1rem;
+  text-align: center;
+  font-size: 13px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--lightink-fg);
 }
 
-/* 纸张：小色片 + 名称，不再画迷你书页。 */
+/* ---- 4 张纸张主题卡：真纸色 + 真墨色 Aa 预览 + 清晰激活描边 ---- */
 .lightink-reader-theme-swatches {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.35rem 0.4rem;
+  gap: 8px;
 }
 
 .lightink-reader-theme-swatch {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.3rem;
+  gap: 5px;
   width: 100%;
   min-width: 0;
   padding: 0;
   border: 0;
+  border-radius: 10px;
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -516,25 +513,37 @@
 
 .lightink-reader-theme-page {
   box-sizing: border-box;
-  width: 1.7rem;
-  height: 1.7rem;
-  max-width: 1.7rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 44px;
+  max-width: none;
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--lightink-reader-swatch-ink, #111) 18%, transparent);
-  border-radius: var(--lightink-radius-control);
+  border: 1.5px solid color-mix(in srgb, var(--lightink-reader-swatch-ink, #111) 14%, transparent);
+  border-radius: 10px;
   background: var(--lightink-reader-swatch-page, #fff);
+  color: var(--lightink-reader-swatch-ink, #111);
   box-shadow: none;
-  transition: box-shadow 140ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
 }
 
-.lightink-reader-theme-page i {
-  display: none;
+.lightink-reader-theme-specimen {
+  font-family: var(--lightink-font-serif, Georgia, 'Songti SC', serif);
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 1;
+  letter-spacing: 0.01em;
+}
+
+.lightink-reader-theme-swatch:hover:not(.is-active) .lightink-reader-theme-page {
+  border-color: color-mix(in srgb, var(--lightink-reader-swatch-ink, #111) 30%, transparent);
 }
 
 .lightink-reader-theme-swatch-name {
   max-width: 100%;
   overflow: hidden;
-  font-size: 0.68rem;
+  font-size: 11px;
   font-weight: 500;
   line-height: 1.2;
   color: var(--lightink-muted);
@@ -543,24 +552,24 @@
 }
 
 .lightink-reader-theme-swatch.is-active .lightink-reader-theme-page {
-  box-shadow:
-    0 0 0 2px var(--lightink-bg-elevated),
-    0 0 0 3.5px var(--lightink-fg);
+  border-color: var(--lightink-accent);
+  box-shadow: 0 0 0 1.5px var(--lightink-accent);
 }
 
 .lightink-reader-theme-swatch.is-active .lightink-reader-theme-swatch-name {
   color: var(--lightink-fg);
+  font-weight: 600;
 }
 
-/* 字体 / 版式：同一条分段控件，不要样张卡和大磁贴。 */
+/* ---- Apple 风格分段控件：字体 / 版式 / 行距 / 行长 / 段距 / 边距 / 对齐 ---- */
 .lightink-reader-type-fonts,
 .lightink-reader-type-modes {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: 0;
+  gap: 2px;
   padding: 3px;
-  border-radius: var(--lightink-radius-panel);
+  border-radius: 10px;
   background: var(--lightink-reader-seg-track);
 }
 
@@ -571,15 +580,15 @@
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 0.22rem;
+  gap: 0.25rem;
   min-width: 0;
-  min-height: 2rem;
-  padding: 0.25rem 0.25rem;
+  min-height: 28px;
+  padding: 0 5px;
   border: 0;
-  border-radius: var(--lightink-radius-control);
+  border-radius: 7.5px;
   background: transparent;
-  color: color-mix(in srgb, var(--lightink-fg) 72%, transparent);
-  font-size: 0.75rem;
+  color: var(--lightink-muted);
+  font-size: 12px;
   font-weight: 500;
   line-height: 1.2;
   white-space: nowrap;
@@ -587,12 +596,10 @@
   cursor: pointer;
 }
 
-/* 字族预览字样（ui-redesign §3.5 v3）：每段以自己的字族渲染「汉/宋/Aa/黑」
-   活字样，衬线（唯一来源 READER_FONT_FAMILY_PRESETS.serif）一等可见。 */
 .lightink-reader-type-font-glyph {
   flex: 0 0 auto;
   min-width: 1em;
-  font-size: 0.95em;
+  font-size: 0.92em;
   line-height: 1;
   text-align: center;
   font-weight: 500;
@@ -626,10 +633,10 @@
 
 .lightink-reader-type-mode--paginated .lightink-reader-type-mode-art i {
   position: absolute;
-  width: 0.52rem;
-  height: 0.7rem;
+  width: 0.5rem;
+  height: 0.68rem;
   border: 1.5px solid currentColor;
-  border-radius: 1px;
+  border-radius: 1.5px;
   background: transparent;
 }
 
@@ -652,7 +659,7 @@
 
 .lightink-reader-type-mode--scroll .lightink-reader-type-mode-art i {
   display: block;
-  height: 2px;
+  height: 1.6px;
   border-radius: 1px;
   background: currentColor;
 }
@@ -662,11 +669,11 @@
 .lightink-reader-type-mode--scroll .lightink-reader-type-mode-art i:nth-child(3) { width: 90%; }
 
 .lightink-reader-type-mode-name {
-  font-size: 0.75rem;
+  font-size: 12px;
   font-weight: inherit;
 }
 
-/* 行距/行长：图标档位，拖轨道仍可调。 */
+/* ---- 紧凑单行控件（左标签 + 右分段条） ---- */
 .lightink-reader-type-slider {
   display: flex;
   flex-direction: column;
@@ -674,10 +681,21 @@
   gap: 0;
 }
 
-.lightink-reader-type-slider .lightink-reader-type-label {
-  overflow-wrap: break-word;
+.lightink-reader-type-row {
+  display: grid;
+  grid-template-columns: 3.25rem minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.lightink-reader-type-row .lightink-reader-type-label {
   margin: 0;
+  font-size: 12px;
+  font-weight: 500;
   letter-spacing: 0;
+  text-transform: none;
+  color: var(--lightink-muted);
+  white-space: nowrap;
 }
 
 .lightink-reader-type-track {
@@ -685,7 +703,6 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 2.4rem;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -696,8 +713,19 @@
   cursor: grabbing;
 }
 
+.lightink-reader-type-seg-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 2px;
+  height: auto;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--lightink-reader-seg-track);
+}
+
 .lightink-reader-type-size-track {
-  height: 1.8rem;
+  height: 22px;
   min-width: 0;
 }
 
@@ -706,22 +734,22 @@
   content: '';
   position: absolute;
   top: 50%;
-  height: 2px;
+  height: 3px;
   border-radius: 999px;
   transform: translateY(-50%);
 }
 
 .lightink-reader-type-size-track::before {
-  left: 0.4rem;
-  right: 0.4rem;
-  background: color-mix(in srgb, var(--lightink-fg) 14%, transparent);
+  left: 6px;
+  right: 6px;
+  background: color-mix(in srgb, var(--lightink-fg) 12%, transparent);
 }
 
 .lightink-reader-type-size-track::after {
-  left: 0.4rem;
+  left: 6px;
   width: var(--lightink-reader-track-fill, 0%);
-  max-width: calc(100% - 0.8rem);
-  background: var(--lightink-fg);
+  max-width: calc(100% - 12px);
+  background: var(--lightink-accent);
 }
 
 .lightink-reader-type-tick {
@@ -729,8 +757,6 @@
   z-index: 1;
   display: grid;
   place-items: center;
-  width: 2.4rem;
-  height: 2.4rem;
   padding: 0;
   border: 0;
   background: transparent;
@@ -743,75 +769,99 @@
   width: 1.1rem;
   min-width: 0;
   flex: 1 1 0;
-  height: 1.8rem;
+  height: 22px;
 }
 
 .lightink-reader-type-size-track .lightink-reader-type-tick::before {
   content: '';
-  width: 0.28rem;
-  height: 0.28rem;
+  width: 3px;
+  height: 3px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--lightink-fg) 28%, transparent);
+  background: color-mix(in srgb, var(--lightink-fg) 22%, transparent);
+  transition: width 120ms ease, height 120ms ease, background-color 120ms ease;
 }
 
 .lightink-reader-type-size-track .lightink-reader-type-tick.is-active::before {
-  width: 0.9rem;
-  height: 0.9rem;
-  background: var(--lightink-fg);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 28%, transparent);
+  width: 13px;
+  height: 13px;
+  background: var(--lightink-bg-elevated);
+  box-shadow:
+    0 0 0 2px var(--lightink-accent),
+    0 2px 5px rgba(0, 0, 0, 0.18);
 }
 
 .lightink-reader-type-slider .lightink-reader-type-tick {
-  width: 2.4rem;
-  height: 2.4rem;
-  border-radius: var(--lightink-radius-control);
+  min-width: 0;
+  width: auto;
+  height: 26px;
+  padding: 0 3px;
+  border-radius: 7.5px;
   color: var(--lightink-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .lightink-reader-type-slider .lightink-reader-type-tick.is-active {
-  background: color-mix(in srgb, var(--lightink-fg) 10%, transparent);
+  background: var(--lightink-reader-seg-active);
+  box-shadow: var(--lightink-reader-seg-shadow);
+  color: var(--lightink-fg);
+  font-weight: 600;
+}
+
+/* ---- 中文首行缩进：现代胶囊开关 ---- */
+.lightink-reader-type-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+  padding: 2px 0;
+}
+
+.lightink-reader-type-switch-row .lightink-reader-type-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--lightink-fg);
 }
 
-.lightink-reader-type-glyph {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.18rem;
-  width: 1.1rem;
-  pointer-events: none;
-}
-
-.lightink-reader-type-glyph--spacing i {
-  display: block;
-  height: 1.5px;
-  border-radius: 1px;
-  background: currentColor;
-}
-
-.lightink-reader-type-glyph--spacing[data-level='1'] { gap: 0.1rem; }
-.lightink-reader-type-glyph--spacing[data-level='2'] { gap: 0.18rem; }
-.lightink-reader-type-glyph--spacing[data-level='3'] { gap: 0.26rem; }
-.lightink-reader-type-glyph--spacing[data-level='4'] { gap: 0.34rem; }
-
-.lightink-reader-type-glyph--measure {
-  flex-direction: row;
+.lightink-reader-type-switch {
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--lightink-fg) 18%, var(--lightink-reader-seg-track));
+  cursor: pointer;
+  transition: background-color 160ms ease;
 }
 
-.lightink-reader-type-glyph--measure i {
+.lightink-reader-type-switch.is-active {
+  background: var(--lightink-accent);
+}
+
+.lightink-reader-type-switch-thumb {
   display: block;
-  height: 0.85rem;
-  border-radius: 1px;
-  background: currentColor;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--lightink-bg-elevated);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.lightink-reader-type-glyph--measure[data-level='1'] i { width: 0.35rem; }
-.lightink-reader-type-glyph--measure[data-level='2'] i { width: 0.5rem; }
-.lightink-reader-type-glyph--measure[data-level='3'] i { width: 0.7rem; }
-.lightink-reader-type-glyph--measure[data-level='4'] i { width: 0.9rem; }
-.lightink-reader-type-glyph--measure[data-level='5'] i { width: 1.1rem; }
+.lightink-reader-type-switch.is-active .lightink-reader-type-switch-thumb {
+  transform: translateX(16px);
+}
 
 .lightink-reader-type-choice {
   color: inherit;
@@ -1042,15 +1092,13 @@
   display: none;
 }
 
-/* ---- 字号：A ——●—— A ---- */
+/* ---- 字号：[ A− ]  16px  [ A+ ] + 细滑杆 ---- */
 .lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-type-hero {
-  grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
-  gap: 0.5rem;
+  gap: 0.4rem;
   padding: 0 0.1rem;
 }
 
 .lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-type-step {
-  width: 2.75rem;
   height: 2.75rem;
   min-width: 44px;
   min-height: 44px;
@@ -1062,7 +1110,7 @@
 }
 
 .lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-type-step--in {
-  font-size: 1.55rem;
+  font-size: 1.15rem;
 }
 
 .lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-type-size-track {
@@ -1152,6 +1200,7 @@
 
 .lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-theme-page {
   width: 2.1rem;
+  height: 2.1rem;
   max-width: 2.1rem;
   aspect-ratio: 1;
   padding: 0;
@@ -1162,7 +1211,7 @@
   transition: box-shadow 140ms ease;
 }
 
-.lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-theme-page i,
+.lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-theme-specimen,
 .lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-theme-swatch-name {
   display: none;
 }
@@ -1216,41 +1265,18 @@
   font-weight: 600;
 }
 
-.lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-type-quick {
-  margin-top: 0.3rem;
+.lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-type-switch {
+  width: 44px;
+  height: 26px;
 }
 
-.lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-type-quick-step {
-  min-height: 44px;
-  font-size: 0.9rem;
+.lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-type-switch-thumb {
+  width: 22px;
+  height: 22px;
 }
 
-.lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-type-font-glyph {
-  min-width: 1.15em;
-  font-size: 1em;
-}
-
-.lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-type-font-name {
-  font-size: inherit;
-  font-weight: inherit;
-  color: inherit;
-}
-
-.lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-type-mode-art {
-  width: 1.05rem;
-  height: 0.95rem;
-}
-
-.lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-type-mode--paginated .lightink-reader-type-mode-art i {
-  background: transparent;
-}
-
-.lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-type-mode-name {
-  font-size: inherit;
-}
-
-.lightink-reader-chrome-panel.is-touch-sheet [data-type-section='spacing'] .lightink-reader-type-glyph {
-  width: 1.05rem;
+.lightink-reader-chrome-panel.is-touch-sheet .lightink-reader-type-switch.is-active .lightink-reader-type-switch-thumb {
+  transform: translateX(18px);
 }
 
 .lightink-reader-type-value {
@@ -1261,26 +1287,32 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding-top: 6px;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 10px;
   border-top: 1px solid var(--lightink-border);
   color: var(--lightink-muted);
-  font-size: 0.78rem;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .lightink-reader-type-actions button {
-  min-height: 32px;
+  min-height: 28px;
+  padding: 0 10px;
   font: inherit;
-  color: var(--lightink-fg);
-  padding-inline: 8px;
-  border-radius: var(--lightink-radius-control);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--lightink-muted);
+  border-radius: 8px;
   border: 1px solid var(--lightink-border);
   background: transparent;
   cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .lightink-reader-type-actions button:hover {
-  background: var(--lightink-accent-soft);
+  background: color-mix(in srgb, var(--lightink-fg) 6%, transparent);
+  color: var(--lightink-fg);
 }
 
 .lightink-reader-type-actions button:focus-visible {

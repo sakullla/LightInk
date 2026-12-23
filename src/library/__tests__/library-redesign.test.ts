@@ -211,7 +211,7 @@ describe('library shelf ink-studio refresh', () => {
       expect(block).toContain('--lightink-surface-overlay:');
     }
     expect(css).toMatch(/\.lightink-library\.is-settings-mode\s+\.lightink-library-nav/);
-    expect(css).toMatch(/\.lightink-library-manage-home\.lightink-settings-shell\s*\{[^}]*grid-template-columns:\s*204px/);
+    expect(css).toMatch(/\.lightink-library-manage-home\.lightink-settings-shell\s*\{[^}]*grid-template-columns:\s*220px/);
     expect(css).toMatch(
       /\.lightink-settings-sidebar\.lightink-library-manage-nav-bar\s*\{[^}]*grid-column:\s*1\b/,
     );
@@ -257,6 +257,27 @@ describe('library shelf ink-studio refresh', () => {
     }
     expect(css).toMatch(
       /\.lightink-settings-sidebar button\.lightink-library-manage-anchor\s*\{[^}]*box-shadow:\s*none/,
+    );
+  });
+
+  it('locks 2026-12 editorial studio polish: 8 jacket palettes, 3-col detail stats, 2-col organize grid, modern switches/selects, single settings header', () => {
+    for (let i = 0; i < 8; i += 1) {
+      expect(css).toMatch(new RegExp(`\\.lightink-library-cover--jacket\\[data-jacket-palette='${i}'\\]`));
+    }
+    expect(css).toMatch(
+      /\.lightink-library-detail-stats\[data-detail-stats='true'\]\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/,
+    );
+    expect(css).toMatch(
+      /\.lightink-library-detail-actions-organize\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/,
+    );
+    expect(css).toMatch(
+      /\.lightink-library\.is-settings-mode \.lightink-library-header-main > h1[\s\S]*?display:\s*none/,
+    );
+    expect(css).toMatch(
+      /\.lightink-library-manage-panel input\[type='checkbox'\]\s*\{[^}]*width:\s*38px[^}]*height:\s*22px[^}]*border-radius:\s*999px/,
+    );
+    expect(css).toMatch(
+      /\.lightink-library-manage-panel select\s*\{[^}]*appearance:\s*none[^}]*height:\s*34px/,
     );
   });
 });

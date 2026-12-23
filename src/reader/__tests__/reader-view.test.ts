@@ -663,10 +663,10 @@ describe('共享翻页布局应用器（T5：markdown 与流式同源）', () =>
     applyReaderTheme(root, 'sepia');
     renderer.syncTheme();
     expect(doc.documentElement.style.getPropertyValue('--lightink-bg')).toMatch(
-      /#f5e9d2|rgb\(245,\s*233,\s*210\)/,
+      /#F7F1E5|rgb\(247,\s*241,\s*229\)/i,
     );
     expect(`${doc.documentElement.style.background} ${doc.body.style.background} ${iframe.style.background}`).toMatch(
-      /#f5e9d2|rgb\(245,\s*233,\s*210\)/,
+      /#F7F1E5|rgb\(247,\s*241,\s*229\)/i,
     );
     iframe.remove();
     root.remove();

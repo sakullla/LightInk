@@ -96,8 +96,10 @@ import {
   mergeAnnotations,
   parseAnnotations,
   serializeAnnotations,
+  type Locator,
 } from './reader/annotations.js';
 import {
+  encodeBookDeepLink,
   isPortableBookId,
   navigateBookDeepLink,
 } from './reader/book-deep-link.js';
@@ -105,6 +107,7 @@ import { getTodayReadingMs } from './reader/reading-stats.js';
 import {
   createCompanionNotesController,
   isCompanionPaneTarget,
+  sanitizeCompanionBookTitle,
   type CompanionNotesController,
 } from './reader/companion-notes.js';
 import { type RemoteOpenResult } from './reader/sources/remote-source.js';
@@ -2160,6 +2163,7 @@ function syncNativeWindowChrome(state: WorkspaceSnapshot = workspace.snapshot())
 
 document.addEventListener('lightink:reader-theme', () => {
   syncNativeWindowChrome();
+  syncCompanionThemeTone();
 });
 
 document.addEventListener('lightink:library-theme', () => {
@@ -3446,11 +3450,85 @@ function resolvePortableBookIdForTab(tab: ReaderTabState | null): string | null 
   return null;
 }
 
+function syncCompanionThemeTone(): void {
+  if (companionNotes === null) return;
+  const comicOpen = hostShowsComicReader(activeReaderTab()?.hostElement);
+  const tone = comicOpen ? 'night' : loadReaderTheme(syncableStorage);
+  companionNotes.setReaderThemeTone(tone);
+}
+
+function buildCurrentReaderLocationLinkMarkdown(): string | null {
+  const tab = activeReaderTab();
+  if (tab === null) return null;
+  const state = tab.reader.state;
+  if (state.phase !== 'ready') return null;
+
+  const ext = tab.target.extension.toLowerCase();
+  const pct = Math.round(Math.min(1, Math.max(0, state.progress)) * 100);
+  const isEnglish = i18n.locale === 'en';
+  let locator: Locator;
+  let locationLabel: string;
+
+  if (ext === '.pdf') {
+    const page = Math.max(1, state.current || 1);
+    locator = { format: 'pdf', page, quote: '' };
+    locationLabel = isEnglish ? `Page ${page}` : `第 ${page} 页`;
+  } else if (
+    ext === '.cbz' ||
+    ext === '.cbr' ||
+    ext === '.cb7' ||
+    ext === '.rar' ||
+    ext === '.7z' ||
+    state.comicMetadata !== undefined
+  ) {
+    const page = Math.max(1, state.current || 1);
+    locator = { format: 'cbz', page };
+    locationLabel = isEnglish ? `Page ${page}` : `第 ${page} 页`;
+  } else {
+    const chapterIndex = Math.max(0, (state.current || 1) - 1);
+    const outline = tab.reader.getOutline();
+    const matched =
+      outline.find((item) => item.chapter === chapterIndex) ?? outline[chapterIndex];
+    const chapterTitle =
+      matched?.text?.trim() ||
+      (isEnglish ? `Chapter ${chapterIndex + 1}` : `第 ${chapterIndex + 1} 章`);
+    locator =
+      ext === '.txt'
+        ? {
+            format: 'text',
+            chapter: chapterIndex,
+            start: 0,
+            end: 0,
+            quote: '',
+            prefix: '',
+            suffix: '',
+          }
+        : {
+            format: 'flow',
+            chapter: chapterIndex,
+            start: 0,
+            end: 0,
+            quote: '',
+            prefix: '',
+            suffix: '',
+          };
+    locationLabel = chapterTitle;
+  }
+
+  const safeLabel = `${locationLabel} · ${pct}%`
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/([\[\]])/g, '\\$1')
+    .trim();
+  const bookId = resolvePortableBookIdForTab(tab);
+  const deepLink = encodeBookDeepLink(bookId, locator);
+  return deepLink !== null ? `> [📖 ${safeLabel}](${deepLink})\n` : `> 📖 ${safeLabel}\n`;
+}
+
 function resolveCompanionBookContext(): { bookId: string; bookTitle: string } | null {
   const tab = activeReaderTab();
   if (tab === null) return null;
   const meta = readerBookMetaByTabId.get(tab.id);
-  const bookTitle = meta?.bookTitle || tab.title;
+  const bookTitle = sanitizeCompanionBookTitle(meta?.bookTitle || tab.title);
   const bookId =
     resolvePortableBookIdForTab(tab) ??
     `reader-session:${tab.target.kind === 'remote' ? tab.target.itemId : tab.title}`;
@@ -3475,6 +3553,23 @@ companionNotes = createCompanionNotesController({
     close: i18n.t('companion.close'),
     unsaved: i18n.t('companion.unsaved'),
     resize: i18n.t('companion.resize'),
+    save: i18n.t('companion.save'),
+    saved: i18n.t('companion.saved'),
+    toolbar: i18n.t('companion.toolbar'),
+    toolHeading: i18n.t('companion.tool.heading'),
+    toolBold: i18n.t('companion.tool.bold'),
+    boldPlaceholder: i18n.t('companion.tool.boldPlaceholder'),
+    toolQuote: i18n.t('companion.tool.quote'),
+    toolList: i18n.t('companion.tool.list'),
+    toolTask: i18n.t('companion.tool.task'),
+    taskPlaceholder: i18n.t('companion.tool.taskPlaceholder'),
+    insertLocation: i18n.t('companion.tool.insertLocation'),
+    insertLocationTitle: i18n.t('companion.tool.insertLocationTitle'),
+    emptyPlaceholder: i18n.t('companion.placeholder'),
+    wordCount: (count) =>
+      count === 1
+        ? i18n.t('companion.wordCountOne')
+        : i18n.t('companion.wordCount', { n: String(count) }),
   }),
   listMarkdownTabs: () =>
     (manager?.tabList ?? [])
@@ -3567,7 +3662,28 @@ companionNotes = createCompanionNotesController({
     }
     workspace.enterEditor();
   },
+  onSaveTab: async (tabId) => {
+    commitSourceMode(tabId);
+    const ok = await manager.saveTab(tabId);
+    if (!ok && companionNotes?.isOpen() === true && companionNotes.getActiveTabId() === tabId) {
+      const updatedTab = manager.tabList.find(
+        (candidate): candidate is MarkdownTabState =>
+          candidate.kind === 'markdown' && candidate.id === tabId,
+      );
+      if (updatedTab !== undefined) {
+        const md = updatedTab.editor.getMarkdown();
+        sourceViews.get(tabId)?.syncFromExternal(md);
+        companionNotes.reloadActiveTabContent(md);
+      }
+    }
+    companionNotes?.refreshTabs();
+    return ok;
+  },
+  onInsertCurrentLocation: () => buildCurrentReaderLocationLinkMarkdown(),
   onStateChange: (isOpen) => {
+    if (isOpen) {
+      syncCompanionThemeTone();
+    }
     const active = activeReaderTab();
     for (const tab of manager?.tabList ?? []) {
       if (tab.kind === 'reader') {
@@ -3581,6 +3697,7 @@ companionNotes = createCompanionNotesController({
   },
   notify: (message, kind) => appToast(kind ?? 'info', message),
 });
+syncCompanionThemeTone();
 
 function toggleCompanionForActiveBook(): void {
   if (companionNotes === null || !companionNotes.isSupported()) {
@@ -3588,6 +3705,7 @@ function toggleCompanionForActiveBook(): void {
   }
   const ctx = resolveCompanionBookContext();
   if (ctx === null) return;
+  syncCompanionThemeTone();
   void companionNotes.toggleForBook(ctx);
 }
 
@@ -4197,6 +4315,7 @@ manager = new TabManager({
         readingLayout,
       );
       if (companionOpen) {
+        syncCompanionThemeTone();
         tab.reader.setCompanionActive?.(true);
         tab.reader.refreshViewport?.();
       }

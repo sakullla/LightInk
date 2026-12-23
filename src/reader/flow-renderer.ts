@@ -2214,6 +2214,7 @@ export function createFlowRenderer(
     const chapterHost = frame.closest('.lightink-reader-chapter');
     if (chapterHost instanceof HTMLElement) {
       chapterHost.dataset.readerColumns = columnMark;
+      chapterHost.dataset.spread = columnMark;
     }
     if (columns <= 1) {
       for (const existing of frameDocument.querySelectorAll('.lightink-reader-column-pad')) {

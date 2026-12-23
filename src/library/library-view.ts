@@ -1394,6 +1394,12 @@ export function jacketHue(title: string): number {
   return Math.abs(jacketHash(title) * 137) % 360;
 }
 
+/** Map any 0–359 hue to one of 8 curated publishing book-cloth palettes. */
+export function jacketPaletteIndex(hue: number): number {
+  const normalized = ((Math.round(hue) % 360) + 360) % 360;
+  return Math.floor(normalized / 45) % 8;
+}
+
 /** Graphic structures for coverless jackets: 4 distinct editorial binding compositions (R4). */
 export const JACKET_MOTIFS = ['band', 'split', 'frame', 'seal'] as const;
 
@@ -5861,6 +5867,7 @@ export function createLibraryView(
     const cover = wallJacketCover(itemId);
     if (cover === null) return;
     cover.style.setProperty('--lightink-library-jacket-hue', String(face.hue));
+    cover.dataset.jacketPalette = String(jacketPaletteIndex(face.hue));
     cover.dataset.jacketMotif = face.motif;
   }
 
@@ -5934,6 +5941,7 @@ export function createLibraryView(
     const initial = extractCoverInitial(title);
     cover.classList.add('lightink-library-cover--jacket');
     cover.style.setProperty('--lightink-library-jacket-hue', String(placed.hue));
+    cover.dataset.jacketPalette = String(jacketPaletteIndex(placed.hue));
     cover.dataset.jacketMotif = placed.motif;
     cover.dataset.coverInitial = initial;
     // Shelf home keeps the title under the cover only.
@@ -6577,6 +6585,8 @@ export function createLibraryView(
     // 独立于 open 按钮（button 不能嵌套 button，且保持 open 的紧凑可访问文本）。
     const aside = doc.createElement('div');
     aside.className = 'lightink-library-continue-aside';
+    const metaRow = doc.createElement('div');
+    metaRow.className = 'lightink-library-continue-meta';
     const contextParts: string[] = [];
     const primaryAuthor = itemAuthors(latest.item)[0]?.trim() ?? '';
     if (primaryAuthor !== '') {
@@ -6591,10 +6601,8 @@ export function createLibraryView(
       contextLine.className = 'lightink-library-continue-context';
       contextLine.setAttribute('aria-hidden', 'true');
       contextLine.textContent = contextParts.join(' · ');
-      aside.appendChild(contextLine);
+      metaRow.appendChild(contextLine);
     }
-    const actionCluster = doc.createElement('div');
-    actionCluster.className = 'lightink-library-continue-actions';
     const inProgressTotal = shelfGroupCount('in-progress');
     if (inProgressTotal > 1) {
       const readingAllBtn = button(
@@ -6608,8 +6616,13 @@ export function createLibraryView(
         event.stopPropagation();
         selectShelfGroup('in-progress');
       });
-      actionCluster.appendChild(readingAllBtn);
+      metaRow.appendChild(readingAllBtn);
     }
+    if (metaRow.childNodes.length > 0) {
+      aside.appendChild(metaRow);
+    }
+    const actionCluster = doc.createElement('div');
+    actionCluster.className = 'lightink-library-continue-actions';
     const detailsBtn = button(
       doc,
       labels().details,

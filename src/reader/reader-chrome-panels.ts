@@ -29,9 +29,7 @@ import {
   READER_FONT_FAMILY_PRESETS,
   READER_PAGE_MARGINS,
   READER_PARAGRAPH_SPACINGS,
-  READER_QUICK_SIZE_STEPS,
   READER_TEXT_ALIGNS,
-  readerQuickSizeLabelPx,
   resolveReaderFontFamily,
   type ReaderFontFamilyPreset,
   type ReaderPageMargin,
@@ -61,15 +59,13 @@ export const READER_TYPE_LINE_HEIGHTS = [1.5, 1.65, 1.8, 2] as const;
 export const READER_TYPE_MEASURE_REMS = [16, 18, 22, 26, 32] as const;
 
 /**
- * 字族分段控件的段序（ui-redesign-2026-10 §3.5 v3）：body / serif / mono 是
- * 一等三段（衬线走既有 `READER_FONT_FAMILY_PRESETS.serif`，不引入第二套
- * 衬线栈、默认字族维持 body），sans 保留在末位不断既有用户的选择。
+ * 字族分段控件的段序：原文 / 宋体 / 黑体 / 等宽。
  */
 export const READER_FONT_SEGMENT_ORDER: readonly ReaderFontFamilyPreset[] = [
   'body',
   'serif',
-  'mono',
   'sans',
+  'mono',
 ];
 
 /** IME-safe debounce for the contents search box. */
@@ -242,10 +238,10 @@ export function defaultReaderChromePanelCopy(): ReaderChromePanelCopy {
     lineHeights: ['紧', '适中', '宽松', '更宽'],
     measures: ['更窄', '窄', '适中', '宽', '更宽'],
     themes: {
-      white: '白纸',
-      sepia: '羊皮纸',
-      gray: '石墨',
-      night: '夜间',
+      white: '宣纸白',
+      sepia: '暖羊皮',
+      gray: '石墨灰',
+      night: '静夜',
     },
     comic: defaultReaderChromePanelComicCopy(),
   };
@@ -1014,9 +1010,10 @@ export function fillReaderTypographyPanel(
     const page = document.createElement('span');
     page.className = 'lightink-reader-theme-page';
     page.setAttribute('aria-hidden', 'true');
-    for (let line = 0; line < 3; line += 1) {
-      page.appendChild(document.createElement('i'));
-    }
+    const specimen = document.createElement('span');
+    specimen.className = 'lightink-reader-theme-specimen';
+    specimen.textContent = 'Aa';
+    page.appendChild(specimen);
     const name = document.createElement('span');
     name.className = 'lightink-reader-theme-swatch-name';
     name.textContent = copy.themes[preset.id];
@@ -1048,6 +1045,11 @@ export function fillReaderTypographyPanel(
   );
   layoutSection.appendChild(modes);
   panel.appendChild(layoutSection);
+  const divider = document.createElement('div');
+  divider.className = 'lightink-reader-type-divider';
+  divider.setAttribute('aria-hidden', 'true');
+  panel.appendChild(divider);
+
   panel.appendChild(
     sliderRow(
       copy.lineHeight,
@@ -1056,7 +1058,6 @@ export function fillReaderTypographyPanel(
         label: copy.lineHeights[index] ?? String(lineHeight),
         selected: typography.lineHeight === lineHeight,
         apply: () => onTypography({ lineHeight }),
-        glyph: spacingGlyph(index + 1),
       })),
     ),
   );
@@ -1068,7 +1069,6 @@ export function fillReaderTypographyPanel(
         label: copy.measures[index] ?? String(measureRem),
         selected: typography.measureRem === measureRem,
         apply: () => onTypography({ measureRem }),
-        glyph: measureGlyph(index + 1),
       })),
     ),
   );
@@ -1085,8 +1085,12 @@ function segmentedSection(
     readonly apply: () => void;
     readonly dataAttr?: readonly [string, string];
   }[],
+  compactRow = false,
 ): HTMLElement {
   const block = section(label, kind);
+  if (compactRow) {
+    block.classList.add('lightink-reader-type-row');
+  }
   const group = document.createElement('div');
   group.className = 'lightink-reader-type-modes lightink-reader-type-segmented';
   group.setAttribute('role', 'group');
@@ -1112,7 +1116,7 @@ function segmentedSection(
   return block;
 }
 
-/** R5：可重排文本四项新增排版控制（段间距 / 首行缩进 / 对齐方式 / 页边距）。 */
+/** R5：可重排文本四项新增排版控制（段间距 / 页边距 / 对齐方式 / 中文首行缩进开关）。 */
 function appendFlowExtraTypographySections(
   panel: HTMLElement,
   typography: ReaderTypography,
@@ -1124,7 +1128,7 @@ function appendFlowExtraTypographySections(
     : { compact: '紧', normal: '适中', relaxed: '宽', loose: '更宽' };
   panel.appendChild(
     segmentedSection(
-      english ? 'Paragraph spacing' : '段间距',
+      english ? 'Paragraph' : '段间距',
       'paragraph-spacing',
       READER_PARAGRAPH_SPACINGS.map((preset) => ({
         id: preset,
@@ -1133,43 +1137,8 @@ function appendFlowExtraTypographySections(
         dataAttr: ['paragraphSpacing', preset],
         apply: () => onTypography({ paragraphSpacing: preset }),
       })),
+      true,
     ),
-  );
-
-  const alignLabels: Record<ReaderTextAlign, string> = english
-    ? { left: 'Left', justify: 'Justify' }
-    : { left: '左对齐', justify: '两端对齐' };
-  panel.appendChild(
-    segmentedSection(
-      english ? 'Alignment' : '对齐方式',
-      'text-align',
-      READER_TEXT_ALIGNS.map((align) => ({
-        id: align,
-        label: alignLabels[align],
-        selected: typography.textAlign === align,
-        dataAttr: ['textAlign', align],
-        apply: () => onTypography({ textAlign: align }),
-      })),
-    ),
-  );
-
-  panel.appendChild(
-    segmentedSection(english ? 'First-line indent' : '首行缩进', 'text-indent', [
-      {
-        id: 'off',
-        label: english ? 'Off' : '关闭',
-        selected: typography.textIndent !== true,
-        dataAttr: ['textIndent', 'false'],
-        apply: () => onTypography({ textIndent: false }),
-      },
-      {
-        id: 'on',
-        label: english ? '2em' : '缩进两字',
-        selected: typography.textIndent === true,
-        dataAttr: ['textIndent', 'true'],
-        apply: () => onTypography({ textIndent: true }),
-      },
-    ]),
   );
 
   const marginLabels: Record<ReaderPageMargin, string> = english
@@ -1177,7 +1146,7 @@ function appendFlowExtraTypographySections(
     : { narrow: '窄', normal: '适中', wide: '宽' };
   panel.appendChild(
     segmentedSection(
-      english ? 'Page margin' : '页边距',
+      english ? 'Margin' : '页边距',
       'page-margin',
       READER_PAGE_MARGINS.map((margin) => ({
         id: margin,
@@ -1186,8 +1155,51 @@ function appendFlowExtraTypographySections(
         dataAttr: ['pageMargin', margin],
         apply: () => onTypography({ pageMargin: margin }),
       })),
+      true,
     ),
   );
+
+  const alignLabels: Record<ReaderTextAlign, string> = english
+    ? { left: 'Left', justify: 'Justify' }
+    : { left: '左对齐', justify: '两端对齐' };
+  panel.appendChild(
+    segmentedSection(
+      english ? 'Alignment' : '对齐',
+      'text-align',
+      READER_TEXT_ALIGNS.map((align) => ({
+        id: align,
+        label: alignLabels[align],
+        selected: typography.textAlign === align,
+        dataAttr: ['textAlign', align],
+        apply: () => onTypography({ textAlign: align }),
+      })),
+      true,
+    ),
+  );
+
+  const indentLabel = english ? 'CJK First-Line Indent' : '中文首行缩进';
+  const indentBlock = section(indentLabel, 'text-indent');
+  indentBlock.classList.add('lightink-reader-type-switch-row');
+  const enabled = typography.textIndent === true;
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'lightink-reader-type-switch';
+  toggle.setAttribute('role', 'switch');
+  toggle.setAttribute('aria-checked', enabled ? 'true' : 'false');
+  toggle.setAttribute('aria-label', indentLabel);
+  toggle.dataset.textIndent = enabled ? 'true' : 'false';
+  toggle.classList.toggle('is-active', enabled);
+  const thumb = document.createElement('span');
+  thumb.className = 'lightink-reader-type-switch-thumb';
+  thumb.setAttribute('aria-hidden', 'true');
+  toggle.appendChild(thumb);
+  toggle.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onTypography({ textIndent: !enabled });
+  });
+  indentBlock.appendChild(toggle);
+  panel.appendChild(indentBlock);
 }
 
 /** R6：PDF 阅读器专属排版面板（缩放/适配、视图/旋转、护眼滤镜）。 */
@@ -1369,10 +1381,12 @@ function appendSizeSection(
 
   const sizeRow = document.createElement('div');
   sizeRow.className = 'lightink-reader-type-hero';
+  const sizeHeader = document.createElement('div');
+  sizeHeader.className = 'lightink-reader-type-size-header';
   const smaller = document.createElement('button');
   smaller.type = 'button';
   smaller.className = 'lightink-reader-type-step lightink-reader-type-step--out';
-  smaller.textContent = 'A';
+  smaller.textContent = 'A−';
   smaller.setAttribute('aria-label', copy.smaller);
   smaller.dataset.typeAction = 'size-out';
   smaller.disabled = typography.fontScaleStep <= minScale;
@@ -1381,6 +1395,23 @@ function appendSizeSection(
     event.stopPropagation();
     onSize('out');
   });
+  const sizeMark = document.createElement('span');
+  sizeMark.className = 'lightink-reader-type-step-mark';
+  sizeMark.textContent = `${Math.round(typography.fontScaleStep * 16)}px`;
+  const larger = document.createElement('button');
+  larger.type = 'button';
+  larger.className = 'lightink-reader-type-step lightink-reader-type-step--in';
+  larger.textContent = 'A+';
+  larger.setAttribute('aria-label', copy.larger);
+  larger.dataset.typeAction = 'size-in';
+  larger.disabled = typography.fontScaleStep >= maxScale;
+  larger.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onSize('in');
+  });
+  sizeHeader.append(smaller, sizeMark, larger);
+
   const track = document.createElement('div');
   track.className = 'lightink-reader-type-track lightink-reader-type-size-track';
   track.setAttribute('role', 'group');
@@ -1411,55 +1442,8 @@ function appendSizeSection(
     track.appendChild(button);
   }
   bindDiscreteTrackDrag(track, sizeChoices);
-  const sizeMark = document.createElement('span');
-  sizeMark.className = 'lightink-reader-type-step-mark lightink-reader-type-label--hidden';
-  // 共享档维持百分比口径；快捷档（15/17px）直接标 px；16px 既是共享默认档
-  // 又是快捷中档，取百分比避免同一值在滑杆侧标 100%、快捷侧标 16px。
-  sizeMark.textContent = (FONT_SCALE_STEPS as readonly number[]).includes(
-    typography.fontScaleStep,
-  )
-    ? formatFontScaleLabel(typography.fontScaleStep)
-    : readerQuickSizeLabelPx(typography.fontScaleStep) ??
-      formatFontScaleLabel(typography.fontScaleStep);
-  const larger = document.createElement('button');
-  larger.type = 'button';
-  larger.className = 'lightink-reader-type-step lightink-reader-type-step--in';
-  larger.textContent = 'A';
-  larger.setAttribute('aria-label', copy.larger);
-  larger.dataset.typeAction = 'size-in';
-  larger.disabled = typography.fontScaleStep >= maxScale;
-  larger.addEventListener('click', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    onSize('in');
-  });
-  sizeRow.append(smaller, track, larger);
+  sizeRow.append(sizeHeader, track);
   sizeSection.append(sizeRow);
-  // 快捷字号档（ui-redesign §3.5）：16px 基准的 15 / 16 / 17px 三段。标签是
-  // locale 中立的 px 字面量，不新增 i18n 键。
-  const quickRow = document.createElement('div');
-  quickRow.className = 'lightink-reader-type-quick';
-  quickRow.setAttribute('role', 'group');
-  quickRow.setAttribute('aria-label', copy.size);
-  for (const step of READER_QUICK_SIZE_STEPS) {
-    const label = readerQuickSizeLabelPx(step)!;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'lightink-reader-type-quick-step';
-    button.dataset.typeQuickSize = label;
-    button.textContent = label;
-    button.setAttribute('aria-label', label);
-    button.setAttribute('aria-pressed', typography.fontScaleStep === step ? 'true' : 'false');
-    button.classList.toggle('is-active', typography.fontScaleStep === step);
-    button.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      onTypography({ fontScaleStep: step });
-    });
-    quickRow.appendChild(button);
-  }
-  sizeSection.append(quickRow);
-  sizeSection.appendChild(sizeMark);
   panel.appendChild(sizeSection);
 }
 
@@ -2139,20 +2123,12 @@ function sliderRow(
     label: string;
     selected: boolean;
     apply: () => void;
-    glyph: HTMLElement;
   }[],
 ): HTMLElement {
   const block = section(label, kind);
-  block.classList.add('lightink-reader-type-slider');
-  const selected = choices.find((choice) => choice.selected);
-  if (selected !== undefined) {
-    const value = document.createElement('span');
-    value.className = 'lightink-reader-type-value';
-    value.textContent = selected.label;
-    block.querySelector('.lightink-reader-type-label')?.append(' · ', value);
-  }
+  block.classList.add('lightink-reader-type-slider', 'lightink-reader-type-row');
   const track = document.createElement('div');
-  track.className = 'lightink-reader-type-track';
+  track.className = 'lightink-reader-type-track lightink-reader-type-seg-track';
   track.setAttribute('role', 'group');
   track.setAttribute('aria-label', label);
   const active = Math.max(0, choices.findIndex((choice) => choice.selected));
@@ -2161,7 +2137,7 @@ function sliderRow(
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'lightink-reader-type-choice lightink-reader-type-tick';
-    button.appendChild(choice.glyph);
+    button.textContent = choice.label;
     button.setAttribute('aria-label', choice.label);
     button.setAttribute('aria-pressed', choice.selected ? 'true' : 'false');
     button.title = choice.label;
@@ -2307,24 +2283,4 @@ function bindDiscreteTrackDrag(
   track.addEventListener('pointermove', onPointerMove);
   track.addEventListener('pointerup', onPointerUp);
   track.addEventListener('pointercancel', onPointerUp);
-}
-
-function spacingGlyph(level: number): HTMLElement {
-  const glyph = document.createElement('span');
-  glyph.className = 'lightink-reader-type-glyph lightink-reader-type-glyph--spacing';
-  glyph.dataset.level = String(level);
-  glyph.setAttribute('aria-hidden', 'true');
-  for (let index = 0; index < 3; index += 1) {
-    glyph.appendChild(document.createElement('i'));
-  }
-  return glyph;
-}
-
-function measureGlyph(level: number): HTMLElement {
-  const glyph = document.createElement('span');
-  glyph.className = 'lightink-reader-type-glyph lightink-reader-type-glyph--measure';
-  glyph.dataset.level = String(level);
-  glyph.setAttribute('aria-hidden', 'true');
-  glyph.appendChild(document.createElement('i'));
-  return glyph;
 }

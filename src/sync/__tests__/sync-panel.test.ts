@@ -15,7 +15,7 @@ import {
   LIBRARY_THEME_STORAGE_KEY,
   libraryThemeTokens,
 } from '../../library/library-theme.js';
-import { applyReaderTheme } from '../../reader/reader-theme.js';
+import { applyReaderTheme, readerThemeTokens } from '../../reader/reader-theme.js';
 
 const idle: SyncStatus = {
   state: 'idle',
@@ -507,10 +507,13 @@ describe('sync panel', () => {
     showSyncPanel({ ...createDeps(), themeHost: host });
     const overlay = document.querySelector<HTMLElement>('.lightink-modal-overlay');
     expect(overlay!.dataset.readerTheme).toBe('white');
-    // 纸墨工作室 §3.21：白纸主题换新（浅纸更深一档），跟随 reader-theme 现值。
-    expect(overlay!.style.getPropertyValue('--lightink-bg')).toBe('#fdfcf8');
+    const white = readerThemeTokens('white');
+    // 纸墨工作室 §3.21：白纸主题跟随 reader-theme 现值。
+    expect(overlay!.style.getPropertyValue('--lightink-bg').toLowerCase()).toBe(white.page.toLowerCase());
     // §2.3 名单纪律：阅读纸主题内联覆盖的荧光笔一族随面拷贝。
-    expect(overlay!.style.getPropertyValue('--lightink-highlight')).toBe('#e8d28a');
+    expect(overlay!.style.getPropertyValue('--lightink-highlight').toLowerCase()).toBe(
+      white.highlight.toLowerCase(),
+    );
     host.remove();
   });
 
