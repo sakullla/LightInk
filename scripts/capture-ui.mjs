@@ -258,7 +258,8 @@ const BOOKS = [
     kind: 'text',
     extension: 'txt',
     localPath: 'C:/Books/dune.txt',
-    progress: { index: 2, ratio: 0.35, total: 6, title: '第二章 灯' },
+    blobHash: '0123456789abcdef',
+    progress: { index: 2, ratio: 0.35, total: 6, title: '第二章 灯', readingMs: 4920_000 },
     subjects: ['科幻', '史诗'],
     updatedAt: 1790758800,
   },
@@ -278,7 +279,7 @@ const BOOKS = [
     id: 'book-mist',
     title: '迷雾中的旅人',
     author: '林一舟',
-    cover: ['#5b6b4f', '#2f3a29'],
+    cover: null,
     kind: 'text',
     extension: 'epub',
     localPath: 'C:/Books/mist.epub',
@@ -345,12 +346,45 @@ export function installFixtures({
 }) {
   const encoder = new TextEncoder();
   const bookBytes = encoder.encode(bookText);
+  // 最小有效 2 页 PDF（供 PDF 阅读器与排版面板截图使用）。
+  const buildCapturePdfBytes = () => {
+    const objects = [
+      '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+      '2 0 obj\n<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>\nendobj\n',
+      '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n',
+      '4 0 obj\n<< /Length 73 >>\nstream\nBT /F1 20 Tf 72 740 Td (LightInk PDF Preview - Page 1) Tj ET\nendstream\nendobj\n',
+      '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+      '6 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 7 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n',
+      '7 0 obj\n<< /Length 73 >>\nstream\nBT /F1 20 Tf 72 740 Td (LightInk PDF Preview - Page 2) Tj ET\nendstream\nendobj\n',
+    ];
+    let pdf = '%PDF-1.4\n';
+    const offsets = [0];
+    for (const obj of objects) {
+      offsets.push(pdf.length);
+      pdf += obj;
+    }
+    const xrefPos = pdf.length;
+    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i < offsets.length; i += 1) {
+      pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+    }
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+    return encoder.encode(pdf);
+  };
+  const pdfBytes = buildCapturePdfBytes();
+  // 最小有效 1x1 PNG（用于合成 CBZ 漫画页截图，不依赖外部二进制资源）。
+  const comicPngBytes = Uint8Array.from(
+    atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='),
+    (ch) => ch.charCodeAt(0),
+  );
   const now = Date.now();
   const callbacks = new Map();
   let callbackId = 0;
   const histories = new Map();
   // Capture-only controls; each page gets an isolated in-memory AI session.
   window.__LIGHTINK_CAPTURE_AI__ = { scenario: 'reply' };
+  // 更新检查控制：默认返回已是最新（避免 4s 自动检查干扰常规截图），更新弹窗场景再显式切为有新版本。
+  window.__LIGHTINK_CAPTURE_UPDATE__ = { hasUpdate: false };
   // 场景按需注入的命令失败（toast 场景）：命中集合的 invoke 直接抛错。
   window.__LIGHTINK_CAPTURE_FAIL__ = new Set();
 
@@ -373,6 +407,15 @@ export function installFixtures({
   } else {
     localStorage.removeItem('lightink.onboarding.done');
   }
+  const todayDate = new Date(now);
+  const todayKey =
+    `${todayDate.getFullYear()}-` +
+    `${String(todayDate.getMonth() + 1).padStart(2, '0')}-` +
+    `${String(todayDate.getDate()).padStart(2, '0')}`;
+  localStorage.setItem(
+    'lightink.reader.dailyStats.v1',
+    JSON.stringify({ [todayKey]: { totalMs: 1_560_000, byBook: { 'book-dune': 1_080_000 } } }),
+  );
   for (const book of books) {
     if (book.progress !== null) {
       localStorage.setItem(
@@ -389,7 +432,7 @@ export function installFixtures({
     sourceKind: 'local',
     title: book.title,
     authors: [book.author],
-    coverUrl: book.cover,
+    coverUrl: book.cover ?? undefined,
     localPath: book.localPath,
     acquisitionUrl: undefined,
     mediaType: undefined,
@@ -400,10 +443,10 @@ export function installFixtures({
     series: undefined,
     number: undefined,
     volume: undefined,
-    pageCount: book.kind === 'comic' ? 80 : undefined,
+    pageCount: book.kind === 'comic' ? 3 : undefined,
     readingDirection: book.kind === 'comic' ? 'rtl' : undefined,
     coverPage: undefined,
-    blobHash: undefined,
+    blobHash: book.blobHash ?? undefined,
     offlinePinned: index === 0,
     subjects: book.subjects,
     updatedAt: book.updatedAt,
@@ -536,25 +579,88 @@ export function installFixtures({
           return { id: `tag-new-${Math.random().toString(36).slice(2, 7)}`, name: args.name, createdAt: now, updatedAt: now };
         case 'library_rename_tag':
           return { id: args.tagId, name: args.name, createdAt: now, updatedAt: now };
-        case 'reader_file_size':
-          return bookBytes.byteLength;
+        case 'reader_file_size': {
+          const isPdf = typeof args.path === 'string' && args.path.toLowerCase().endsWith('.pdf');
+          return isPdf ? pdfBytes.byteLength : bookBytes.byteLength;
+        }
         case 'read_file_bytes': {
+          const isPdf = typeof args.path === 'string' && args.path.toLowerCase().endsWith('.pdf');
+          const source = isPdf ? pdfBytes : bookBytes;
           const offset = Number(args.offset ?? 0);
           const length = args.length === undefined ? undefined : Number(args.length);
-          return bookBytes.buffer.slice(
+          return source.buffer.slice(
             offset,
-            length === undefined ? bookBytes.byteLength : offset + length,
+            length === undefined ? source.byteLength : offset + length,
           );
         }
+        case 'archive_open':
+          return {
+            archiveId: 'capture-comic-1',
+            format: 'zip',
+            accessMode: 'random',
+            solid: false,
+            encrypted: false,
+            multivolume: false,
+            entries: [
+              { id: 'p1', filename: '001.png', size: comicPngBytes.byteLength, compressedSize: comicPngBytes.byteLength, encrypted: false, solid: false, split: false },
+              { id: 'p2', filename: '002.png', size: comicPngBytes.byteLength, compressedSize: comicPngBytes.byteLength, encrypted: false, solid: false, split: false },
+              { id: 'p3', filename: '003.png', size: comicPngBytes.byteLength, compressedSize: comicPngBytes.byteLength, encrypted: false, solid: false, split: false },
+            ],
+          };
+        case 'archive_read_entry':
+          return comicPngBytes.buffer.slice(0);
+        case 'archive_close':
+        case 'archive_cancel':
+        case 'archive_cancel_open':
+          return null;
+        case 'plugin:app|version':
+          return '0.3.11';
+        case 'updater_platform_info':
+          return {
+            platform: 'windows',
+            inAppInstallSupported: true,
+            releasePageUrl: 'https://github.com/sakullla/LightInk/releases/latest',
+          };
+        case 'plugin:updater|check':
+          throw new Error('CAPTURE_FALLBACK_TO_GITHUB');
+        case 'check_github_release_update': {
+          const hasUpdate = window.__LIGHTINK_CAPTURE_UPDATE__?.hasUpdate === true;
+          return {
+            currentVersion: '0.3.11',
+            latestVersion: hasUpdate ? '0.4.0' : '0.3.11',
+            hasUpdate,
+            notes: locale === 'en'
+              ? '### Highlights\n- Unified Settings Center with two-column navigation\n- Desktop split-screen Companion Notes\n- In-app update check and signature verification'
+              : '### 更新亮点\n- 全新双栏统一设置中心，支持快速检索与分组导航\n- 桌面端左读右写分屏伴读笔记\n- 应用内更新检测与签名校验安装',
+            releaseUrl: 'https://github.com/sakullla/LightInk/releases/tag/v0.4.0',
+            publishedAt: '2026-12-23T00:00:00Z',
+          };
+        }
+        case 'open_in_browser':
+          return null;
         case 'read_file':
         case 'read_version':
           return draft;
         case 'stat_file':
           return { mtime_ms: now, size: bookBytes.byteLength, fingerprint: 'capture-fp' };
         case 'content_hash':
-          return 'capture-hash';
+          return '0123456789abcdef';
         case 'read_annotations':
-          return annotationFixture;
+          if (annotationFixture !== '') return annotationFixture;
+          if (args.contentHash === '0123456789abcdef') {
+            return JSON.stringify({
+              version: 3,
+              annotations: [
+                {
+                  id: 'capture-bm-1',
+                  kind: 'bookmark',
+                  locator: { format: 'text', chapter: 0, start: 0, end: 0, quote: '', prefix: '', suffix: '' },
+                  createdAt: now - 60_000,
+                },
+              ],
+            });
+          }
+          return '';
         case 'book_translation_read_state':
           return '';
         case 'assistant_read_history':
@@ -760,15 +866,24 @@ async function shoot(page, width, theme, name) {
   const path = `${out}/${name}-${theme}-${width}.png`;
   await page.screenshot({ path });
   captures.push({ name, theme, width, path });
-  const overflow = await page.evaluate(() =>
-    [...document.querySelectorAll('main,section,article,input,textarea,select,button,a,label,h1,h2,h3')]
-      .filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > innerWidth + 1)
+  const overflow = await page.evaluate(() => {
+    const insideHorizontalScroller = (el) => {
+      for (let parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+        const ox = getComputedStyle(parent).overflowX;
+        if (ox === 'auto' || ox === 'scroll') {
+          return parent.getBoundingClientRect().right <= innerWidth + 1;
+        }
+      }
+      return false;
+    };
+    return [...document.querySelectorAll('main,section,article,input,textarea,select,button,a,label,h1,h2,h3')]
+      .filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > innerWidth + 1 && !insideHorizontalScroller(el))
       .map((el) => ({
         tag: el.tagName,
         cls: String(el.className ?? '').slice(0, 60),
         text: (el.textContent ?? '').trim().slice(0, 50),
-      })),
-  );
+      }));
+  });
   if (overflow.length) record({ label: 'overflow', name, theme, width, overflow });
   console.log(path);
 }
@@ -963,9 +1078,27 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     await page.locator('.lightink-palette-overlay').first().waitFor({ state: 'hidden', timeout: 3_000 });
   });
 
+  // 窄窗（≤720px，含 640 / 480）默认折叠书库侧栏为抽屉；操作侧栏前先展开，点击书卡前按需收起。
+  const ensureLibraryNavVisible = async () => {
+    const collapsed = page.locator('.lightink-library[data-library-nav-collapsed="true"]');
+    if ((await collapsed.count()) > 0) {
+      await page.locator('.lightink-library-nav-collapse:visible').first().click({ timeout: 4_000 });
+      await page.waitForTimeout(200);
+    }
+  };
+  const collapseLibraryNavIfNarrow = async () => {
+    if (width > 720) return;
+    const expanded = page.locator('.lightink-library:not([data-library-nav-collapsed="true"]):not(.is-settings-mode)');
+    if ((await expanded.count()) > 0) {
+      await page.locator('.lightink-library-nav-collapse:visible').first().click({ timeout: 4_000 }).catch(() => undefined);
+      await page.waitForTimeout(200);
+    }
+  };
+
   // 左侧分组：分区展开（桌面先悬停标题露出筛选按钮，打开筛选即展开分区）/ 分组筛选 /
   // 分组管理菜单 / 新建子分组 / 智能分组 / 右键「加入分组」勾选（分组标记）
   const revealSection = async (filterToggleClass, bodySelector) => {
+    await ensureLibraryNavVisible();
     const body = page.locator(bodySelector).first();
     if ((await body.count()) > 0 && (await body.isVisible().catch(() => false))) return;
     // 桌面端分区操作按钮仅在该标题 hover 时可见（pointer-events: none），
@@ -993,6 +1126,7 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     }
   });
   await step('library:group-select', async () => {
+    await ensureLibraryNavVisible();
     const toggle = page.locator('.lightink-library-custom-group[data-group-id="group-fiction"] .lightink-library-group-toggle').first();
     if ((await toggle.count()) > 0) {
       await toggle.click();
@@ -1003,6 +1137,7 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     await shot('library-group-filter');
   });
   const openGroupMenu = async (groupId) => {
+    await ensureLibraryNavVisible();
     const row = page.locator(`.lightink-library-custom-group[data-group-id="${groupId}"]`).first();
     await row.hover();
     await page.waitForTimeout(120);
@@ -1028,6 +1163,7 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     await dismissMenus();
   });
   await step('library:group-create', async () => {
+    await ensureLibraryNavVisible();
     // 用分区「+」按钮打开新建分组弹窗（分组「...」菜单已在上一张截图覆盖）。
     const addButton = page.locator('.lightink-library-group-add').first();
     await addButton.hover().catch(() => undefined);
@@ -1063,8 +1199,10 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     await shot('library-smart-group');
   });
   await step('library:membership', async () => {
+    await ensureLibraryNavVisible();
     await page.locator('.lightink-library-group[data-shelf-group="all"]').first().click();
     await page.waitForTimeout(250);
+    await collapseLibraryNavIfNarrow();
     // 优先用 沙丘：它已属于两个分组，勾选状态正是「分组标记」要检查的内容。
     const hero = page.locator('.lightink-library-continue-open[data-item-id="book-dune"]');
     const card = page.locator('.lightink-library-item--cover[data-item-id="book-dune"]');
@@ -1149,35 +1287,55 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     });
   }
   await step('shelf:manage', async () => {
+    await ensureLibraryNavVisible();
     await page.locator('.lightink-library-manage-entry').click();
+    await page.locator('.lightink-library-manage-panel:visible').first().waitFor({ timeout: 5_000 });
     await page.waitForTimeout(300);
+    const selectSection = async (id) => {
+      const anchor = page.locator(`.lightink-library-manage-anchor[data-manage-anchor="${id}"]:visible`).first();
+      await anchor.waitFor({ timeout: 5_000 });
+      await anchor.click();
+      await page.locator(`section.lightink-library-manage-group[data-manage-group="${id}"]:not([hidden])`).first().waitFor({ timeout: 5_000 });
+      await page.waitForTimeout(200);
+    };
     await shot('manage');
-    const group = (pattern) => page.locator('.lightink-library-manage-group h2', { hasText: pattern }).first();
-    await group(/外观|Appearance/).click();
-    await page.waitForTimeout(250);
+    await selectSection('appearance');
     await shot('manage-appearance');
-    await group(/外观|Appearance/).click();
-    await group(/^AI/).click();
-    await page.waitForTimeout(250);
+    await selectSection('ai');
     await shot('manage-ai');
     if (aiConfigured) {
       await page.locator('.lightink-library-ai-test').click();
       await page.locator('.lightink-library-ai-feedback').filter({ hasText: /连接成功|Connection succeeded/ }).waitFor();
       await shot('ai-connection');
     }
-    await group(/^AI/).click();
-    // 摸鱼组：后台运行开关位于「退出」子组，默认关闭。
-    await group(/摸鱼|Stealth/).click();
-    await page.waitForTimeout(250);
+    // 摸鱼组：默认总开关关闭；临时开启截取「退出」子组后再恢复关闭，保持其余步骤干净。
+    await selectSection('conceal');
     await shot('manage-conceal');
-    const exitHeading = page.locator('[data-conceal-group="exit"] h3').first();
-    await exitHeading.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(150);
-    await shot('manage-conceal-exit');
-    await group(/摸鱼|Stealth/).click();
-    // 「其他」分组里是 Markdown 编辑入口，展开后交给下一步。
-    await group(/其他|Other/).click();
-    await page.waitForTimeout(250);
+    const concealToggle = page.locator('input[data-conceal-enabled="true"]').first();
+    if ((await concealToggle.count()) > 0) {
+      const wasChecked = await concealToggle.isChecked();
+      if (!wasChecked) {
+        await concealToggle.check();
+        await page.waitForTimeout(200);
+      }
+      const exitHeading = page.locator('[data-conceal-group="exit"] h3').first();
+      await exitHeading.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(150);
+      await shot('manage-conceal-exit');
+      if (!wasChecked) {
+        await concealToggle.uncheck();
+        await page.waitForTimeout(150);
+      }
+    }
+    await selectSection('updates');
+    await shot('manage-updates');
+    // 切回通用分区并退出设置中心，便于后续步骤从书架正常进入编辑器。
+    await selectSection('general');
+    const backBtn = page.locator('.lightink-settings-back-btn:visible').first();
+    if ((await backBtn.count()) > 0) {
+      await backBtn.click();
+      await page.waitForTimeout(200);
+    }
   });
 
   // 编辑器
@@ -1189,7 +1347,13 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
       await page.evaluate(() => document.getElementById('lightink-enter-editor')?.click());
     }
     await page.waitForSelector('.lightink-tab-host[role="tabpanel"] .ProseMirror', { timeout: 15_000 });
-    await page.locator('#lightink-editor-assistant').waitFor({ state: aiConfigured ? 'visible' : 'hidden' });
+    const editorAssistant = page.locator('#lightink-editor-assistant');
+    await editorAssistant.waitFor({ state: 'visible' });
+    const configuredAttr = await editorAssistant.getAttribute('data-ai-configured');
+    const expectedAttr = aiConfigured ? 'true' : 'false';
+    if (configuredAttr !== expectedAttr) {
+      record({ label: 'editor:assistant-state-mismatch', theme, width, configuredAttr, expectedAttr });
+    }
     await page.waitForTimeout(600);
     await shot('editor');
     const covered = await page.locator('#lightink-toolbar button:visible').evaluateAll((buttons) =>
@@ -1310,15 +1474,14 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     await page.locator('.lightink-help-guide-overlay').first().waitFor({ state: 'hidden', timeout: 3_000 });
   });
   await step('help:about', async () => {
-    // R2：「关于」对话框：版本（capture fixture 命中 (dev) 回退）、许可与
-    // 项目主页；点击主页地址走剪贴板复制并给出内联反馈。
+    // R1/R2：「关于」对话框：版本、许可、项目主页（浏览器打开 + 复制链接）与内联更新检查。
     await openMenu('help');
     await clickMenuItem('help-about');
     const overlay = page.locator('.lightink-about-overlay:visible').first();
     await overlay.waitFor();
     await page.waitForTimeout(150);
     await shot('about');
-    await overlay.locator('.lightink-about-repository').click();
+    await overlay.locator('[data-about-action="copy-repository"]').click();
     const copied = await overlay
       .locator('[data-about-copy-state="copied"]')
       .waitFor({ timeout: 3_000 })
@@ -1328,6 +1491,22 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
       record({ label: 'help:about-copy-feedback', theme, width });
     }
     await shot('about-copied');
+    // 模拟发现新版本并打开更新详情弹窗。
+    await page.evaluate(() => { window.__LIGHTINK_CAPTURE_UPDATE__.hasUpdate = true; });
+    try {
+      await overlay.locator('[data-about-action="check-update"]').click();
+      const viewUpdate = overlay.locator('[data-about-action="view-update"]:visible').first();
+      await viewUpdate.waitFor({ timeout: 5_000 });
+      await viewUpdate.click();
+      const updateOverlay = page.locator('.lightink-update-overlay:visible').first();
+      await updateOverlay.waitFor({ timeout: 5_000 });
+      await page.waitForTimeout(150);
+      await shot('update-dialog');
+      await page.keyboard.press('Escape');
+      await page.locator('.lightink-update-overlay').first().waitFor({ state: 'hidden', timeout: 3_000 });
+    } finally {
+      await page.evaluate(() => { window.__LIGHTINK_CAPTURE_UPDATE__.hasUpdate = false; });
+    }
     await page.keyboard.press('Escape');
     await page.locator('.lightink-about-overlay').first().waitFor({ state: 'hidden', timeout: 3_000 });
   });
@@ -1370,9 +1549,11 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
   await step('reader:open', async () => {
     await page.locator('#lightink-enter-reader-home').click();
     await page.waitForSelector('.lightink-library:not([hidden])', { timeout: 10_000 });
-    // 管理页不渲染书卡：先切回书架分区。
+    // 管理页或分组过滤态先切回全部书架；窄窗抽屉展开点完后收起，避免盖住书卡。
     await attempt('reader:shelf-filter', async () => {
+      await ensureLibraryNavVisible();
       await page.locator('.lightink-library-group[data-shelf-group="all"]').first().click({ timeout: 5_000 });
+      await collapseLibraryNavIfNarrow();
     });
     await page.waitForSelector('.lightink-library-items', { timeout: 10_000 });
     // 打开 txt fixture（继续阅读 hero 或封面卡）：面板里的 epub/cbz 只是展示数据。
@@ -1435,6 +1616,20 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     await shot('reader-typography');
     await closeReaderPanel('typography');
   });
+  if (width >= 900) {
+    await step('reader:companion', async () => {
+      await revealReaderChrome();
+      const btn = page.locator('[data-reader-chrome-action="companion"]:visible').first();
+      await btn.waitFor({ timeout: 5_000 });
+      await btn.click();
+      await page.locator('#lightink-companion-pane:not([hidden])').waitFor({ timeout: 8_000 });
+      await page.locator('#lightink-companion-pane .ProseMirror').waitFor({ timeout: 8_000 });
+      await page.waitForTimeout(350);
+      await shot('reader-companion');
+      await page.locator('#lightink-companion-pane [data-companion-action="close"]').click();
+      await page.locator('#lightink-companion-pane').waitFor({ state: 'hidden', timeout: 5_000 });
+    });
+  }
   const selectReaderText = async () => {
     await revealReaderChrome();
     // 章节正文在 sandbox iframe 内：在帧内建立 Range 选区，避免长会话下
@@ -1498,33 +1693,72 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     });
   }
 
+  const backToShelf = async () => {
+    // reader:selection 留下的划选状态会以整面 dismiss 层拦截后续点击：
+    // 先点掉它（pointerdown 即收起工具栏），再回书架。
+    const dismiss = page.locator('.lightink-reader-selection-dismiss:not([hidden])');
+    if ((await dismiss.count()) > 0) {
+      await dismiss.first().click({ force: true, timeout: 2_000 }).catch(() => undefined);
+      await page.waitForTimeout(250);
+    }
+    const back = page.locator('#lightink-enter-reader-home');
+    if (await back.isVisible().catch(() => false)) {
+      await back.click();
+    } else {
+      await page.evaluate(() => document.getElementById('lightink-enter-reader-home')?.click());
+    }
+    await page.waitForSelector('.lightink-library:not([hidden])', { timeout: 10_000 });
+    await collapseLibraryNavIfNarrow();
+    await page.waitForSelector('.lightink-library-items', { timeout: 10_000 });
+  };
+
+  await step('reader:pdf', async () => {
+    await backToShelf();
+    const card = page.locator('.lightink-library-item--cover[data-item-id="book-notes"]').first();
+    await card.waitFor({ timeout: 5_000 });
+    await card.click();
+    const readerHost = page.locator('.lightink-reader[data-reader-state="ready"]:visible').first();
+    await readerHost.waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(500);
+    await revealReaderChrome();
+    await shot('reader-pdf');
+    const typeBtn = readerHost.locator('.lightink-reader-chrome-action--typography:visible').first();
+    if ((await typeBtn.count()) > 0) {
+      await typeBtn.click();
+      const panel = page.locator('.lightink-reader-chrome-panel[data-panel="typography"]:visible').first();
+      await panel.waitFor({ state: 'visible', timeout: 5_000 });
+      await shot('reader-pdf-typography');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+    }
+  });
+
+  await step('reader:comic', async () => {
+    await backToShelf();
+    const hero = page.locator('.lightink-library-continue-open[data-item-id="book-atlas"]');
+    const card = page.locator('.lightink-library-item--cover[data-item-id="book-atlas"]');
+    if ((await hero.count()) > 0) await hero.first().click();
+    else await card.first().click();
+    const readerHost = page.locator('.lightink-reader[data-reader-state="ready"]:visible').first();
+    await readerHost.waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(500);
+    await shot('reader-comic');
+    const comicTypeBtn = readerHost.locator('.lightink-reader-comic-typography:visible').first();
+    if ((await comicTypeBtn.count()) > 0) {
+      await comicTypeBtn.click();
+      const panel = page.locator('.lightink-reader-chrome-panel[data-panel="typography"]:visible').first();
+      await panel.waitFor({ state: 'visible', timeout: 5_000 });
+      await shot('reader-comic-typography');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+    }
+  });
+
   // R3 未配置补充场景：书架助手未配置引导、整本翻译入口「需先配置」徽标与
   // AI 配置向导（preset → key → test → save，保存后配置事件把入口转正）。
   // 只在默认未配置跑：AI 模式下这些入口转为已配置翻译流程，由上方 ai:* 场景
   // 覆盖（沿用 LIGHTINK_CAPTURE_AI 门控约定）。
   if (!aiConfigured) {
-    const backToShelf = async () => {
-      // reader:selection 留下的划选状态会以整面 dismiss 层拦截后续点击：
-      // 先点掉它（pointerdown 即收起工具栏），再回书架。
-      const dismiss = page.locator('.lightink-reader-selection-dismiss:not([hidden])');
-      if ((await dismiss.count()) > 0) {
-        await dismiss.first().click({ force: true, timeout: 2_000 }).catch(() => undefined);
-        await page.waitForTimeout(250);
-      }
-      const back = page.locator('#lightink-enter-reader-home');
-      if (await back.isVisible().catch(() => false)) {
-        await back.click();
-      } else {
-        await page.evaluate(() => document.getElementById('lightink-enter-reader-home')?.click());
-      }
-      await page.waitForSelector('.lightink-library:not([hidden])', { timeout: 10_000 });
-      await page
-        .locator('.lightink-library-group[data-shelf-group="all"]')
-        .first()
-        .click({ timeout: 5_000 })
-        .catch(() => undefined);
-      await page.waitForSelector('.lightink-library-items', { timeout: 10_000 });
-    };
     const openDuneMenu = async () => {
       // 沙丘是本地 txt（flow 会话，支持整本翻译）；优先继续阅读 hero，回退封面卡。
       const hero = page.locator('.lightink-library-continue-open[data-item-id="book-dune"]');
@@ -1654,7 +1888,7 @@ export function buildFixtureArgs(targetLocale = locale) {
     locale: targetLocale,
     books: BOOKS.map((book) => ({
       ...book,
-      cover: svgCover(book.title, book.author, book.cover[0], book.cover[1]),
+      cover: book.cover === null ? null : svgCover(book.title, book.author, book.cover[0], book.cover[1]),
     })),
     draft: DRAFT_CONTENT,
     bookText: BOOK_TEXT,

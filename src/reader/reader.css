@@ -2668,6 +2668,13 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
   text-overflow: ellipsis;
 }
 
+.lightink-reader-comic-companion,
+.lightink-reader-comic-settings {
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 0 8px;
+}
+
 .lightink-reader-comic-immersive {
   width: 34px;
   padding: 0;
@@ -2811,7 +2818,40 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
 /* 640px 窄窗收整底栏模式按钮分组：单行横向滚动条带，避免多行堆叠挤压画布。 */
 @media (max-width: 640px) {
   .lightink-reader-comic-topbar {
-    gap: 6px;
+    gap: 4px;
+    padding-left: calc(var(--lightink-titlebar-leading, 0px) + 6px);
+    padding-right: calc(var(--lightink-titlebar-caption, 36px) * 3 + 12px);
+  }
+
+  .lightink-reader-comic-topbar-actions {
+    gap: 2px;
+  }
+
+  .lightink-reader-comic-back {
+    padding: 0 6px 0 4px;
+    font-size: 0;
+    gap: 0;
+    min-width: 28px;
+    justify-content: center;
+  }
+
+  .lightink-reader-comic-page {
+    padding: 0 7px;
+    font-size: 11.5px;
+  }
+
+  .lightink-reader-comic-bookmark,
+  .lightink-reader-comic-bookmarks,
+  .lightink-reader-comic-typography,
+  .lightink-reader-comic-immersive {
+    width: 28px;
+    min-width: 28px;
+  }
+
+  .lightink-reader-comic-companion,
+  .lightink-reader-comic-settings {
+    padding: 0 6px;
+    font-size: 11.5px;
   }
 
   .lightink-reader-comic-bottombar {
@@ -4337,6 +4377,98 @@ html:not([data-android]):not([data-touch-primary])
 
   .lightink-reader[data-reading-layout='scroll'] .lightink-reader-chapter {
     padding: 1rem clamp(0.6rem, calc(var(--lightink-reader-sheet-pad-x) * 0.55), 2rem) 1.5rem;
+  }
+}
+
+/* 桌面伴读分屏开启时：窗控落在右栏伴读头，左栏阅读顶栏无需右端让位且收起按钮文字，维持单行不折行。 */
+html:not([data-android]):not([data-touch-primary])
+  #lightink-main.is-companion-open
+  .lightink-reader-chrome-bar {
+  flex-wrap: nowrap;
+  padding-right: 10px;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  #lightink-main.is-companion-open
+  .lightink-reader-chrome-tools {
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  #lightink-main.is-companion-open
+  .lightink-reader-chrome-tools
+  .lightink-reader-chrome-action {
+  justify-content: center;
+  min-width: 32px;
+  padding: 0.2rem;
+  gap: 4px;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  #lightink-main.is-companion-open
+  .lightink-reader-chrome-tools
+  .lightink-reader-chrome-action-label {
+  display: none;
+}
+
+html:not([data-android]):not([data-touch-primary])
+  #lightink-main.is-companion-open
+  .lightink-reader-chrome-tools
+  .lightink-reader-chrome-badge--dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+}
+
+/* 窄桌面窗（≤640px，含 480px 最小窗）：阅读器顶栏保持单行紧凑图标布局，避免三行折行压住正文首行。 */
+@media (max-width: 640px) {
+  html:not([data-android]):not([data-touch-primary]) .lightink-reader-chrome-bar {
+    flex-wrap: nowrap;
+    gap: 2px;
+    padding-left: calc(var(--lightink-titlebar-leading, 0px) + 6px);
+    padding-right: calc(var(--lightink-titlebar-caption, 36px) * 3 + 12px);
+  }
+
+  html:not([data-android]):not([data-touch-primary]) .lightink-reader-chrome-drag {
+    min-width: 0;
+  }
+
+  html:not([data-android]):not([data-touch-primary])
+    .lightink-reader-chrome-action--backToShelf {
+    justify-content: center;
+    min-width: 28px;
+    padding: 0.15rem;
+    gap: 0;
+  }
+
+  html:not([data-android]):not([data-touch-primary])
+    .lightink-reader-chrome-action--backToShelf
+    .lightink-reader-chrome-action-label {
+    display: none;
+  }
+
+  html:not([data-android]):not([data-touch-primary]) .lightink-reader-chrome-tools {
+    flex-wrap: nowrap;
+    gap: 2px;
+  }
+
+  html:not([data-android]):not([data-touch-primary])
+    .lightink-reader-chrome-tools
+    .lightink-reader-chrome-action {
+    min-width: 28px;
+    padding: 0.15rem;
+    gap: 2px;
+  }
+
+  html:not([data-android]):not([data-touch-primary]) .lightink-reader-conceal-toggle {
+    padding-inline: 6px;
+  }
+}
+
+@media (max-width: 560px) {
+  html:not([data-android]):not([data-touch-primary]) .lightink-reader-chrome-title {
+    display: none;
   }
 }
 

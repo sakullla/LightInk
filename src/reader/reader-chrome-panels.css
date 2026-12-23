@@ -953,6 +953,7 @@
   }
 
   .lightink-reader-chrome-toc,
+  .lightink-reader-chrome-typography,
   .lightink-reader-type-sheet {
     width: calc(100vw - 16px);
   }

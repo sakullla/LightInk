@@ -1528,12 +1528,13 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
           ctx.root.querySelector<HTMLElement>(`[data-reader-chrome-action="${action}"]`))
         : ctx.root.querySelector<HTMLElement>(`[data-reader-chrome-action="${action}"]`);
     mountReaderOverlay(panel, ctx.root);
-    positionReaderChromePanel(panel, ctx.root, anchor);
     if (next === 'toc') {
       renderTocPanel();
+      positionReaderChromePanel(panel, ctx.root, anchor);
       activateReaderTocPanel(ctx.tocPanel);
     } else {
       renderTypographyPanel();
+      positionReaderChromePanel(panel, ctx.root, anchor);
     }
     if (readerChromeTouchMode()) {
       // 进场过渡：pin（is-touch-sheet 几何）与内容渲染落地后再挂 data-open。

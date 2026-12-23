@@ -71,6 +71,13 @@
   min-height: 44px;
   background: var(--lightink-surface-paper, var(--lightink-bg-elevated));
   border-bottom: 1px solid var(--lightink-border);
+  -webkit-app-region: drag;
+}
+
+/* Windows/Linux 无边框覆盖窗控位于右上角：为伴读栏头留出窗控宽度，避免按钮重叠截断。 */
+html:not([data-platform='mac']):not([data-android]):not([data-touch-primary])
+  .lightink-companion-header {
+  padding-right: calc(var(--lightink-titlebar-caption, 36px) * 3 + 20px);
 }
 
 .lightink-companion-select-wrap {
@@ -101,6 +108,7 @@
   font-size: 13px;
   font-family: inherit;
   cursor: pointer;
+  -webkit-app-region: no-drag;
 }
 
 .lightink-companion-note-select:focus-visible {
@@ -129,6 +137,7 @@
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
+  -webkit-app-region: no-drag;
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 

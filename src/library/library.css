@@ -10804,6 +10804,7 @@ html:not([data-android]):not([data-touch-primary])
   grid-template-columns: 204px minmax(0, 1fr);
   gap: var(--lightink-space-5, 24px);
   align-items: start;
+  align-content: start;
   max-width: 1040px;
   width: 100%;
   margin: 0 auto;
@@ -10962,6 +10963,11 @@ html:not([data-android]):not([data-touch-primary])
 }
 
 .lightink-library button.lightink-settings-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  white-space: nowrap;
   min-height: 28px;
   padding: 0 10px;
   border: 1px solid var(--lightink-border);

@@ -1081,7 +1081,12 @@ function resolveFlowPageSpread(
       : containerWidth > 32
         ? Math.min(viewport.width, containerWidth)
         : viewport.width;
-  const pageWidth = compact ? resolveReaderVisualPageWidth(root) : desktopPageWidth;
+  const visualWidth = resolveReaderVisualPageWidth(root);
+  const pageWidth = compact
+    ? containerWidth > 32
+      ? Math.min(visualWidth, containerWidth)
+      : visualWidth
+    : desktopPageWidth;
   const typography = resolveReaderTypography(root);
   const pad = readerPageInnerPadPx(viewport.fontPx, compact, typography.pageMargin);
   const widthUsable = Number.isFinite(pageWidth) && pageWidth > 1;
