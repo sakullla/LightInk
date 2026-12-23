@@ -10796,4 +10796,61 @@ describe('shelf editorial covers, book detail stats/actions, and settings mode (
     expect(onSettingsBack).toHaveBeenCalledTimes(1);
     view.destroy();
   });
+
+  it('auto-collapses desktop shelf nav on narrow viewports (<=720px) without clobbering wide-window preference', async () => {
+    let narrow = true;
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => ({
+        matches: query.includes('max-width: 720px') ? narrow : false,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      }),
+    });
+    const store: Record<string, string> = {};
+    const themeStorage = {
+      getItem: (k: string) => store[k] ?? null,
+      setItem: (k: string, v: string) => {
+        store[k] = v;
+      },
+    };
+    try {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const view = createLibraryView(host, dependencies({ themeStorage }));
+      await view.show();
+
+      const root = libraryRoot(host);
+      // 窄窗默认自动折叠，不污染宽窗持久化偏好
+      expect(root.dataset.libraryNavCollapsed).toBe('true');
+      expect(store['lightink.library.navCollapsed']).toBeUndefined();
+
+      // 用户可点击折叠钮按需展开/收起覆层抽屉，同样不覆盖宽窗偏好
+      const toggle = host.querySelector<HTMLButtonElement>('.lightink-library-nav-collapse')!;
+      toggle.click();
+      expect(root.dataset.libraryNavCollapsed).toBe('false');
+      expect(store['lightink.library.navCollapsed']).toBeUndefined();
+      toggle.click();
+      expect(root.dataset.libraryNavCollapsed).toBe('true');
+
+      // 拉回宽窗 (>720px) 后自动恢复宽窗展开偏好
+      narrow = false;
+      window.dispatchEvent(new Event('resize'));
+      expect(root.dataset.libraryNavCollapsed).toBe('false');
+
+      // 宽窗下显式折叠则会持久化
+      toggle.click();
+      expect(root.dataset.libraryNavCollapsed).toBe('true');
+      expect(store['lightink.library.navCollapsed']).toBe('1');
+      view.destroy();
+    } finally {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        value: originalMatchMedia,
+      });
+    }
+  });
 });

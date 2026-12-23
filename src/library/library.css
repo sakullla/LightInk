@@ -8848,13 +8848,16 @@ html:not([data-android]):not([data-touch-primary]) .lightink-library-detail-clos
   color: var(--lightink-accent-ink, var(--lightink-accent));
 }
 
+.lightink-library-manage-group[data-manage-group='general'] > h2::before,
 .lightink-library-manage-group[data-manage-group='appearance'] > h2::before,
 .lightink-library-manage-group[data-manage-group='reading'] > h2::before,
+.lightink-library-manage-group[data-manage-group='editor'] > h2::before,
 .lightink-library-manage-group[data-manage-group='ai'] > h2::before,
 .lightink-library-manage-group[data-manage-group='storage'] > h2::before,
 .lightink-library-manage-group[data-manage-group='sync'] > h2::before,
 .lightink-library-manage-group[data-manage-group='other'] > h2::before,
-.lightink-library-manage-group[data-manage-group='conceal'] > h2::before {
+.lightink-library-manage-group[data-manage-group='conceal'] > h2::before,
+.lightink-library-manage-group[data-manage-group='updates'] > h2::before {
   -webkit-mask: var(--lightink-manage-group-icon) center / 18px 18px no-repeat;
   mask: var(--lightink-manage-group-icon) center / 18px 18px no-repeat;
   background-color: var(--lightink-accent-ink, var(--lightink-accent));
@@ -10747,7 +10750,7 @@ html:not([data-android]):not([data-touch-primary])
 
 /* 15.1 统一设置中心模式：隐藏书架左侧树，独占全宽两栏布局 */
 .lightink-library.is-settings-mode .lightink-library-nav,
-.lightink-library.is-settings-mode .lightink-library-nav-resizer {
+.lightink-library.is-settings-mode .lightink-library-nav-resize {
   display: none !important;
 }
 
@@ -10809,6 +10812,7 @@ html:not([data-android]):not([data-touch-primary])
 .lightink-settings-sidebar.lightink-library-manage-nav-bar {
   position: sticky;
   top: var(--lightink-space-3, 12px);
+  grid-column: 1;
   display: flex;
   flex-direction: column;
   gap: var(--lightink-space-3, 12px);
@@ -10830,11 +10834,13 @@ html:not([data-android]):not([data-touch-primary])
   align-items: center;
   justify-content: flex-start;
   width: 100%;
+  height: auto;
   min-height: 36px;
   padding: 6px 12px;
   border: 1px solid transparent;
   border-radius: var(--lightink-radius-control, 8px);
   background: transparent;
+  box-shadow: none;
   color: var(--lightink-muted);
   font-size: var(--lightink-text-md, 14px);
   font-weight: 500;
@@ -10859,6 +10865,7 @@ html:not([data-android]):not([data-touch-primary])
 }
 
 .lightink-settings-stage {
+  grid-column: 2;
   display: flex;
   flex-direction: column;
   gap: var(--lightink-space-4, 16px);
@@ -10877,6 +10884,9 @@ html:not([data-android]):not([data-touch-primary])
 }
 
 .lightink-settings-stage > .lightink-library-manage-group > h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--lightink-space-2, 8px);
   cursor: default;
   margin-bottom: var(--lightink-space-2, 8px);
 }
@@ -10998,6 +11008,11 @@ html:not([data-android]):not([data-touch-primary])
 
   .lightink-settings-sidebar.lightink-library-manage-nav-bar {
     position: static;
+    grid-column: auto;
+  }
+
+  .lightink-settings-stage {
+    grid-column: auto;
   }
 
   .lightink-settings-sidebar .lightink-library-manage-anchors {
@@ -11034,6 +11049,11 @@ html:not([data-android]):not([data-touch-primary])
 
 :is(html[data-android], html[data-touch-primary]) .lightink-settings-sidebar.lightink-library-manage-nav-bar {
   position: static;
+  grid-column: auto;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-settings-stage {
+  grid-column: auto;
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-settings-sidebar .lightink-library-manage-anchors {
@@ -11259,12 +11279,12 @@ html:not([data-android]):not([data-touch-primary])
     position: relative;
   }
 
-  html:not([data-android]):not([data-touch-primary]) .lightink-library.is-nav-collapsed .lightink-library-nav,
-  html:not([data-android]):not([data-touch-primary]) .lightink-library .lightink-library-nav-resizer {
+  html:not([data-android]):not([data-touch-primary]) .lightink-library[data-library-nav-collapsed='true'] .lightink-library-nav,
+  html:not([data-android]):not([data-touch-primary]) .lightink-library .lightink-library-nav-resize {
     display: none;
   }
 
-  html:not([data-android]):not([data-touch-primary]) .lightink-library:not(.is-nav-collapsed):not(.is-settings-mode) .lightink-library-nav {
+  html:not([data-android]):not([data-touch-primary]) .lightink-library:not([data-library-nav-collapsed='true']):not(.is-settings-mode) .lightink-library-nav {
     position: absolute;
     top: 0;
     bottom: 0;
@@ -11277,18 +11297,28 @@ html:not([data-android]):not([data-touch-primary])
 
 @media (max-width: 560px) {
   html:not([data-android]):not([data-touch-primary]) .lightink-library-header {
+    display: flex;
+    align-items: center;
     padding-left: 8px;
     padding-right: calc(var(--lightink-titlebar-caption, 36px) * 3 + 12px);
   }
 
+  html:not([data-android]):not([data-touch-primary]) .lightink-library-brand {
+    flex: 0 0 auto;
+    width: auto;
+    padding: 0 4px;
+  }
+
+  html:not([data-android]):not([data-touch-primary]) .lightink-library-brand-label {
+    display: none;
+  }
+
   html:not([data-android]):not([data-touch-primary]) .lightink-library-header-main {
+    flex: 1 1 auto;
     display: flex;
     align-items: center;
     gap: 6px;
-  }
-
-  html:not([data-android]):not([data-touch-primary]) .lightink-library-brand {
-    display: none;
+    padding-left: 6px;
   }
 
   html:not([data-android]):not([data-touch-primary]) .lightink-library-search {

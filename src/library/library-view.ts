@@ -2782,6 +2782,20 @@ export function createLibraryView(
     root.style.setProperty('--lightink-library-nav-width', `${next}px`);
   }
 
+  const isNarrowDesktopViewport = (): boolean => {
+    if (platformUsesTouchChrome()) return false;
+    const view = doc.defaultView;
+    if (view === null || typeof view.matchMedia !== 'function') return false;
+    try {
+      return view.matchMedia('(max-width: 720px)').matches;
+    } catch {
+      return false;
+    }
+  };
+
+  let wideNavCollapsedPref = navRailCollapsed;
+  let lastNarrowDesktop = isNarrowDesktopViewport();
+
   const setNavRailCollapsed = (collapsed: boolean, persist = true): void => {
     navRailCollapsed = collapsed;
     root.dataset.libraryNavCollapsed = collapsed ? 'true' : 'false';
@@ -2791,9 +2805,12 @@ export function createLibraryView(
     navCollapse.setAttribute('aria-label', label);
     navResize.hidden = collapsed;
     applyNavWidth(collapsed ? null : navWidthPx);
-    if (persist) saveNavCollapsed(deps.themeStorage, collapsed);
+    if (persist) {
+      wideNavCollapsedPref = collapsed;
+      saveNavCollapsed(deps.themeStorage, collapsed);
+    }
   };
-  setNavRailCollapsed(navRailCollapsed, false);
+  setNavRailCollapsed(lastNarrowDesktop ? true : navRailCollapsed, false);
   // 底部 Tab 栏仅移动 chrome 挂载；≤760px 断点由 CSS 控制可见性，
   // 宽视口（含触屏桌面）只见桌面导航栏。
   const tabbar = platformUsesTouchChrome()
@@ -2804,6 +2821,11 @@ export function createLibraryView(
     : null;
   if (tabbar !== null) root.appendChild(tabbar.element);
   const onLibraryViewportResize = (): void => {
+    const narrowNow = isNarrowDesktopViewport();
+    if (narrowNow !== lastNarrowDesktop) {
+      lastNarrowDesktop = narrowNow;
+      setNavRailCollapsed(narrowNow ? true : wideNavCollapsedPref, false);
+    }
     if (root.hidden) return;
     syncPageChrome();
     renderItems();
@@ -8849,7 +8871,7 @@ export function createLibraryView(
     syncSearchClear();
   });
   navCollapse.addEventListener('click', () => {
-    setNavRailCollapsed(!navRailCollapsed);
+    setNavRailCollapsed(!navRailCollapsed, !isNarrowDesktopViewport());
   });
   headerImport.addEventListener('click', () => {
     void importLocalBook();

@@ -212,7 +212,43 @@ describe('library shelf ink-studio refresh', () => {
     }
     expect(css).toMatch(/\.lightink-library\.is-settings-mode\s+\.lightink-library-nav/);
     expect(css).toMatch(/\.lightink-library-manage-home\.lightink-settings-shell\s*\{[^}]*grid-template-columns:\s*204px/);
-    expect(css).toMatch(/@media \(max-width:\s*640px\)[\s\S]*?flex-direction:\s*row/);
+    expect(css).toMatch(
+      /\.lightink-settings-sidebar\.lightink-library-manage-nav-bar\s*\{[^}]*grid-column:\s*1\b/,
+    );
+    expect(css).toMatch(/\.lightink-settings-stage\s*\{[^}]*grid-column:\s*2\b/);
+    expect(css).toMatch(
+      /@media \(max-width:\s*640px\)[\s\S]*?\.lightink-settings-sidebar\.lightink-library-manage-nav-bar\s*\{[^}]*grid-column:\s*auto/,
+    );
+    expect(css).toMatch(
+      /@media \(max-width:\s*640px\)[\s\S]*?\.lightink-settings-stage\s*\{[^}]*grid-column:\s*auto/,
+    );
+    expect(css).toMatch(
+      /:is\(html\[data-android\], html\[data-touch-primary\]\)\s+\.lightink-settings-stage\s*\{[^}]*grid-column:\s*auto/,
+    );
+    // P1 回归锁：禁用不存在的 .is-nav-collapsed / .lightink-library-nav-resizer，改用真实属性与类名
+    expect(css).not.toMatch(/\.is-nav-collapsed\b/);
+    expect(css).not.toMatch(/\.lightink-library-nav-resizer\b/);
+    expect(css).toMatch(
+      /@media \(max-width:\s*720px\)[\s\S]*?\[data-library-nav-collapsed='true'\]\s+\.lightink-library-nav/,
+    );
+    expect(css).toMatch(
+      /@media \(max-width:\s*560px\)[\s\S]*?\.lightink-library-header\s*\{[^}]*display:\s*flex/,
+    );
+    expect(css).toMatch(
+      /@media \(max-width:\s*560px\)[\s\S]*?\.lightink-library-brand-label\s*\{[^}]*display:\s*none/,
+    );
     expect(css).toMatch(/@media \(max-width:\s*560px\)[\s\S]*?\.lightink-library-header-action-label/);
+    // P2 回归锁：设置标题 flex 呈现 ::before 图标，覆盖 general/editor/updates，并清空侧栏旧阴影
+    expect(css).toMatch(
+      /\.lightink-settings-stage\s*>\s*\.lightink-library-manage-group\s*>\s*h2\s*\{[^}]*display:\s*flex/,
+    );
+    for (const group of ['general', 'editor', 'updates']) {
+      expect(css).toMatch(
+        new RegExp(`\\.lightink-library-manage-group\\[data-manage-group='${group}'\\]\\s*>\\s*h2::before`),
+      );
+    }
+    expect(css).toMatch(
+      /\.lightink-settings-sidebar button\.lightink-library-manage-anchor\s*\{[^}]*box-shadow:\s*none/,
+    );
   });
 });
