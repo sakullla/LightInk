@@ -12,6 +12,8 @@ import {
 } from '../comic-preferences.js';
 import type { CbzRenderOptions, ComicToolbarLabels } from '../formats/cbz.js';
 import { syncSystemBarsVisible } from '../system-bars.js';
+import { createIcon } from '../../ui/icons.js';
+import { bindToolbarNavigation } from '../../ui/toolbar-navigation.js';
 import { comicLayoutSpreadPrefs, type ComicSession } from './comic-session.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -75,6 +77,63 @@ function comicTitle(metadata: ComicMetadata, fallback: string): string {
   if (series === undefined || series === '') return fallback;
   const volume = metadata.volume?.trim();
   return volume === undefined || volume === '' ? series : `${series} ${volume}`;
+}
+
+let comicToolsId = 0;
+
+/** Extra tools remain inline when the canvas has room. Compact layouts use a disclosure. */
+function mountComicTools(chrome: HTMLElement, bar: HTMLElement, buttons: HTMLButtonElement[], chinese: boolean): void {
+  const label = chinese ? '更多阅读工具' : 'More reading tools';
+  const more = toolbarButton('', label, 'lightink-reader-comic-more');
+  more.append(createIcon(document, 'more'));
+  const group = document.createElement('div');
+  group.className = 'lightink-reader-comic-extra';
+  group.id = 'lightink-comic-tools-' + ++comicToolsId;
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', label);
+  group.append(...buttons);
+  more.setAttribute('aria-controls', group.id);
+  more.setAttribute('aria-expanded', 'false');
+  bar.append(more, group);
+  const dismiss = document.createElement('div');
+  dismiss.className = 'lightink-reader-comic-dismiss';
+  dismiss.setAttribute('aria-hidden', 'true');
+  chrome.append(dismiss);
+  const expanded = (): boolean => more.getAttribute('aria-expanded') === 'true';
+  const change = (open: boolean, focus?: 'first' | 'last' | 'trigger'): void => {
+    more.setAttribute('aria-expanded', String(open));
+    if (focus === 'trigger') more.focus({ preventScroll: true });
+    if (focus === 'first') buttons[0]?.focus();
+    if (focus === 'last') buttons[buttons.length - 1]?.focus();
+  };
+  more.addEventListener('click', (event) => {
+    const next = !expanded();
+    change(next, next && event.detail === 0 ? 'first' : undefined);
+  });
+  dismiss.addEventListener('pointerdown', (event) => event.preventDefault());
+  dismiss.addEventListener('click', () => change(false, 'trigger'));
+  bar.addEventListener('click', (event) => {
+    if (expanded() && !more.contains(event.target as Node)) change(false);
+  }, true);
+  bar.addEventListener('focusout', (event) => {
+    if (expanded() && !bar.contains(event.relatedTarget as Node | null)) change(false);
+  });
+  bar.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (expanded() && event.key === 'Escape') {
+      change(false, 'trigger');
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const down = event.key === 'ArrowDown';
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      if (event.target === more) change(true, down ? 'first' : 'last');
+      else if (expanded() && index !== -1) {
+        buttons[(index + (down ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+      } else return;
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  bindToolbarNavigation(bar);
 }
 
 /** 将 0 基页序号列表（单页或双页跨页）格式化为 `1 / 10` 或 `2–3 / 10`。 */
@@ -180,7 +239,10 @@ export function buildComicChrome(
   topbar.setAttribute('data-tauri-drag-region', '');
   const title = document.createElement('div');
   title.className = 'lightink-reader-comic-title';
-  title.textContent = comicTitle(metadata, labels.paged);
+  const titleText = document.createElement('span');
+  titleText.className = 'lightink-reader-comic-title-text';
+  titleText.textContent = comicTitle(metadata, '');
+  title.append(titleText);
   // 阅读方向徽标（ui-redesign §3.9）：RTL 漫画标题旁常显方向箭头，LTR 默认
   // 不占位；两态由 updateToolbar 按 preferences.direction 同步。无 aria-label：
   // 可访问的方向开关仍是底栏「右到左」chip（aria-pressed），徽标只是视觉提示，
@@ -228,6 +290,7 @@ export function buildComicChrome(
         )
       : null;
   if (companionButton !== null) {
+    companionButton.prepend(createIcon(document, 'sidebar'));
     const initialActive = options.isCompanionOpen?.() === true;
     companionButton.dataset.readerChromeAction = 'companion';
     companionButton.setAttribute('aria-pressed', initialActive ? 'true' : 'false');
@@ -250,6 +313,7 @@ export function buildComicChrome(
         )
       : null;
   if (settingsButton !== null) {
+    settingsButton.prepend(createIcon(document, 'settings'));
     settingsButton.dataset.readerChromeAction = 'settings';
     settingsButton.addEventListener('click', (event) => {
       event.preventDefault();
@@ -264,6 +328,9 @@ export function buildComicChrome(
     'lightink-reader-comic-immersive',
   );
   immersiveButton.setAttribute('aria-pressed', 'false');
+  const immersiveLabel = document.createElement('span');
+  immersiveLabel.textContent = chineseChrome ? '沉浸阅读' : 'Immersive view';
+  immersiveButton.append(immersiveLabel);
   // R7 画布内轻量进度条：固实 RAR/7z 解码、内层归档展开或远程慢速加载反馈。
   const progressBanner = document.createElement('div');
   progressBanner.className = 'lightink-reader-comic-progress';
@@ -281,7 +348,7 @@ export function buildComicChrome(
   const bottombar = document.createElement('div');
   bottombar.className = 'lightink-reader-comic-bottombar';
   bottombar.setAttribute('role', 'toolbar');
-  bottombar.setAttribute('aria-label', comicTitle(metadata, labels.paged));
+  bottombar.setAttribute('aria-label', labels.pageSlider);
   const scrub = document.createElement('div');
   scrub.className = 'lightink-reader-comic-scrub';
   const modes = document.createElement('div');
@@ -294,18 +361,15 @@ export function buildComicChrome(
   backButton.textContent = labels.backToShelf;
   backButton.setAttribute('aria-label', labels.backToShelf);
   backButton.addEventListener('click', () => options.onReturnToShelf?.());
-  topbar.append(
-    backButton,
-    title,
-    pageButton,
-    bookmarkButton,
-    bookmarksButton,
-    typographyButton,
+  topbar.setAttribute('role', 'toolbar');
+  topbar.setAttribute('aria-label', chineseChrome ? '漫画工具' : 'Comic tools');
+  topbar.append(backButton, title, bookmarkButton, bookmarksButton, typographyButton);
+  mountComicTools(chrome, topbar, [
     ...(companionButton !== null ? [companionButton] : []),
     ...(settingsButton !== null ? [settingsButton] : []),
     immersiveButton,
-  );
-  bottombar.append(scrub, modes);
+  ], chineseChrome);
+  bottombar.append(pageButton, scrub, modes);
   chrome.append(topbar, bottombar);
   container.append(chrome, pagesRoot, progressBanner);
 
@@ -472,6 +536,8 @@ export function updateToolbar(session: ComicSession): void {
   const sliderValue = isDoubleSpread ? currentSpreadIndex + 1 : session.currentPage;
   session.pageSlider.max = String(sliderMax);
   session.pageSlider.value = String(sliderValue);
+  session.pageSlider.setAttribute('aria-valuetext', progress);
+  session.pageSlider.style.setProperty('--comic-progress', `${100 * (sliderValue - 1) / Math.max(1, sliderMax - 1)}%`);
   session.pageButton.textContent = progress;
   session.pageButton.setAttribute('aria-label', `${labels.pageSlider}: ${progress}`);
 }
@@ -552,10 +618,12 @@ export function setChromeVisible(session: ComicSession, visible: boolean): void 
     session.container.dataset.comicChrome = state;
   }
   session.chrome.setAttribute('aria-hidden', String(!visible));
+  session.chrome.inert = !visible;
   session.immersiveButton?.setAttribute('aria-pressed', String(!visible));
   if (visible) {
     session.topbar.setAttribute('data-tauri-drag-region', '');
   } else {
+    session.topbar.querySelector('.lightink-reader-comic-more')?.setAttribute('aria-expanded', 'false');
     session.topbar.removeAttribute('data-tauri-drag-region');
   }
   if (changed) notifyComicSystemBars(session, visible);

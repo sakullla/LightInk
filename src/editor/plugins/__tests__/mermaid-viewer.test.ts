@@ -117,6 +117,24 @@ describe('Mermaid inline viewer', () => {
     expect(control(viewer, 'edit').getAttribute('aria-label')).toBe('编辑流程图源码');
   });
 
+  it('shows native-size labels in one click with a keyboard path back to the whole graph', () => {
+    const { viewer } = mountViewer();
+    control(viewer, 'actual').click();
+    expect(percent(viewer)).toBe('100%');
+    expect(viewer.viewport.dataset.zoomed).toBe('true');
+    const key = (key: string, isComposing = false) =>
+      viewer.viewport.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing }));
+    key('0', true);
+    expect(percent(viewer)).toBe('100%');
+    key('0');
+    expect(percent(viewer)).toBe('44%');
+    key('1');
+    expect(percent(viewer)).toBe('100%');
+    expect(control(viewer, 'actual').getAttribute('aria-label')).toContain('原始大小');
+    expect(zoomMermaidTransform({ scale: 0.05, x: 0, y: 0 }, 0.04, { x: 0, y: 0 }).scale)
+      .toBe(0.05);
+  });
+
   it('zooms with Ctrl + wheel around the pointer and supports keyboard reset', () => {
     const { viewer } = mountViewer();
     const wheel = new WheelEvent('wheel', {
@@ -164,6 +182,11 @@ describe('Mermaid full-screen viewer', () => {
     expect(titleId).not.toBeNull();
     expect(document.getElementById(titleId!)?.textContent).toBe('流程图');
     expect(document.activeElement).toBe(viewport);
+
+    viewport!.dispatchEvent(new MouseEvent('dblclick'));
+    expect(viewport!.dataset.zoomed).toBe('true');
+    viewport!.dispatchEvent(new MouseEvent('dblclick'));
+    expect(viewport!.dataset.zoomed).toBe('false');
 
     const wheel = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
     viewport!.dispatchEvent(wheel);

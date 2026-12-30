@@ -23,6 +23,8 @@ import {
   loadReaderTheme,
   parseReaderTheme,
   READER_THEME_STORAGE_KEY,
+  READER_THEME_INLINE_VARS,
+  READER_THEMES,
   readerNativeWindowChrome,
   resetReaderTheme,
   saveReaderTheme,
@@ -52,6 +54,7 @@ describe('reader paper themes', () => {
     expect(root.dataset.readerTheme).toBe('night');
     expect(root.style.getPropertyValue('--lightink-bg')).toBe('#12141A');
     expect(root.style.getPropertyValue('--lightink-fg')).toBe('#D5DBE6');
+    expect(root.style.getPropertyValue('--lightink-selection')).toContain('var(--lightink-accent)');
     expect(root.style.colorScheme).toBe('dark');
     expect(root.style.color).toMatch(/#d5dbe6|rgb\(213,\s*219,\s*230\)/i);
     expect(root.style.backgroundColor).toMatch(/#12141a|rgb\(18,\s*20,\s*26\)/i);
@@ -60,7 +63,7 @@ describe('reader paper themes', () => {
   it('inlines the paper-tier highlight family onto the reading host', () => {
     const root = document.createElement('div');
     applyReaderTheme(root, 'sepia');
-    expect(root.style.getPropertyValue('--lightink-bg-sunken')).toBe('#EFE7D6');
+    expect(root.style.getPropertyValue('--lightink-bg-sunken')).toBe('#F1EBDC');
     expect(root.style.getPropertyValue('--lightink-fg-strong')).toBe('#241B11');
     expect(root.style.getPropertyValue('--lightink-highlight')).toBe('#e3c96e');
     expect(root.style.getPropertyValue('--lightink-highlight-ink')).toBe('#574f1f');
@@ -75,6 +78,9 @@ describe('reader paper themes', () => {
     applyReaderTheme(pane, 'sepia');
     resetReaderTheme(pane);
     expect(pane.dataset.readerTheme).toBeUndefined();
+    for (const name of READER_THEME_INLINE_VARS) {
+      expect(pane.style.getPropertyValue(name), name).toBe('');
+    }
     expect(pane.style.getPropertyValue('--lightink-bg')).toBe('');
     expect(pane.style.getPropertyValue('--lightink-bg-elevated')).toBe('');
     expect(pane.style.getPropertyValue('--lightink-bg-sunken')).toBe('');
@@ -89,11 +95,30 @@ describe('reader paper themes', () => {
     expect(pane.style.backgroundColor).toBe('');
   });
 
+  it('keeps secondary copy and actions readable on every paper preset', () => {
+    const luma = (hex: string): number => {
+      const rgb = [1, 3, 5].map((offset) => {
+        const c = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return rgb[0]! * 0.2126 + rgb[1]! * 0.7152 + rgb[2]! * 0.0722;
+    };
+    const contrast = (a: string, b: string): number =>
+      (Math.max(luma(a), luma(b)) + 0.05) / (Math.min(luma(a), luma(b)) + 0.05);
+    for (const paper of READER_THEMES) {
+      for (const bg of [paper.page, paper.elevated, paper.sunken]) {
+        expect(contrast(paper.muted, bg), paper.id).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(paper.accentInk, bg), paper.id).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrast(paper.accent, paper.accentContrast), paper.id).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it('maps paper themes onto native caption colors', () => {
     expect(readerNativeWindowChrome('sepia')).toEqual({
       dark: false,
-      caption: '#F7F1E5',
-      text: '#3A2E20',
+      caption: '#F8F4EA',
+      text: '#39332A',
     });
     expect(readerNativeWindowChrome('night')).toEqual({
       dark: true,
@@ -162,8 +187,8 @@ describe('library shelf themes', () => {
   it('maps shelf themes onto native caption colors', () => {
     expect(libraryNativeWindowChrome('gallery')).toEqual({
       dark: false,
-      caption: '#f7f6f2',
-      text: '#1c1a17',
+      caption: '#fbfbf9',
+      text: '#24312e',
     });
     expect(libraryNativeWindowChrome('paper')).toEqual({
       dark: false,
@@ -182,8 +207,8 @@ describe('library shelf themes', () => {
     });
     expect(libraryNativeWindowChrome('ink')).toEqual({
       dark: true,
-      caption: '#11141b',
-      text: '#e4e9f2',
+      caption: '#161d1d',
+      text: '#e1e9e5',
     });
   });
 
@@ -196,8 +221,8 @@ describe('library shelf themes', () => {
     adoptLibraryOverlayTheme(overlay, host);
     mountLibraryOverlay(overlay, host);
     expect(overlay.style.getPropertyValue('--lightink-bg-elevated')).toBe('#ffffff');
-    expect(overlay.style.getPropertyValue('--lightink-border-strong')).toBe('#cfc9be');
-    expect(overlay.style.getPropertyValue('--lightink-shadow-strong')).toContain('rgba(20, 18, 15');
+    expect(overlay.style.getPropertyValue('--lightink-border-strong')).toBe('#bfcac3');
+    expect(overlay.style.getPropertyValue('--lightink-shadow-strong')).toContain('rgba(17, 39, 31');
     expect(overlay.dataset.libraryTheme).toBe('gallery');
     expect(overlay.parentElement).toBe(document.body);
     overlay.remove();

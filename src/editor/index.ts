@@ -80,7 +80,7 @@ import { markdownAnnotationPlugin } from './plugins/markdown-annotations.js';
 // side-effect：把主壳暂存的编辑器标签/处理器推送给插件（见 labels.ts / label-bindings.ts）。
 import './label-bindings.js';
 import type { EditorView } from '@milkdown/prose/view';
-import type { Mark } from '@milkdown/prose/model';
+import { linkAtPosition, linkTransaction, selectedLink } from './link-edit.js';
 import type {
   CursorLink,
   CursorPosition,
@@ -204,36 +204,6 @@ function applyEditableProps(view: EditorView, next: boolean): void {
   if (!next && typeof dom.blur === 'function') {
     dom.blur();
   }
-}
-
-/**
- * 解析指定文档位置处的链接（R3/R7/R14）。取该位置的 link mark，并向前/向后
- * 展开到该 mark 覆盖的完整文本范围，返回 href 与链接文本；无链接返回 null。
- * 供「光标处链接」(resolveCursorLink) 与「右键坐标处链接」(getLinkAtPoint) 共用。
- */
-function resolveLinkAt(view: EditorView, pos: number): CursorLink | null {
-  const $pos = view.state.doc.resolve(pos);
-  const link = $pos.marks().find((mark: Mark) => mark.type.name === 'link');
-  if (link === undefined) return null;
-  const href = typeof link.attrs['href'] === 'string' ? (link.attrs['href'] as string) : '';
-  const doc = view.state.doc;
-  const same = (mark: Mark): boolean =>
-    mark.type === link.type && mark.attrs['href'] === link.attrs['href'];
-  let from = pos;
-  while (from > 0 && doc.resolve(from - 1).marks().some(same)) {
-    from -= 1;
-  }
-  let to = pos;
-  while (to < doc.content.size && doc.resolve(to).marks().some(same)) {
-    to += 1;
-  }
-  const text = doc.textBetween(from, to, '');
-  return { href, text };
-}
-
-/** 解析文本光标处的链接（R7/R3）。 */
-function resolveCursorLink(view: EditorView): CursorLink | null {
-  return resolveLinkAt(view, view.state.selection.from);
 }
 
 /**
@@ -476,7 +446,21 @@ export async function mountEditor(
     getLinkAtCursor(): CursorLink | null {
       const view = getView(state);
       if (view === null) return null;
-      return resolveCursorLink(view);
+      // Shift+End can update the native range before selectionchange reaches
+      // ProseMirror. Capture that range before the link dialog takes focus.
+      const native = view.dom.ownerDocument.getSelection();
+      if (view.hasFocus() && !view.composing && view.state.selection.empty &&
+          native && !native.isCollapsed && native.anchorNode && native.focusNode &&
+          view.dom.contains(native.anchorNode) && view.dom.contains(native.focusNode)) {
+        const anchor = view.posAtDOM(native.anchorNode, native.anchorOffset);
+        const head = view.posAtDOM(native.focusNode, native.focusOffset);
+        if (anchor !== head && view.state.doc.resolve(anchor).parent.inlineContent &&
+            view.state.doc.resolve(head).parent.inlineContent) {
+          const range = TextSelection.create(view.state.doc, anchor, head);
+          view.dispatch(view.state.tr.setSelection(range));
+        }
+      }
+      return selectedLink(view.state);
     },
     getLinkAtPoint(x: number, y: number): CursorLink | null {
       // R3 右键链接：按右键坐标（clientX/clientY）解析文档位置再查 link mark，
@@ -486,7 +470,7 @@ export async function mountEditor(
       if (view === null) return null;
       const coords = view.posAtCoords({ left: x, top: y });
       if (coords === null) return null;
-      return resolveLinkAt(view, coords.pos);
+      return linkAtPosition(view.state.doc, coords.pos, true);
     },
     setEditable(next: boolean): void {
       editable = next === true;
@@ -505,41 +489,11 @@ export async function mountEditor(
       if (markType === undefined) return;
       toggleMark(markType)(view.state, (tr) => view.dispatch(tr));
     },
-    setLink(href: string, text?: string): void {
+    setLink(href: string | null, text?: string, target?: CursorLink | null): void {
       const view = getView(state);
       if (view === null || !editable) return;
-      const linkType = view.state.schema.marks['link'];
-      if (linkType === undefined) return;
-      const cleanHref = typeof href === 'string' ? href.trim() : '';
-      if (cleanHref === '') return;
-      const { from, to, empty } = view.state.selection;
-      const mark = linkType.create({ href: cleanHref, title: null });
-      const withoutLink = (marks: readonly Mark[]): Mark[] =>
-        marks.filter((m) => m.type !== linkType);
-
-      let tr = view.state.tr;
-      let end = to;
-      if (empty) {
-        const insert = (text ?? cleanHref).trim() || cleanHref;
-        tr = tr.insertText(insert, from);
-        end = from + insert.length;
-        tr = tr.addMark(from, end, mark);
-      } else if (
-        typeof text === 'string' &&
-        text !== '' &&
-        text !== view.state.doc.textBetween(from, to)
-      ) {
-        tr = tr.insertText(text, from, to);
-        end = from + text.length;
-        tr = tr.addMark(from, end, mark);
-      } else {
-        tr = tr.addMark(from, to, mark);
-        end = to;
-      }
-      // Caret after the linked run; strip link so further typing stays plain.
-      tr = tr.setSelection(TextSelection.create(tr.doc, end));
-      tr = tr.setStoredMarks(withoutLink(tr.selection.$from.marks()));
-      view.dispatch(tr.scrollIntoView());
+      const tr = linkTransaction(view.state, href, text, target);
+      if (tr) view.dispatch(tr);
     },
     insertImage(url: string, alt: string): void {
       const view = getView(state);

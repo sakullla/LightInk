@@ -17,6 +17,9 @@ import { AllSelection, NodeSelection, Plugin, PluginKey, TextSelection } from '@
 import { toggleMark } from '@milkdown/prose/commands';
 import type { EditorState } from '@milkdown/prose/state';
 import type { EditorView } from '@milkdown/prose/view';
+import { createIcon, type IconName } from '../../ui/icons.js';
+import { linkTransaction, selectedLink } from '../link-edit.js';
+import { mountFloatingToolbar, writingBounds } from './floating-toolbar.js';
 
 const PLUGIN_KEY = new PluginKey('lightink-format-toolbar');
 
@@ -38,9 +41,6 @@ export interface FormatTool {
   readonly markName: string;
 }
 
-/** 工具条按钮目录（顺序即渲染顺序）。markName 与 Milkdown schema 一致。
- * label 是目录兜底文案（i18n 缺省语言为中文）；标注三工具在 DOM 里渲染
- * ANNOTATION_TOOL_ICONS 的线性图标，label 仅作无图标路径/测试的兜底。 */
 /** Default English titles; host may retranslate via setFormatToolbarTitles. */
 export const FORMAT_TOOLS: FormatTool[] = [
   { id: 'bold', label: 'B', title: 'Bold', markName: 'strong' },
@@ -53,47 +53,42 @@ export const FORMAT_TOOLS: FormatTool[] = [
   { id: 'copy', label: '复制', title: 'Copy', markName: '' },
 ];
 
+let toolbarLabel = 'Formatting';
+
+function updateToolbarTitles(toolbar: HTMLElement): void {
+  toolbar.setAttribute('aria-label', toolbarLabel);
+  for (const tool of FORMAT_TOOLS) {
+    const button = toolbar.querySelector<HTMLButtonElement>(`[data-tool="${tool.id}"]`);
+    if (button) {
+      button.title = tool.title;
+      button.setAttribute('aria-label', tool.title);
+    }
+  }
+}
+
 /** Update tooltip titles after language switch (mutates FORMAT_TOOLS in place). */
-export function setFormatToolbarTitles(titles: Partial<Record<FormatToolId, string>>): void {
+export function setFormatToolbarTitles(titles: Partial<Record<FormatToolId | 'toolbar', string>>): void {
+  if (titles.toolbar) toolbarLabel = titles.toolbar;
   for (const tool of FORMAT_TOOLS) {
     const next = titles[tool.id];
     if (typeof next === 'string' && next !== '') {
       (tool as { title: string }).title = next;
     }
   }
+  if (typeof document !== 'undefined') {
+    document.querySelectorAll<HTMLElement>('.lightink-format-toolbar').forEach(updateToolbarTitles);
+  }
 }
 
-/** 链接按钮的内联 SVG（描边取 currentColor，随主题令牌着色；替代风格不一的 emoji）。 */
-const LINK_ICON_SVG =
-  '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" ' +
-  'stroke-width="1.6" stroke-linecap="round" aria-hidden="true">' +
-  '<path d="M6.6 9.4a2.8 2.8 0 0 0 4 0l1.8-1.8a2.83 2.83 0 0 0-4-4l-1 1"/>' +
-  '<path d="M9.4 6.6a2.8 2.8 0 0 0-4 0L3.6 8.4a2.83 2.83 0 0 0 4 4l1-1"/>' +
-  '</svg>';
-
-/**
- * 标注组（高亮/笔记/复制）的内联 SVG 图标——文案本地化经 title/aria-label
- * 供给，按钮面保持语言中立的线性图标（与链接按钮同一 16px 视窗/描边语言）。
- */
-const ANNOTATION_TOOL_ICONS: Readonly<Record<'highlight' | 'note' | 'copy', string>> = {
-  highlight:
-    '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" ' +
-    'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    '<path d="M9.5 2.5 13.5 6.5 7.5 12.5H4v-3.5z"/>' +
-    '<path d="M2.5 15h11"/>' +
-    '</svg>',
-  note:
-    '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" ' +
-    'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    '<path d="M4 2h5l3.5 3.5V14H4z"/>' +
-    '<path d="M9 2v4h3.5"/>' +
-    '</svg>',
-  copy:
-    '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" ' +
-    'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/>' +
-    '<path d="M10.5 5.5v-2a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3.5V9A1.5 1.5 0 0 0 4 10.5h1.5"/>' +
-    '</svg>',
+const toolIcons: Record<FormatToolId, IconName | readonly string[]> = {
+  bold: ['M6 4h8a4 4 0 1 1 0 8H6zM6 12h9a4 4 0 1 1 0 8H6z'],
+  italic: ['M11 4h9M4 20h9M15.5 4l-7 16'],
+  strikethrough: ['M18 7c0-4-11-5-12 0 0 2 1 3 3 4M3 12h18M6 17c1 4 12 4 12-1'],
+  code: 'code',
+  link: 'link',
+  highlight: ['m4 13 11-11 6 6-11 11H7l-3-3zM4 16l-2 4h4l1-1m4 3h10'],
+  note: 'document',
+  copy: 'copy',
 };
 
 export interface ToolbarPlacement {
@@ -113,7 +108,8 @@ export function placeToolbar(
   gap = 6,
 ): ToolbarPlacement {
   const above = anchor.top - size.height - gap;
-  const top = above >= 0 ? above : anchor.bottom + gap;
+  const maxTop = Math.max(gap, viewport.height - size.height - gap);
+  const top = Math.max(gap, Math.min(maxTop, above >= gap ? above : anchor.bottom + gap));
   let left = anchor.left - size.width / 2;
   const maxLeft = viewport.width - gap - size.width;
   if (left < gap) left = gap;
@@ -126,7 +122,7 @@ function createToolbarElement(): HTMLElement {
   const el = document.createElement('div');
   el.className = 'lightink-format-toolbar';
   el.setAttribute('role', 'toolbar');
-  el.setAttribute('aria-label', '格式工具条');
+  el.setAttribute('aria-label', toolbarLabel);
   el.style.display = 'none';
   el.style.position = 'fixed';
   el.style.zIndex = '1000';
@@ -134,13 +130,7 @@ function createToolbarElement(): HTMLElement {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `lightink-format-tool lightink-format-tool--${tool.id}`;
-    if (tool.id === 'link') {
-      btn.innerHTML = LINK_ICON_SVG;
-    } else if (tool.id === 'highlight' || tool.id === 'note' || tool.id === 'copy') {
-      btn.innerHTML = ANNOTATION_TOOL_ICONS[tool.id];
-    } else {
-      btn.textContent = tool.label;
-    }
+    btn.appendChild(createIcon(document, toolIcons[tool.id]));
     btn.title = tool.title;
     btn.setAttribute('aria-label', tool.title);
     btn.dataset['tool'] = tool.id;
@@ -196,10 +186,13 @@ export function formatToolActiveStates(
  * Optional host-provided link editor. Production wires a themed modal
  * (text + href). Falls back to window.prompt for href only when unset.
  */
-export type LinkEditorFn = (initial: {
+interface LinkEdit {
   text: string;
   href: string;
-}) => Promise<{ text: string; href: string } | null> | { text: string; href: string } | null;
+  remove?: true;
+}
+export type LinkEditorFn = (initial: { text: string; href: string }) =>
+  Promise<LinkEdit | null> | LinkEdit | null;
 
 let linkEditor: LinkEditorFn | null = null;
 
@@ -279,50 +272,16 @@ export function applyFormatTool(view: EditorView, id: FormatToolId): void {
   if (tool === undefined) return;
   const markType = view.state.schema.marks[tool.markName];
   if (markType === undefined) return;
-  const { from, to, empty } = view.state.selection;
   if (tool.markName === 'link') {
-    const selectedText = empty ? '' : view.state.doc.textBetween(from, to);
-    // Prefer existing link href under selection when editing.
-    let existingHref = '';
-    if (!empty) {
-      const marks = view.state.doc.resolve(from).marks();
-      const link = marks.find((m) => m.type.name === 'link');
-      if (link !== undefined && typeof link.attrs['href'] === 'string') {
-        existingHref = link.attrs['href'] as string;
-      }
-    }
-    const applyResult = (result: { text: string; href: string } | null): void => {
-      if (result === null) return;
-      const href = result.href.trim();
-      if (href === '') return;
-      const text = result.text.trim() || href;
-      const linkMark = markType.create({ href, title: null });
-      const withoutLink = <T extends { type: { name: string } }>(marks: readonly T[]): T[] =>
-        marks.filter((m) => m.type !== markType);
-
-      // Re-read selection in case the dialog stole focus / selection shifted.
-      const sel = view.state.selection;
-      let tr = view.state.tr;
-      let end: number;
-      if (sel.empty) {
-        const insertAt = sel.from;
-        tr = tr.insertText(text, insertAt);
-        end = insertAt + text.length;
-        tr = tr.addMark(insertAt, end, linkMark);
-      } else {
-        const current = view.state.doc.textBetween(sel.from, sel.to);
-        if (text !== current) {
-          tr = tr.insertText(text, sel.from, sel.to);
-          end = sel.from + text.length;
-          tr = tr.addMark(sel.from, end, linkMark);
-        } else {
-          end = sel.to;
-          tr = tr.addMark(sel.from, sel.to, linkMark);
-        }
-      }
-      tr = tr.setSelection(TextSelection.create(tr.doc, end));
-      tr = tr.setStoredMarks(withoutLink(tr.selection.$from.marks()));
-      view.dispatch(tr.scrollIntoView());
+    const { doc, selection } = view.state;
+    const target = selectedLink(view.state);
+    const selectedText = target?.text ?? doc.textBetween(selection.from, selection.to, ' ', ' ');
+    const existingHref = target?.href ?? '';
+    const applyResult = (result: LinkEdit | null): void => {
+      if (!result || view.isDestroyed || !view.editable || view.state.doc !== doc) return;
+      const tr = linkTransaction(view.state, result.remove ? null : result.href, result.text, target);
+      if (tr) view.dispatch(tr);
+      view.focus();
     };
 
     if (linkEditor !== null) {
@@ -360,12 +319,13 @@ function hideSelectionToolbarForKeyboardBar(view: EditorView): boolean {
   );
 }
 
-export function shouldShowFormatToolbar(view: EditorView): boolean {
+export function shouldShowFormatToolbar(view: EditorView, toolbar?: HTMLElement): boolean {
   // Immersive edit uses the keyboard format bar; keep this selection chrome off.
   if (hideSelectionToolbarForKeyboardBar(view)) {
     return false;
   }
-  if (typeof view.hasFocus === 'function' && !view.hasFocus()) {
+  if (typeof view.hasFocus === 'function' && !view.hasFocus() &&
+      !toolbar?.contains(toolbar.ownerDocument.activeElement)) {
     return false;
   }
   const { selection } = view.state;
@@ -380,7 +340,7 @@ export function shouldShowFormatToolbar(view: EditorView): boolean {
 
 /** 依据当前选区同步工具条显隐与位置。 */
 function syncToolbar(view: EditorView, toolbar: HTMLElement): void {
-  if (!shouldShowFormatToolbar(view)) {
+  if (!shouldShowFormatToolbar(view, toolbar)) {
     toolbar.style.display = 'none';
     return;
   }
@@ -397,19 +357,24 @@ function syncToolbar(view: EditorView, toolbar: HTMLElement): void {
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
   }
-  // 先显示以测得尺寸（display:none 时 getBoundingClientRect 为 0）。
-  toolbar.style.display = '';
   const { selection } = view.state;
   const start = view.coordsAtPos(selection.from);
   const end = view.coordsAtPos(selection.to);
+  const bounds = writingBounds(view);
+  if (end.bottom <= bounds.top || start.top >= bounds.bottom || !view.dom.getClientRects().length) {
+    toolbar.style.display = 'none';
+    return;
+  }
+  toolbar.style.display = '';
+  toolbar.style.maxWidth = `${Math.max(0, bounds.width - 12)}px`;
   const rect = toolbar.getBoundingClientRect();
   const placement = placeToolbar(
-    { top: start.top, bottom: end.bottom, left: start.left },
-    { width: rect.width, height: rect.height },
-    { width: window.innerWidth, height: window.innerHeight },
+    { top: start.top - bounds.top, bottom: end.bottom - bounds.top, left: start.left - bounds.left },
+    rect,
+    bounds,
   );
-  toolbar.style.top = `${placement.top}px`;
-  toolbar.style.left = `${placement.left}px`;
+  toolbar.style.top = `${bounds.top + placement.top}px`;
+  toolbar.style.left = `${bounds.left + placement.left}px`;
 }
 
 export const formatToolbarPlugin = $prose(() => {
@@ -432,33 +397,12 @@ export const formatToolbarPlugin = $prose(() => {
         // Link uses window.prompt which may clear selection — hide if empty.
         syncToolbar(view, toolbar);
       };
-      // 关键：阻止工具条按钮在 mousedown 时抢走编辑器焦点——否则 view.dom 失焦 →
-      // onHide 同步隐藏工具条 → 随后 click 落空、applyFormatTool 不执行（浮动菜单
-      // 焦点抢占问题）。preventDefault 不阻止 click 本身。
-      // Capture phase so SVG children inside the link button never steal the gesture.
-      const onPointerDown = (event: Event): void => {
-        event.preventDefault();
-        event.stopPropagation();
-      };
-      const onHide = (): void => {
-        toolbar.style.display = 'none';
-      };
-      toolbar.addEventListener('mousedown', onPointerDown, true);
-      toolbar.addEventListener('click', onClick);
-      view.dom.addEventListener('blur', onHide, true);
-      document.body.appendChild(toolbar);
-      syncToolbar(view, toolbar);
-
+      const unmount = mountFloatingToolbar(view, toolbar, onClick, syncToolbar);
       return {
-        update() {
-          syncToolbar(view, toolbar);
+        update(nextView) {
+          syncToolbar(nextView, toolbar);
         },
-        destroy() {
-          toolbar.removeEventListener('mousedown', onPointerDown, true);
-          toolbar.removeEventListener('click', onClick);
-          view.dom.removeEventListener('blur', onHide, true);
-          toolbar.remove();
-        },
+        destroy: unmount,
       };
     },
   });

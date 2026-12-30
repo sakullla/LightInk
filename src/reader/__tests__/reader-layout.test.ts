@@ -909,17 +909,11 @@ describe('touch reader chrome safe areas and 48px hit targets (R2/R7/R9)', () =>
     expect(css).toMatch(/html\[data-keyboard\] \.lightink-note-textarea\s*\{[^}]*min-height:\s*6\.5rem/);
   });
 
-  it('defaults touch reader body type to 18px so phone pages are not compact 15px', () => {
+  it('uses the same reader baseline across display tiers, phones and pointer types', () => {
     const css = readerCss();
-    expect(css).toMatch(
-      /:is\(html\[data-android\], html\[data-touch-primary\]\) \.lightink-reader\s*\{[^}]*--lightink-reader-body-size:\s*18px/,
-    );
-    expect(coarsePointerCss(css)).toMatch(
-      /\.lightink-reader\s*\{[^}]*--lightink-reader-body-size:\s*18px/,
-    );
-    expect(css).toMatch(
-      /\.lightink-reader\s*\{[^}]*--lightink-reader-body-size:\s*var\(--lightink-font-size\)/,
-    );
+    expect(css.match(/--lightink-reader-body-size\s*:/g)).toHaveLength(1);
+    expect(css).toMatch(/\.lightink-reader\s*\{[^}]*--lightink-reader-body-size:\s*16px/);
+    expect(css).toMatch(/font-size:\s*var\(--lightink-reader-body-size\)/);
   });
 
   it('pads immersive page text below the status bar and display cutout', () => {
@@ -1053,11 +1047,19 @@ describe('readerFlowSpreadFromTypography', () => {
   });
 
   it('never narrows a facing column below the readable minimum for a short measure', () => {
-    const page = readerPageSpread(1000, 16, 16);
+    const page = readerPageSpread(1200, 16, 16);
     expect(page.columns).toBe(2);
     expect(page.columnWidth).toBeGreaterThanOrEqual(22 * 16);
     expect(page.columnWidth * 2 + page.gap).toBe(page.width);
-    expect(page.width).toBeLessThan(readerPageSpread(1000, 16, 32).width);
+    expect(page.width).toBeLessThan(readerPageSpread(1200, 16, 32).width);
+  });
+
+  it('opens two columns only after the text and the three-em gutter both fit', () => {
+    const gap = 54;
+    const threshold = 2 * 22 * 18 + gap;
+    expect(readerPageSpread(threshold - 1, 18, 22, false).columns).toBe(1);
+    const spread = readerPageSpread(threshold, 18, 22, false);
+    expect(spread).toMatchObject({ columns: 2, columnWidth: 396, gap, step: threshold + gap });
   });
 
   it('lets a wide measure widen the facing columns up to the filling split', () => {
@@ -1163,10 +1165,10 @@ describe('readerPageSpread compact / narrow (R5)', () => {
       /\.lightink-reader\[data-reading-layout='scroll'\] \.lightink-reader-chapter\s*\{[^}]*max-width:\s*min\(100%,[^}]*--lightink-reader-measure[^}]*margin-inline:\s*auto/,
     );
     expect(css).toMatch(
-      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader:not\(\[data-reading-layout='scroll'\]\)\s+\.lightink-reader-scroll\s*\{[^}]*box-sizing:\s*border-box;[^}]*padding:\s*clamp\(56px,\s*7\.5vh,\s*80px\)/,
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader:not\(\[data-reading-layout='scroll'\]\)\s+\.lightink-reader-scroll\s*\{[^}]*box-sizing:\s*border-box;[^}]*padding:\s*clamp\(70px,\s*9vh,\s*100px\)/,
     );
     expect(css).toMatch(
-      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader\[data-reading-layout='scroll'\]\s+\.lightink-reader-scroll\s*\{[^}]*box-sizing:\s*border-box;[^}]*padding:\s*clamp\(56px,\s*7\.5vh,\s*80px\)/,
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader\[data-reading-layout='scroll'\]\s+\.lightink-reader-scroll\s*\{[^}]*box-sizing:\s*border-box;[^}]*padding:\s*clamp\(60px,\s*8vh,\s*84px\)/,
     );
     expect(css).toMatch(
       /\.lightink-reader-chapter\.is-active\[data-reader-columns='2'\]::after/,
@@ -2185,7 +2187,7 @@ describe('reader Ctrl+M vs editor layout key', () => {
       /\.lightink-reader:not\(\[data-reading-layout='scroll'\]\)\s+\.lightink-reader-chapter\.is-active\s*\{[^}]*width:\s*100%[^}]*max-width:\s*none/,
     );
     expect(css).toMatch(
-      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader:not\(\[data-reading-layout='scroll'\]\)\s+\.lightink-reader-scroll\s*\{[^}]*padding:\s*clamp\(56px,\s*7\.5vh,\s*80px\)/,
+      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-reader:not\(\[data-reading-layout='scroll'\]\)\s+\.lightink-reader-scroll\s*\{[^}]*padding:\s*clamp\(70px,\s*9vh,\s*100px\)/,
     );
 
     const root = document.createElement('div');

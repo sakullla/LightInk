@@ -164,13 +164,7 @@ export function resolveScrubberPreview(
   return null;
 }
 
-/**
- * 底栏"还剩 N 章 / 还剩 N 页"提示（T7 / R24）：EPUB/流式按章节取整，
- * PDF 按页取整，CBZ 与无效输入返回 null。N 取整到 5 的倍数（向上取整）；
- * N<=0 / 不可靠输入同样返回 null。suffix 沿用 status.reader.chapter /
- * status.reader.page 的本地化文案（"章"/"页"/"Chapter"/"Page"），
- * 模板由 caller 的 t 提供 reader.footer.remaining 键。
- */
+/** Only show a known number of complete chapters or pages after the current one. */
 export interface RemainingText {
   text: string;
   suffix: 'chapter' | 'page';
@@ -182,31 +176,19 @@ export function remainingText(
   totalPages: number,
   t: (key: MessageKey, vars?: Readonly<Record<string, string>>) => string,
 ): RemainingText | null {
-  if (state.locationKind === 'chapter') {
-    if (!Number.isFinite(totalChapters) || totalChapters <= 0) return null;
-    if (!Number.isFinite(state.current) || state.current <= 0) return null;
-    const remaining = totalChapters - state.current;
-    if (remaining <= 0) return null;
-    const rounded = Math.max(1, Math.ceil(remaining / 5) * 5);
-    const suffix = t('status.reader.chapter');
-    return {
-      text: t('reader.footer.remaining', { n: String(rounded), suffix }),
-      suffix: 'chapter',
-    };
-  }
-  if (state.locationKind === 'page') {
-    if (!Number.isFinite(totalPages) || totalPages <= 0) return null;
-    if (!Number.isFinite(state.current) || state.current <= 0) return null;
-    const remaining = totalPages - state.current;
-    if (remaining <= 0) return null;
-    const rounded = Math.max(1, Math.ceil(remaining / 5) * 5);
-    const suffix = t('status.reader.page');
-    return {
-      text: t('reader.footer.remaining', { n: String(rounded), suffix }),
-      suffix: 'page',
-    };
-  }
-  return null;
+  const kind = state.locationKind;
+  if (kind !== 'chapter' && kind !== 'page') return null;
+  const total = kind === 'chapter' ? totalChapters : totalPages;
+  if (!Number.isSafeInteger(total) || !Number.isSafeInteger(state.current) ||
+      state.current < 1 || state.current >= total) return null;
+  const remaining = total - state.current;
+  const unit: MessageKey = kind === 'chapter'
+    ? remaining === 1 ? 'reader.footer.chapter' : 'reader.footer.chapters'
+    : remaining === 1 ? 'reader.footer.page' : 'reader.footer.pages';
+  return {
+    text: t('reader.footer.remaining', { n: String(remaining), suffix: t(unit) }),
+    suffix: kind,
+  };
 }
 
 /** Spine index for restore/seek. Never clamp to the mounted iframe window. */

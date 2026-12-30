@@ -59,7 +59,8 @@ describe('R5 text reader typography, publisher normalization & TOC bar', () => {
       resolve(process.cwd(), 'src/reader/reader-chrome-panels.css'),
       'utf-8',
     );
-    expect(readerCss).toMatch(/\.lightink-reader-toc-item\.is-current::before/);
+    // Keep the indicator in the panel stylesheet, with no competing reader override.
+    expect(readerCss).not.toMatch(/\.lightink-reader-toc-item\.is-current::before/);
     expect(readerCss).not.toMatch(
       /\.lightink-reader-toc-item\.is-current[^{]*\{[^}]*box-shadow:\s*inset\s+\d+px\s+0\s+0/,
     );

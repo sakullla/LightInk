@@ -2,9 +2,9 @@
  * LightInk 主题令牌（T6, R15）。唯一 owner：前端主题服务（src/theme/theme-service.ts）。
  *
  * 内置主题（4 套，浅/深各二）：
- *   - warm-light 浅白：Markdown 默认浅色，白纸版心 + 冷灰桌面 + 墨蓝强调；
+ *   - warm-light 浅白：Markdown 默认浅色，白纸版心 + 雾灰侧栏 + 青墨强调；
  *   - cool-light 云白浅色：冷调浅色，雾白底 + 青蓝强调；
- *   - dark      墨夜深色：暖炭深色，墨色底 + 蜜蜡强调；
+ *   - dark      墨夜深色：青黑纸面 + 青瓷强调；
  *   - midnight  深空深色：冷调深色，夜空蓝底 + 星蓝强调。
  *
  * 可读性约定（长时写作 / 代码块）：
@@ -116,42 +116,42 @@
   --lightink-annotation-wash: color-mix(in srgb, var(--lightink-accent) 32%, transparent);
 
   /* 现代纸墨四层表面层级（R3 / ADR-3）：窗口底 → 内容画布 → 纸页/卡片 → 浮层/弹窗 */
-  --lightink-bg: #f7f6f2;
+  --lightink-bg: #fbfbf9;
   --lightink-bg-elevated: #ffffff;
-  --lightink-bg-sunken: #f1efea;
-  --lightink-surface-base: #f1efea;
-  --lightink-surface-canvas: #f7f6f2;
+  --lightink-bg-sunken: #f1f3f0;
+  --lightink-surface-base: #f1f3f0;
+  --lightink-surface-canvas: #fbfbf9;
   --lightink-surface-paper: #ffffff;
   --lightink-surface-overlay: #ffffff;
-  --lightink-fg: #1c1a17; /* ~16:1 on white */
-  --lightink-fg-strong: #11100e;
-  --lightink-muted: #706a60;
-  --lightink-accent: #2b4f7e;
+  --lightink-fg: #24312e; /* ~16:1 on white */
+  --lightink-fg-strong: #152721;
+  --lightink-muted: #5e6d67;
+  --lightink-accent: #23695b;
   /* accent-ink：accent 当「字」用而非当「底」用时的取色（比 accent 更沉）。
      阅读器/编辑器/助手面板过去引用它，但它只在 library.css 里定义，
      宿主表面一律回退到 accent，进度数字会被画成强调色块。 */
-  --lightink-accent-ink: #1f3e66;
-  --lightink-accent-soft: #ebf0f7;
+  --lightink-accent-ink: #17574c;
+  --lightink-accent-soft: #dcece5;
   --lightink-accent-contrast: #ffffff;
-  --lightink-border: #e6e2da;
-  --lightink-border-strong: #cfc9be;
+  --lightink-border: #dfe5e0;
+  --lightink-border-strong: #bfcac3;
   /* Code surface sits one step off the white sheet so fences stay visible. */
-  --lightink-code-bg: #f1efe9;
-  --lightink-code-fg: #1c1a17;
-  --lightink-selection: rgba(43, 79, 126, 0.16);
+  --lightink-code-bg: #f1f4f1;
+  --lightink-code-fg: #24312e;
+  --lightink-selection: rgba(35, 105, 91, 0.17);
   --lightink-selection-strong: color-mix(in srgb, var(--lightink-accent) 32%, var(--lightink-bg));
   --lightink-danger: #b83b32;
   --lightink-success: #2d6a4f;
-  --lightink-warning: #9a6318;
-  --lightink-info: #2b4f7e;
+  --lightink-warning: #875416;
+  --lightink-info: #315d79;
   /* 荧光笔一族（§1.1）：highlight 为底色，highlight-ink 为亮底上的文字色。 */
   --lightink-highlight: #ead284;
   --lightink-highlight-ink: #5b4c18;
   --lightink-focus-ring: color-mix(in srgb, var(--lightink-accent) 60%, transparent);
-  --lightink-overlay: rgba(20, 18, 15, 0.36);
-  --lightink-shadow: 0 1px 2px rgba(28, 26, 23, 0.04), 0 8px 24px rgba(28, 26, 23, 0.055);
-  --lightink-shadow-strong: 0 24px 64px rgba(20, 18, 15, 0.14), 0 6px 18px rgba(20, 18, 15, 0.06);
-  --lightink-shadow-pop: 0 12px 32px rgba(24, 22, 18, 0.1), 0 2px 6px rgba(24, 22, 18, 0.05);
+  --lightink-overlay: rgba(17, 39, 31, 0.36);
+  --lightink-shadow: 0 1px 2px rgba(17, 39, 31, 0.04), 0 8px 24px rgba(17, 39, 31, 0.055);
+  --lightink-shadow-strong: 0 24px 64px rgba(17, 39, 31, 0.14), 0 6px 18px rgba(17, 39, 31, 0.06);
+  --lightink-shadow-pop: 0 12px 32px rgba(17, 39, 31, 0.1), 0 2px 6px rgba(17, 39, 31, 0.05);
 
   /* Typography stacks (system-first; no network font fetch). */
   --lightink-font-ui: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB",
@@ -273,29 +273,29 @@
   --lightink-syntax-punctuation: #5c616c; /* cool-neutral gray, weaker than keys */
 }
 
-/* 墨夜深色：黑曜石深炭底、柔和书斋星蓝强调，与书架暗色同属现代纸墨家族。 */
+/* 墨夜深色：青黑背景与青瓷强调色，和书架「墨夜」一致。 */
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --lightink-bg: #161619;
-  --lightink-bg-elevated: #1f1f24;
-  --lightink-bg-sunken: #121214;
-  --lightink-surface-base: #121214;
-  --lightink-surface-canvas: #161619;
-  --lightink-surface-paper: #1f1f24;
-  --lightink-surface-overlay: #27272d;
-  --lightink-fg: #eae8e3;
-  --lightink-fg-strong: #f7f6f2;
-  --lightink-muted: #8e8c88;
-  --lightink-accent: #7aa2f7;
-  --lightink-accent-ink: #9ab9fa;
-  --lightink-accent-soft: #1f283b;
-  --lightink-accent-contrast: #0f141f;
-  --lightink-border: #2a2a30;
-  --lightink-border-strong: #3d3d46;
-  --lightink-code-bg: #1b1b20;
-  --lightink-code-fg: #dcdad4;
-  --lightink-selection: rgba(122, 162, 247, 0.24);
+  --lightink-bg: #161d1d;
+  --lightink-bg-elevated: #202928;
+  --lightink-bg-sunken: #111818;
+  --lightink-surface-base: #111818;
+  --lightink-surface-canvas: #161d1d;
+  --lightink-surface-paper: #202928;
+  --lightink-surface-overlay: #26302f;
+  --lightink-fg: #e1e9e5;
+  --lightink-fg-strong: #f4f9f5;
+  --lightink-muted: #a0afa9;
+  --lightink-accent: #8cd1b9;
+  --lightink-accent-ink: #a5dfc9;
+  --lightink-accent-soft: #243f37;
+  --lightink-accent-contrast: #102b23;
+  --lightink-border: #2d3936;
+  --lightink-border-strong: #45534e;
+  --lightink-code-bg: #18201f;
+  --lightink-code-fg: #dee6e2;
+  --lightink-selection: rgba(140, 209, 185, 0.24);
   --lightink-selection-strong: color-mix(in srgb, var(--lightink-accent) 45%, var(--lightink-bg));
   --lightink-danger: #ef746a;
   --lightink-success: #86b18f;

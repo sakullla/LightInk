@@ -13,6 +13,7 @@
  */
 
 import { adoptDialogSurfaceTheme, inferDialogThemeHost } from './confirm-dialog.js';
+import { createIcon } from './icons.js';
 import { labelModal, mountModalFocus } from './modal-focus.js';
 import { writeClipboardText } from './clipboard.js';
 import type { TranslateFn } from './help-guide.js';
@@ -73,6 +74,7 @@ export interface AboutDialogLabels {
   readonly copyHint: string;
   /** 复制成功内联反馈的文案（复用 `code.copied`）。 */
   readonly copied: string;
+  readonly copyFailed?: string;
   readonly openInBrowser?: string;
   readonly copyLink?: string;
   readonly updatesLabel?: string;
@@ -144,6 +146,7 @@ export function buildAboutDialogLabels(t: TranslateFn): AboutDialogLabels {
     repositoryLabel: t('about.repository'),
     copyHint: t('about.copyHint'),
     copied: t('code.copied'),
+    copyFailed: t('toast.copyFailed'),
     ...extras,
   };
 }
@@ -203,7 +206,7 @@ export function openAboutDialog(doc: Document, options: AboutDialogOptions): Abo
   const dismiss = doc.createElement('button');
   dismiss.type = 'button';
   dismiss.className = 'lightink-modal-dismiss';
-  dismiss.textContent = '×';
+  dismiss.append(createIcon(doc, 'close'));
   dismiss.dataset.aboutAction = 'dismiss';
   head.append(title, dismiss);
 
@@ -320,9 +323,12 @@ export function openAboutDialog(doc: Document, options: AboutDialogOptions): Abo
 
   // ── 复制与浏览器打开 ──────────────────────────────────────────────
   let copyFeedbackActive = false;
+  let copyFailed = false;
   let copyFeedbackTimer: number | null = null;
   const renderCopyHint = (): void => {
     const l = resolvedLabels();
+    copyButton.toggleAttribute('data-copied', copyFeedbackActive);
+    copyButton.textContent = copyFeedbackActive ? l.copied : copyFailed ? l.copyFailed ?? l.retry : l.copyLink;
     copyHint.textContent = copyFeedbackActive ? l.copied : l.copyHint;
     if (copyFeedbackActive) {
       copyHint.dataset.aboutCopyState = 'copied';
@@ -332,15 +338,17 @@ export function openAboutDialog(doc: Document, options: AboutDialogOptions): Abo
   };
   const copyRepository = (): void => {
     const copyText = options.copyText ?? writeClipboardText;
-    void copyText(PROJECT_REPOSITORY_URL).then((ok) => {
-      if (!ok || closed) return;
-      copyFeedbackActive = true;
+    void copyText(PROJECT_REPOSITORY_URL).catch(() => false).then((ok) => {
+      if (closed) return;
+      copyFeedbackActive = ok;
+      copyFailed = !ok;
       renderCopyHint();
       if (copyFeedbackTimer !== null) window.clearTimeout(copyFeedbackTimer);
       copyFeedbackTimer = window.setTimeout(() => {
         copyFeedbackTimer = null;
         if (closed) return;
         copyFeedbackActive = false;
+        copyFailed = false;
         renderCopyHint();
       }, ABOUT_COPY_FEEDBACK_MS);
     });
@@ -469,7 +477,6 @@ export function openAboutDialog(doc: Document, options: AboutDialogOptions): Abo
       `${l.openInBrowser}: ${PROJECT_REPOSITORY_URL}`,
     );
     repositoryOpenButton.title = l.openInBrowser;
-    copyButton.textContent = l.copyLink;
     copyButton.setAttribute('aria-label', `${l.copyLink}: ${PROJECT_REPOSITORY_URL}`);
     copyButton.title = l.copyHint;
     renderCopyHint();

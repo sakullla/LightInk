@@ -151,42 +151,17 @@ describe('shelf home cover grid', () => {
     expect(selected).toMatch(/color:\s*var\(--lightink-accent-ink/);
   });
 
-  it('puts continue reading on its own row without stretching the cover into a banner', () => {
-    const home = shelfHomeSection();
-    const continueRow = ruleBody(
-      home,
-      /:is\(html\[data-android\], html\[data-touch-primary\]\)\s+\.lightink-library\[data-library-nav='shelf'\]\s+\.lightink-library-continue(?![\w-])/,
-    );
-    expect(continueRow).toMatch(/display:\s*flex/);
-    expect(continueRow).toMatch(/width:\s*fit-content/);
-    expect(continueRow).toMatch(/max-width:\s*100%/);
-    expect(continueRow).not.toMatch(/grid-template-columns:\s*subgrid/);
-    expect(continueRow).not.toMatch(/(?:^|[\s;])width:\s*100%/);
-
-    const open = ruleBody(
-      home,
-      /\.lightink-library\[data-library-nav='shelf'\] \.lightink-library-continue-open(?!:)/,
-    );
-    expect(open).toMatch(/grid-template-columns:\s*48px\s+minmax\(0,\s*max-content\)/);
-    expect(open).not.toMatch(/minmax\(0,\s*1fr\)/);
-    expect(open).not.toMatch(/200px/);
-
-    const dismiss = ruleBody(
-      home,
-      /\.lightink-library\[data-library-nav='shelf'\] \.lightink-library-continue-dismiss(?![\w-])/,
-    );
-    expect(dismiss).toMatch(/grid-column:\s*1\s*\/\s*2/);
-    expect(dismiss).toMatch(/grid-row:\s*1\s*\/\s*2/);
-    expect(dismiss).toMatch(/left:\s*calc\(48px - 28px - 6px\)/);
-    expect(dismiss).toMatch(/right:\s*auto/);
-    expect(dismiss).not.toMatch(/right:\s*6px/);
-    const continueMenu = ruleBody(
-      home,
-      /\.lightink-library-continue > \.lightink-library-item-menu/,
-    );
-    expect(continueMenu).toMatch(/flex:\s*0\s*0\s*auto/);
-    expect(continueMenu).not.toMatch(/position:\s*absolute/);
-    expect(home).toMatch(/minmax\(152px,\s*1fr\)/);
+  it('sizes the reading card from the space left beside the navigation and details', () => {
+    expect(css).toContain('container: shelf / inline-size');
+    const open = ruleBody(css, /button\.lightink-library-continue-open/);
+    expect(open).toMatch(/grid-template-columns:\s*var\(--cover-width\) minmax\(0, 1fr\)/);
+    expect(css).toMatch(/\.lightink-library-continue \.lightink-library-cover\s*\{[^}]*width:\s*var\(--cover-width\)[^}]*aspect-ratio:\s*2 \/ 3/);
+    expect(css).toMatch(/@container shelf \(max-width: 425px\)[\s\S]*?--cover-width: 72px/);
+    // English action labels, more and dismiss share a flex row instead of fixed offsets.
+    const tools = ruleBody(css, /\.lightink-library-continue-aside/);
+    expect(tools).toMatch(/display:\s*flex/);
+    expect(tools).toMatch(/position:\s*absolute/);
+    expect(ruleBody(css, /\.lightink-library-continue-aside > button/)).toMatch(/position:\s*static/);
   });
 
   it('keeps a narrow touch shelf list in the home scroller', () => {
@@ -268,18 +243,18 @@ describe('shelf home cover grid', () => {
     fits(base, DESKTOP_WINDOW.width, DESKTOP_WINDOW.height);
     fits(compact, DESKTOP_WINDOW.width, DESKTOP_WINDOW.height);
 
-    expect(home).toMatch(/@media \(max-width:\s*430px\)[\s\S]*?repeat\(\s*2,\s*minmax\(104px,\s*1fr\)\)/);
+    expect(home).toMatch(/@container shelf \(max-width:\s*356px\)[\s\S]*?repeat\(\s*2,\s*minmax\(0,\s*1fr\)\)/);
     expect(home).not.toMatch(/repeat\(\s*3,\s*minmax\(0,\s*1fr\)\)/);
     expect(home).not.toMatch(/repeat\(\s*1,\s*minmax\(0,\s*1fr\)\)/);
 
-    // Phone: the 48px continue row must leave the first 2:3 cover on screen.
-    const continueHeight = 48 * (3 / 2);
-    const phoneCover = 104 * (3 / 2);
+    // A 360px phone should show both books in the first row below the compact reading card.
+    const continueHeight = 72 * (3 / 2) + 32;
+    const phoneCover = ((360 - 32 - 16) / 2) * (3 / 2);
     expect(continueHeight).toBeLessThan(phoneCover);
     const phoneHeader = 10 + 44 + 2;
     const phoneTabbar = 4 + 48 + 8;
     const phoneVisible = 640 - phoneHeader - phoneTabbar;
-    const phoneGap = 28;
+    const phoneGap = 22 + 44 + 14;
     const phonePadTop = 12;
     expect(phonePadTop + continueHeight + phoneGap + phoneCover).toBeLessThanOrEqual(phoneVisible);
   });
@@ -287,13 +262,10 @@ describe('shelf home cover grid', () => {
   it('keeps focus, dismiss-on-hover, safe area, keyboard inset, and reduced motion', () => {
     const home = shelfHomeSection();
     expect(home).toMatch(/:focus-visible\s*\{[^}]*outline:\s*3px solid var\(--lightink-accent\)/);
-    const dismiss = ruleBody(
-      home,
-      /\.lightink-library\[data-library-nav='shelf'\] \.lightink-library-continue-dismiss/,
-    );
-    expect(dismiss).toMatch(/position:\s*absolute/);
-    expect(dismiss).toMatch(/opacity:\s*0/);
-    expect(home).toMatch(/focus-within \.lightink-library-continue-dismiss\s*\{[^}]*opacity:\s*1/);
+    const buttons = ruleBody(css, /\.lightink-library-continue-aside > \.lightink-library-icon-button/);
+    expect(buttons).toMatch(/opacity:\s*0/);
+    expect(css).toMatch(/\.lightink-library-continue:is\(:hover, :focus-within\)[^{]*\{[^}]*opacity:\s*1/);
+    expect(css).toMatch(/\.lightink-library-continue-aside > \.lightink-library-continue-dismiss\s*\{[^}]*height:\s*44px/);
     expect(home).toMatch(/var\(--lightink-safe-bottom, 0px\)/);
     expect(home).toMatch(/html\[data-keyboard\]:is\(\[data-android\], \[data-touch-primary\]\)/);
     expect(home).toMatch(/var\(--lightink-keyboard-inset, 0px\)/);

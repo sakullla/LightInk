@@ -8,9 +8,7 @@
  *   撤销栈与滚动条），与 `TabManager` 中的关联 Markdown 标签双向同步，完整复用
  *   未保存脏标、崩溃快照、自动保存与 WebDAV 受管同步。
  * - 右栏通过 `setReaderThemeTone(tone)` 与左侧阅读纸张（white / sepia / gray / night）
- *   保持柔和同色系协调，并配备极细隐形拖拽分割线、44px 极简工作室顶栏、自定义
- *   无边框笔记切换菜单、36px 实用伴读微工具栏（格式快捷 + 一键插入当前位置深链 +
- *   实时字数统计）以及温和的空态写作引导。
+ *   使用同一主题。顶栏切换笔记，正文上方插入格式与位置，底栏显示字数和保存状态。
  * - 拖拽分隔条 `#lightink-companion-resizer` 持久化分栏比例到
  *   `lightink.companion.splitRatio`（默认 `0.42`，钳制 `0.28–0.58`），松手与
  *   开关伴读均触发 `onViewportRefresh` 重排左侧阅读区。
@@ -19,6 +17,8 @@
  */
 
 import type { EditorInstance } from '../editor/types.js';
+import { bindToolbarNavigation } from '../ui/toolbar-navigation.js';
+import { applyReaderTheme, parseReaderTheme } from './reader-theme.js';
 
 export const COMPANION_MIN_WINDOW_WIDTH = 900;
 export const COMPANION_SPLIT_RATIO_KEY = 'lightink.companion.splitRatio';
@@ -354,9 +354,9 @@ const ICONS = {
     ],
   },
   close: {
-    size: 14,
-    strokeWidth: 1.7,
-    paths: ['M4 4l8 8', 'M12 4l-8 8'],
+    size: 18,
+    strokeWidth: 1.4,
+    paths: ['M2 2.5h12v11H2Z', 'M10 2.5v11', 'M5 6l2 2-2 2'],
   },
   heading: {
     size: 14,
@@ -429,15 +429,17 @@ export function createCompanionNotesController(
   let userInteractedWithEditor = false;
   let destroyed = false;
 
-  // 默认与阅读器默认羊皮纸色系保持一致；宿主随时通过 setReaderThemeTone 同步。
-  if (deps.pane.dataset.companionTone === undefined) {
-    deps.pane.dataset.companionTone = 'sepia';
-  }
-  if (deps.resizer.dataset.companionTone === undefined) {
-    deps.resizer.dataset.companionTone = deps.pane.dataset.companionTone;
-  }
+  const setReaderThemeTone = (tone: CompanionReaderThemeTone): void => {
+    deps.pane.dataset.companionTone = tone;
+    applyReaderTheme(deps.pane, tone);
+    deps.resizer.dataset.companionTone = tone;
+    for (const name of ['--lightink-accent', '--lightink-border']) {
+      deps.resizer.style.setProperty(name, deps.pane.style.getPropertyValue(name));
+    }
+  };
+  setReaderThemeTone(parseReaderTheme(deps.pane.dataset.companionTone));
 
-  // ── 1. 44px 极简工作室顶栏 ──────────────────────────────────────────
+  // ── 1. 笔记切换与分屏控制 ─────────────────────────────────────────
   const header = doc.createElement('div');
   header.className = 'lightink-companion-header';
 
@@ -483,7 +485,8 @@ export function createCompanionNotesController(
   saveBtn.type = 'button';
   saveBtn.className = 'lightink-companion-icon-btn lightink-companion-icon-btn--save';
   saveBtn.dataset.companionAction = 'save';
-  saveBtn.appendChild(createSvgIcon(doc, ICONS.save));
+  const saveLabel = doc.createElement('span');
+  saveBtn.append(createSvgIcon(doc, ICONS.save), saveLabel);
 
   const expandBtn = doc.createElement('button');
   expandBtn.type = 'button';
@@ -497,10 +500,9 @@ export function createCompanionNotesController(
   closeBtn.dataset.companionAction = 'close';
   closeBtn.appendChild(createSvgIcon(doc, ICONS.close));
 
-  actions.append(saveBtn, expandBtn, closeBtn);
-  header.append(switcher, actions);
+  header.append(switcher, closeBtn);
 
-  // ── 2. 36px 实用阅读笔记微工具栏 + 实时字数 ──────────────────────────
+  // ── 2. 格式、位置与保存 ──────────────────────────────────────────
   const toolbar = doc.createElement('div');
   toolbar.className = 'lightink-companion-toolbar';
   toolbar.setAttribute('role', 'toolbar');
@@ -557,9 +559,9 @@ export function createCompanionNotesController(
 
   const wordCountEl = doc.createElement('span');
   wordCountEl.className = 'lightink-companion-wordcount';
-  wordCountEl.setAttribute('aria-live', 'polite');
-
-  toolbar.append(toolbarGroup, wordCountEl);
+  toolbar.append(toolbarGroup);
+  bindToolbarNavigation(toolbar);
+  actions.append(wordCountEl, expandBtn, saveBtn);
 
   // ── 3. 编辑画布 + 温和空态写作引导 ───────────────────────────────────
   const editorScroll = doc.createElement('div');
@@ -592,7 +594,7 @@ export function createCompanionNotesController(
   };
   editorScroll.addEventListener('click', onCanvasBlankClick);
 
-  deps.pane.replaceChildren(header, toolbar, editorScroll);
+  deps.pane.replaceChildren(header, toolbar, editorScroll, actions);
   deps.resizer.tabIndex = 0;
 
   const viewportWidth = (): number =>
@@ -626,12 +628,15 @@ export function createCompanionNotesController(
     wordCountEl.textContent = formatWordCount(countCompanionWords(md));
   };
 
+  const minRatio = (): number =>
+    Math.max(COMPANION_MIN_SPLIT_RATIO, 280 / Math.max(COMPANION_MIN_WINDOW_WIDTH, viewportWidth()));
+
   const applySplitLayout = (): void => {
     const pct = (splitRatio * 100).toFixed(2);
     deps.pane.style.flex = `0 0 ${pct}%`;
     deps.pane.style.width = `${pct}%`;
-    deps.resizer.setAttribute('aria-valuenow', String(Math.round(splitRatio * 100)));
-    deps.resizer.setAttribute('aria-valuemin', String(Math.round(COMPANION_MIN_SPLIT_RATIO * 100)));
+    deps.resizer.setAttribute('aria-valuenow', String(Math.round(Math.max(minRatio(), splitRatio) * 100)));
+    deps.resizer.setAttribute('aria-valuemin', String(Math.round(minRatio() * 100)));
     deps.resizer.setAttribute('aria-valuemax', String(Math.round(COMPANION_MAX_SPLIT_RATIO * 100)));
   };
 
@@ -646,13 +651,13 @@ export function createCompanionNotesController(
     }
   };
 
-  const updateSaveButtonState = (dirty: boolean): void => {
+  const updateSaveButtonState = (tab: CompanionNoteTabInfo | null): void => {
     const l = deps.labels();
-    const saveText = dirty
-      ? (l.save ?? '保存笔记')
-      : (l.saved ?? l.save ?? '已保存');
+    const dirty = tab?.dirty === true;
+    const saveText = l.save ?? '保存笔记';
     saveBtn.classList.toggle('is-dirty', dirty);
-    saveBtn.title = saveText;
+    saveLabel.textContent = !dirty && tab?.filePath ? (l.saved ?? saveText) : saveText;
+    saveBtn.title = dirty ? l.unsaved : saveText;
     saveBtn.setAttribute('aria-label', saveText);
   };
 
@@ -700,7 +705,7 @@ export function createCompanionNotesController(
       l.emptyPlaceholder ?? '记录阅读想法，或在左侧划选文字点击「插入引用」…';
 
     const activeTab = deps.listMarkdownTabs().find((t) => t.id === activeTabId) ?? null;
-    updateSaveButtonState(activeTab?.dirty === true);
+    updateSaveButtonState(activeTab);
     syncCanvasMeta();
   };
 
@@ -720,6 +725,9 @@ export function createCompanionNotesController(
 
   const renderSwitcherMenu = (tabs: readonly CompanionNoteTabInfo[]): void => {
     const l = deps.labels();
+    const focused = switcherMenu.contains(doc.activeElement)
+      ? (doc.activeElement as HTMLElement).dataset
+      : null;
     switcherMenu.replaceChildren();
 
     for (const tab of tabs) {
@@ -754,7 +762,7 @@ export function createCompanionNotesController(
       }
 
       item.addEventListener('click', () => {
-        setMenuOpen(false);
+        setMenuOpen(false, true);
         if (tab.id !== activeTabId) {
           void bindTab(tab);
         }
@@ -782,7 +790,7 @@ export function createCompanionNotesController(
     newLabel.textContent = l.newNote;
     newItem.append(newIconSlot, newLabel);
     newItem.addEventListener('click', () => {
-      setMenuOpen(false);
+      setMenuOpen(false, true);
       createNewNoteForActiveBook();
     });
     switcherMenu.appendChild(newItem);
@@ -801,7 +809,7 @@ export function createCompanionNotesController(
       openLabel.textContent = l.openExistingNote;
       openItem.append(openIconSlot, openLabel);
       openItem.addEventListener('click', () => {
-        setMenuOpen(false);
+        setMenuOpen(false, true);
         void deps.pickExistingNote?.().then((tab) => {
           if (tab !== null) {
             return bindTab(tab);
@@ -812,25 +820,33 @@ export function createCompanionNotesController(
       });
       switcherMenu.appendChild(openItem);
     }
+    if (focused !== null) {
+      const items = Array.from(switcherMenu.querySelectorAll('button'));
+      const target = items.find((item) =>
+        item.dataset.companionNoteId === focused.companionNoteId &&
+        item.dataset.companionMenuAction === focused.companionMenuAction,
+      );
+      (target ?? items[0])?.focus();
+    }
   };
 
   const refreshTabs = (): void => {
     const l = deps.labels();
     const tabs = deps.listMarkdownTabs();
-    renderSwitcherMenu(tabs);
+    if (menuOpen) renderSwitcherMenu(tabs);
 
     const currentTab = tabs.find((t) => t.id === activeTabId) ?? null;
     if (currentTab !== null) {
       switcherTitle.textContent = currentTab.title;
       switcherBtn.title = currentTab.title;
       dirtyDot.hidden = !currentTab.dirty;
-      updateSaveButtonState(currentTab.dirty);
+      updateSaveButtonState(currentTab);
     } else if (open && activeTabId !== null && !recoveringMissingTab) {
       // Bound tab was closed externally: switch cleanly to fallback tab or close companion.
       const fallback = tabs[0] ?? null;
       activeTabId = null;
       dirtyDot.hidden = true;
-      updateSaveButtonState(false);
+      updateSaveButtonState(null);
       recoveringMissingTab = true;
       if (fallback !== null) {
         switcherTitle.textContent = fallback.title;
@@ -849,7 +865,7 @@ export function createCompanionNotesController(
       switcherTitle.textContent = l.title;
       switcherBtn.title = l.title;
       dirtyDot.hidden = true;
-      updateSaveButtonState(false);
+      updateSaveButtonState(null);
     }
   };
 
@@ -1125,30 +1141,30 @@ export function createCompanionNotesController(
     return true;
   };
 
-  const setReaderThemeTone = (tone: CompanionReaderThemeTone): void => {
-    deps.pane.dataset.companionTone = tone;
-    deps.resizer.dataset.companionTone = tone;
-  };
-
   // ── 顶栏 & 自定义菜单交互 ───────────────────────────────────────────
-  switcherBtn.addEventListener('click', () => {
+  switcherBtn.addEventListener('click', (event) => {
     const next = !menuOpen;
     if (next) {
       renderSwitcherMenu(deps.listMarkdownTabs());
     }
     setMenuOpen(next);
+    if (next && event.detail === 0) {
+      const selected = switcherMenu.querySelector<HTMLButtonElement>('[aria-checked="true"]');
+      (selected ?? switcherMenu.querySelector('button'))?.focus();
+    }
   });
 
   switcherBtn.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
-      if (!menuOpen && event.key === 'ArrowDown') {
-        event.preventDefault();
-        renderSwitcherMenu(deps.listMarkdownTabs());
-        setMenuOpen(true);
-        switcherMenu.querySelector<HTMLButtonElement>('button')?.focus();
-      }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!menuOpen) renderSwitcherMenu(deps.listMarkdownTabs());
+      setMenuOpen(true);
+      const items = switcherMenu.querySelectorAll('button');
+      items[event.key === 'ArrowDown' ? 0 : items.length - 1]?.focus();
     } else if (event.key === 'Escape' && menuOpen) {
       event.preventDefault();
+      event.stopPropagation();
       setMenuOpen(false);
     }
   });
@@ -1157,6 +1173,10 @@ export function createCompanionNotesController(
     const items = Array.from(switcherMenu.querySelectorAll<HTMLButtonElement>('button'));
     if (items.length === 0) return;
     const currentIndex = items.indexOf(doc.activeElement as HTMLButtonElement);
+    if (event.key === 'Tab') {
+      setMenuOpen(false, true);
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       setMenuOpen(false, true);
@@ -1175,6 +1195,7 @@ export function createCompanionNotesController(
       event.preventDefault();
       items[items.length - 1]?.focus();
     }
+    if (event.defaultPrevented) event.stopPropagation();
   });
 
   const onDocumentPointerDown = (event: PointerEvent): void => {
@@ -1272,17 +1293,27 @@ export function createCompanionNotesController(
     deps.onViewportRefresh?.();
   };
 
-  const onResizerKeyDown = (event: KeyboardEvent): void => {
+  const resetSplitRatio = (): void => {
     if (!open) return;
-    if (event.key === 'ArrowLeft') {
-      event.preventDefault();
-      setSplitRatio(splitRatio + 0.02);
-      deps.onViewportRefresh?.();
-    } else if (event.key === 'ArrowRight') {
-      event.preventDefault();
-      setSplitRatio(splitRatio - 0.02);
-      deps.onViewportRefresh?.();
+    setSplitRatio(COMPANION_DEFAULT_SPLIT_RATIO);
+    deps.onViewportRefresh?.();
+  };
+
+  const onResizerKeyDown = (event: KeyboardEvent): void => {
+    if (!open || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    let next: number;
+    switch (event.key) {
+      case 'ArrowLeft': next = Math.max(splitRatio, minRatio()) + 0.02; break;
+      case 'ArrowRight': next = splitRatio - 0.02; break;
+      case 'Home': next = COMPANION_MIN_SPLIT_RATIO; break;
+      case 'End': next = COMPANION_MAX_SPLIT_RATIO; break;
+      case 'Enter': next = COMPANION_DEFAULT_SPLIT_RATIO; break;
+      default: return;
     }
+    event.preventDefault();
+    event.stopPropagation();
+    setSplitRatio(next);
+    deps.onViewportRefresh?.();
   };
 
   deps.resizer.addEventListener('pointerdown', onResizerPointerDown);
@@ -1290,6 +1321,7 @@ export function createCompanionNotesController(
   win.addEventListener('pointerup', finishDrag as EventListener);
   win.addEventListener('pointercancel', finishDrag as EventListener);
   deps.resizer.addEventListener('keydown', onResizerKeyDown);
+  deps.resizer.addEventListener('dblclick', resetSplitRatio);
 
   // ── 窄窗自动收起（保留未保存草稿在 TabManager） ─────────────────
   const handleWindowResize = (): void => {
@@ -1298,6 +1330,8 @@ export function createCompanionNotesController(
       void close().then(() => {
         deps.notify(deps.labels().autoCollapsed, 'info');
       });
+    } else {
+      applySplitLayout();
     }
   };
 
@@ -1336,6 +1370,7 @@ export function createCompanionNotesController(
       win.removeEventListener('pointercancel', finishDrag as EventListener);
       deps.resizer.removeEventListener('pointerdown', onResizerPointerDown);
       deps.resizer.removeEventListener('keydown', onResizerKeyDown);
+      deps.resizer.removeEventListener('dblclick', resetSplitRatio);
       await close();
     },
   };

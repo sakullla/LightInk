@@ -41,6 +41,8 @@ export interface AssistantHistoryMessage {
   readonly content: string;
   readonly createdAt: number;
   readonly action?: AssistantHistoryAction;
+  /** A tool result forwarded to the model, displayed as an activity item in chat. */
+  readonly confirmation?: { readonly failed: boolean; readonly detail: string };
   readonly contextTruncated?: boolean;
   readonly error?: string;
   readonly toolBlocks?: readonly AssistantHistoryToolBlock[];
@@ -353,11 +355,17 @@ function parseMessages(list: readonly unknown[]): AssistantHistoryMessage[] {
         : undefined;
     const error = typeof obj.error === 'string' && obj.error !== '' ? obj.error : undefined;
     const toolBlocks = parseToolBlocks(obj.toolBlocks);
+    const receipt = obj.confirmation as Record<string, unknown> | null | undefined;
+    const confirmation = role === 'user' && typeof receipt?.failed === 'boolean'
+      && typeof receipt.detail === 'string'
+      ? { failed: receipt.failed, detail: receipt.detail }
+      : undefined;
     messages.push({
       role,
       content,
       createdAt,
       ...(action !== undefined ? { action } : {}),
+      ...(confirmation ? { confirmation } : {}),
       ...(obj.contextTruncated === true ? { contextTruncated: true } : {}),
       ...(error !== undefined ? { error } : {}),
       ...(toolBlocks !== undefined ? { toolBlocks } : {}),
@@ -409,6 +417,7 @@ function serializeMessage(message: AssistantHistoryMessage): Record<string, unkn
       ...(block.stopped === true ? { stopped: true } : {}),
     }));
   }
+  if (message.confirmation) entry.confirmation = message.confirmation;
   if (message.action !== undefined) {
     entry.action = message.action;
   }

@@ -63,6 +63,15 @@ describe('note-dialog IME-safe Ctrl+Enter submit (T6 / R21)', () => {
     await expect(pending).resolves.toBe('base');
   });
 
+  it('keeps the visible label linked to the editor and describes the quoted selection', async () => {
+    const pending = showNoteDialog(document, 'My note', { t }, 'Selected sentence');
+    expect(dialog()!.querySelector('label')?.control).toBe(textarea());
+    const description = dialog()!.getAttribute('aria-describedby');
+    expect(document.getElementById(description!)?.textContent).toBe('Selected sentence');
+    dispatchKey(textarea(), { key: 'Enter', ctrlKey: true });
+    await expect(pending).resolves.toBe('My note');
+  });
+
   it('正常（无 IME）Ctrl+Enter 提交完整文本', async () => {
     const pending = showNoteDialog(document, '', { t });
     const ta = textarea();

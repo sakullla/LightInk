@@ -44,12 +44,14 @@ function openGuide(
     labels?: () => OnboardingGuideLabels;
     onImport?: () => void;
     onAddSource?: () => void;
+    onStartWriting?: () => void;
   } = {},
 ): OnboardingGuideHandle {
   return openOnboardingGuide(document, {
     labels: overrides.labels ?? (() => zhLabels),
     onImport: overrides.onImport ?? (() => undefined),
     onAddSource: overrides.onAddSource ?? (() => undefined),
+    onStartWriting: overrides.onStartWriting ?? (() => undefined),
   });
 }
 
@@ -112,6 +114,26 @@ describe('onboarding 引导对话框', () => {
     expect(overlay?.textContent).toContain('书架与编辑器双表面说明');
     expect(overlay?.querySelectorAll('.lightink-onboarding-capabilities li')).toHaveLength(6);
     expect(document.activeElement).toBe(actionButton('import'));
+    const toggle = dialog!.querySelector<HTMLButtonElement>('[aria-expanded]')!;
+    const features = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+    expect(features.hidden).toBe(true);
+    toggle.click();
+    expect(features.hidden).toBe(false);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    toggle.click();
+    expect(features.hidden).toBe(true);
+    guide.destroy();
+  });
+
+  it('omits the writing action and editor tip when the workspace is read-only', () => {
+    const guide = openOnboardingGuide(document, {
+      labels: () => zhLabels,
+      onImport: () => undefined,
+      onAddSource: () => undefined,
+    });
+    expect(guide.element.querySelector('[data-onboarding-action="start"]')).toBeNull();
+    expect(guide.element.querySelector('[data-capability="edit"]')).toBeNull();
+    guide.destroy();
   });
 
   it('背景 inert，关闭后恢复并写完成标记', () => {
@@ -126,15 +148,20 @@ describe('onboarding 引导对话框', () => {
     expect(window.localStorage.getItem(ONBOARDING_DONE_KEY)).not.toBeNull();
   });
 
-  it('「跳过」与「开始使用」都写标记并关闭', () => {
+  it('saves completion before opening the editor and keeps skip on the shelf', () => {
     const guide = openGuide();
     actionButton('skip').click();
     expect(document.body.contains(guide.element)).toBe(false);
     expect(window.localStorage.getItem(ONBOARDING_DONE_KEY)).not.toBeNull();
 
     window.localStorage.removeItem(ONBOARDING_DONE_KEY);
-    const second = openGuide();
+    const onStartWriting = vi.fn(() => {
+      expect(guideOverlay()).toBeNull();
+      expect(readOnboardingDone(window)).toBe(true);
+    });
+    const second = openGuide({ onStartWriting });
     actionButton('start').click();
+    expect(onStartWriting).toHaveBeenCalledOnce();
     expect(document.body.contains(second.element)).toBe(false);
     expect(window.localStorage.getItem(ONBOARDING_DONE_KEY)).not.toBeNull();
   });

@@ -87,6 +87,30 @@ describe('划选工具栏（selection-toolbar）', () => {
     expect(toolbar.isVisible()).toBe(false);
   });
 
+  it('groups actions and moves keyboard focus across enabled selection controls', () => {
+    const toolbar = createSelectionToolbar({ t: (key) => key, onAction: () => undefined });
+    document.body.appendChild(toolbar.element);
+    toolbar.showAt({ left: 100, top: 100, width: 80, height: 20 }, { canRemoveHighlight: false });
+    const key = (name: string) => document.activeElement!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }),
+    );
+    const first = buttonByAction(toolbar, 'highlight')!;
+    const last = buttonByAction(toolbar, 'lookup')!;
+    expect(first.parentElement!.classList.contains('lightink-reader-selection-colors')).toBe(true);
+    expect(last.parentElement!.classList.contains('lightink-reader-selection-commands')).toBe(true);
+    first.focus();
+    key('ArrowLeft');
+    expect(document.activeElement).toBe(last);
+    key('ArrowRight');
+    expect(document.activeElement).toBe(first);
+    key('End');
+    expect(document.activeElement).toBe(last);
+    key('Home');
+    expect(document.activeElement).toBe(first);
+    key('ArrowRight');
+    expect(document.activeElement).toBe(toolbar.element.querySelector('[data-annotation-color]'));
+    toolbar.destroy();
+  });
   it('enables AI translate only when the provider is configured', () => {
     const actions: string[] = [];
     const toolbar = createSelectionToolbar({ t: (key) => key, onAction: (a) => actions.push(a) });
@@ -590,8 +614,8 @@ describe('共享翻页布局应用器（T5：markdown 与流式同源）', () =>
     const doc = iframe.contentDocument!;
     doc.body.innerHTML = '<p>chapter</p>';
     const metrics = readerFlowSpreadFromTypography(
-      1100 - readerPageInnerPadPx(16, false) * 2,
-      16,
+      1100 - readerPageInnerPadPx(18, false) * 2,
+      18,
       DEFAULT_READER_TYPOGRAPHY,
     );
     withSpreadScrollWidth(doc, metrics.columnWidth * 4 + metrics.gap * 3, () => {
@@ -610,7 +634,7 @@ describe('共享翻页布局应用器（T5：markdown 与流式同源）', () =>
     expect(pageBox.style.touchAction).toBe('pan-y');
     expect(pageBox.style.overscrollBehaviorX).toBe('none');
     expect(metrics.columnWidth * metrics.columns + metrics.gap).toBeLessThanOrEqual(
-      1100 - readerPageInnerPadPx(16, false) * 2,
+      1100 - readerPageInnerPadPx(18, false) * 2,
     );
     expect(html.style.getPropertyValue('--lightink-reader-column-width')).toBe(
       `${metrics.columnWidth}px`,
@@ -663,10 +687,10 @@ describe('共享翻页布局应用器（T5：markdown 与流式同源）', () =>
     applyReaderTheme(root, 'sepia');
     renderer.syncTheme();
     expect(doc.documentElement.style.getPropertyValue('--lightink-bg')).toMatch(
-      /#F7F1E5|rgb\(247,\s*241,\s*229\)/i,
+      /#F8F4EA|rgb\(248,\s*244,\s*234\)/i,
     );
     expect(`${doc.documentElement.style.background} ${doc.body.style.background} ${iframe.style.background}`).toMatch(
-      /#F7F1E5|rgb\(247,\s*241,\s*229\)/i,
+      /#F8F4EA|rgb\(248,\s*244,\s*234\)/i,
     );
     iframe.remove();
     root.remove();
@@ -701,13 +725,13 @@ describe('共享翻页布局应用器（T5：markdown 与流式同源）', () =>
     doc.body.innerHTML = '<p>chapter</p>';
     renderer.applyPaginatedDocument(iframe, doc);
     const html = doc.documentElement;
-    const page = readerFlowSpreadFromTypography(520, 16, DEFAULT_READER_TYPOGRAPHY);
+    const page = readerFlowSpreadFromTypography(520, 18, DEFAULT_READER_TYPOGRAPHY);
     expect(page.columns).toBe(1);
     const pageBox = doc.querySelector<HTMLElement>('.lightink-reader-spread')!;
     expect(iframe.style.width).toBe('100%');
     expect(html.style.width).toBe(`${page.width}px`);
     expect(pageBox.style.columnCount).toBe('1');
-    expect(pageBox.style.columnWidth).toBe(`${520 - readerPageInnerPadPx(16, false) * 2}px`);
+    expect(pageBox.style.columnWidth).toBe(`${520 - readerPageInnerPadPx(18, false) * 2}px`);
     expect(html.style.paddingLeft).toMatch(/^0(px)?$/);
     expect(html.style.paddingRight).toMatch(/^0(px)?$/);
     expect(doc.body.style.maxWidth).toBe('none');
@@ -741,8 +765,8 @@ describe('共享翻页布局应用器（T5：markdown 与流式同源）', () =>
     document.body.appendChild(iframe);
     const doc = iframe.contentDocument!;
     doc.body.innerHTML = '<p>chapter</p>';
-    const inner = 1100 - readerPageInnerPadPx(16, false) * 2;
-    const page = readerFlowSpreadFromTypography(inner, 16, DEFAULT_READER_TYPOGRAPHY);
+    const inner = 1100 - readerPageInnerPadPx(18, false) * 2;
+    const page = readerFlowSpreadFromTypography(inner, 18, DEFAULT_READER_TYPOGRAPHY);
     withSpreadScrollWidth(doc, page.columnWidth * 3 + page.gap * 2, () => {
       renderer.applyPaginatedDocument(iframe, doc);
     });
@@ -754,7 +778,7 @@ describe('共享翻页布局应用器（T5：markdown 与流式同源）', () =>
     expect(pageBox.style.columnWidth).toBe(`${page.columnWidth}px`);
     // 双栏吃满扣掉页边后的纸面，不再把 22rem 行长居中留出大边。
     expect(page.width).toBe(inner);
-    expect(page.columnWidth).toBeGreaterThan(22 * 16);
+    expect(page.columnWidth).toBeGreaterThan(22 * 18);
     expect(pageBox.style.width).toBe(`${inner}px`);
     expect(pageBox.style.marginInline).toBe('auto');
     expect(iframe.style.width).toBe('100%');
@@ -794,8 +818,8 @@ describe('共享翻页布局应用器（T5：markdown 与流式同源）', () =>
     document.body.appendChild(chapter);
     const doc = iframe.contentDocument!;
     doc.body.innerHTML = '<p>短章节</p>';
-    const inner = 1100 - readerPageInnerPadPx(16, false) * 2;
-    const page = readerFlowSpreadFromTypography(inner, 16, DEFAULT_READER_TYPOGRAPHY);
+    const inner = 1100 - readerPageInnerPadPx(18, false) * 2;
+    const page = readerFlowSpreadFromTypography(inner, 18, DEFAULT_READER_TYPOGRAPHY);
     expect(page.columns).toBe(2);
     expect(flowSpreadColumnsForContent(2, 1)).toBe(1);
     expect(flowSpreadColumnsForContent(2, 0)).toBe(2);
@@ -837,8 +861,8 @@ describe('共享翻页布局应用器（T5：markdown 与流式同源）', () =>
     );
     const pageBox = doc.querySelector<HTMLElement>('.lightink-reader-spread')!;
     expect(pageBox.style.columnCount).toBe('1');
-    expect(pageBox.style.columnWidth).toBe('672px');
-    expect(pageBox.style.width).toBe('672px');
+    expect(pageBox.style.columnWidth).toBe('756px');
+    expect(pageBox.style.width).toBe('756px');
     expect(pageBox.style.marginInline).toBe('auto');
     expect(pageBox.style.columnGap).toBe('0px');
     expect(doc.querySelector('.lightink-reader-column-pad')).toBeNull();
@@ -878,8 +902,8 @@ describe('共享翻页布局应用器（T5：markdown 与流式同源）', () =>
     document.body.appendChild(chapter);
     const doc = iframe.contentDocument!;
     doc.body.innerHTML = '<p>写满左右两栏</p>';
-    const inner = 1100 - readerPageInnerPadPx(16, false) * 2;
-    const page = readerFlowSpreadFromTypography(inner, 16, DEFAULT_READER_TYPOGRAPHY);
+    const inner = 1100 - readerPageInnerPadPx(18, false) * 2;
+    const page = readerFlowSpreadFromTypography(inner, 18, DEFAULT_READER_TYPOGRAPHY);
     const spreadWidth = page.columnWidth * 2 + page.gap;
     expect(page.columns).toBe(2);
     withSpreadColumnFragments(
@@ -3825,6 +3849,7 @@ describe('触屏 chrome 面板 pin 释放（touchSheetPins/键盘观察者对称
     const first = () => panel.querySelector<HTMLButtonElement>('[data-type-section="measure"] button')!;
     const reset = () => panel.querySelector<HTMLButtonElement>('[data-type-action="reset"]')!;
     const theme = () => panel.querySelector<HTMLElement>('.lightink-reader-theme-swatch.is-active')?.dataset.readerTheme;
+    panel.querySelector<HTMLButtonElement>('[data-type-action="details"]')!.click();
     const before = theme();
     first().click();
     expect(first().getAttribute('aria-pressed')).toBe('true');

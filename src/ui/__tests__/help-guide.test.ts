@@ -126,6 +126,38 @@ describe('help-guide 对话框', () => {
     expect(document.body.contains(fourth.element)).toBe(false);
   });
 
+  it('navigates headings without executing actions and releases the dialog before following a link', () => {
+    let lang: LocaleId = 'zh-CN';
+    const run = vi.fn(() => expect(overlayOf()).toBeNull());
+    const guide = openHelpGuide(document, {
+      labels: () => buildHelpGuideLabels(t(lang)),
+      translate: (key) => translate(lang, key),
+      actions: { ai: [{ label: 'help.guide.aiSettings', run }] },
+    });
+    const headings = guide.element.querySelectorAll<HTMLButtonElement>('.lightink-help-guide-section-title');
+    const link = guide.element.querySelector<HTMLButtonElement>('[data-help-link="ai"]')!;
+    const navigate = (from: number, key: string): void => {
+      headings[from]!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    };
+    headings[0]!.focus();
+    navigate(0, 'ArrowUp');
+    expect(document.activeElement).toBe(headings[5]);
+    navigate(5, 'Home');
+    navigate(0, 'ArrowDown');
+    navigate(1, 'ArrowDown');
+    expect(document.activeElement).toBe(headings[2]);
+    expect(headings[2]!.getAttribute('aria-expanded')).toBe('false');
+    headings[2]!.click();
+    expect(headings[0]!.getAttribute('aria-expanded')).toBe('false');
+    expect(link.parentElement!.hidden).toBe(false);
+    lang = 'en';
+    guide.retranslate();
+    expect(link.textContent).toBe(translate('en', 'help.guide.aiSettings'));
+    expect(run).not.toHaveBeenCalled();
+    link.click();
+    expect(run).toHaveBeenCalledOnce();
+  });
+
   it('retranslate 按 labels getter 重渲染（语言切换覆盖）', () => {
     let locale: LocaleId = 'zh-CN';
     const guide = openHelpGuide(document, { labels: () => buildHelpGuideLabels(t(locale)) });

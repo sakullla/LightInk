@@ -1,14 +1,12 @@
 /**
  * Reader TOC and typography sheets.
  *
- * Desktop: a reading instrument (preview page, paper cards, font specimens,
- * layout tiles, spacing/measure tracks).
- * Phone: Apple Books / Kindle Aa menu — short bottom sheet so the book is
- * the live preview; size steppers, paper chips, compact font/layout rows.
- * Reader-only.
+ * The book is the live preview. Common controls stay in the first group
+ * while paragraph and measure options can be expanded in the same sheet.
  */
 
-import { FONT_SCALE_STEPS, formatFontScaleLabel } from '../ui/font-scale.js';
+import { createIcon } from '../ui/icons.js';
+import { bindToolbarNavigation } from '../ui/toolbar-navigation.js';
 import { bindSheetDrag } from '../ui/touch/sheet-drag.js';
 import {
   filterOutlineItems,
@@ -30,7 +28,8 @@ import {
   READER_PAGE_MARGINS,
   READER_PARAGRAPH_SPACINGS,
   READER_TEXT_ALIGNS,
-  resolveReaderFontFamily,
+  readerFontScaleSteps,
+  readerFontSizeLabel,
   type ReaderFontFamilyPreset,
   type ReaderPageMargin,
   type ReaderParagraphSpacing,
@@ -38,7 +37,7 @@ import {
   type ReaderTypography,
 } from './reader-typography.js';
 import type { ReaderFlowLayout } from './reader-layout.js';
-import { READER_THEMES, type ReaderThemeId } from './reader-theme.js';
+import { READER_THEMES, READER_THEME_INLINE_VARS, type ReaderThemeId } from './reader-theme.js';
 import {
   COMIC_STRIP_GAPS,
   COMIC_STRIP_WIDTHS,
@@ -163,8 +162,8 @@ export interface ReaderChromePanelCopy {
   /** 标题行右侧的页总数（{n} 占位），缩略图模式用。 */
   tocPages?: string;
   typeTitle: string;
-  /** Two-line sample painted on the live preview page. */
-  preview?: string;
+  close?: string;
+  moreLayout?: string;
   theme: string;
   size: string;
   font: string;
@@ -218,7 +217,8 @@ export function defaultReaderChromePanelCopy(): ReaderChromePanelCopy {
     tocPage: '第 {n} 页',
     tocPages: '{n} 页',
     typeTitle: '排版',
-    preview: '春江潮水连海平，海上明月共潮生。',
+    close: '关闭',
+    moreLayout: '段落与页边距',
     theme: '纸张',
     size: '字号',
     font: '字体',
@@ -355,6 +355,7 @@ export function fillReaderTocPanel(
     count.remove();
   };
   syncCount();
+  if (onDismiss) head.append(readerPanelClose(copy, onDismiss));
   panel.appendChild(head);
 
   let bodyTeardown: () => void = () => undefined;
@@ -390,6 +391,7 @@ export function fillReaderTocPanel(
     const listId = `lightink-reader-toc-list-${(tocSearchSeq += 1)}`;
     const search = document.createElement('input');
     search.type = 'search';
+    search.dataset.tip = '';
     search.className = 'lightink-reader-toc-search';
     search.autocomplete = 'off';
     search.placeholder = copy.tocSearch ?? '搜索';
@@ -401,7 +403,10 @@ export function fillReaderTocPanel(
     search.value = outlineQuery;
     search.addEventListener('click', (event) => event.stopPropagation());
     search.addEventListener('pointerdown', (event) => event.stopPropagation());
-    panel.appendChild(search);
+    const field = document.createElement('div');
+    field.className = 'lightink-reader-toc-field';
+    field.append(createIcon(document, 'search'), search);
+    panel.appendChild(field);
     const live = document.createElement('div');
     live.className = 'lightink-reader-toc-live';
     live.setAttribute('aria-live', 'polite');
@@ -930,7 +935,23 @@ export function fillReaderTocPanel(
   });
 }
 
-/** After the contents sheet is visible: scroll the current row and focus search. */
+function readerPanelClose(copy: ReaderChromePanelCopy, dismiss: () => void): HTMLButtonElement {
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'lightink-reader-panel-close';
+  close.title = copy.close ?? 'Close';
+  close.setAttribute('aria-label', close.title);
+  close.append(createIcon(document, 'close'));
+  close.addEventListener('click', (event) => {
+    event.stopPropagation();
+    dismiss();
+  });
+  return close;
+}
+
+let readerTypePanelSeq = 0;
+
+/** Keep the current item visible without summoning the on-screen keyboard. */
 export function activateReaderTocPanel(panel: HTMLElement): void {
   const list = panel.querySelector<HTMLElement>('.lightink-reader-toc-list');
   const target =
@@ -940,7 +961,13 @@ export function activateReaderTocPanel(panel: HTMLElement): void {
     scrollChildIntoScroller(list, target);
   }
   const search = panel.querySelector<HTMLInputElement>('.lightink-reader-toc-search');
+  if (isTouchReaderChrome()) {
+    panel.tabIndex = -1;
+    panel.focus({ preventScroll: true });
+    return;
+  }
   if (search === null || typeof search.focus !== 'function') {
+    panel.querySelector<HTMLElement>('.lightink-reader-panel-close')?.focus({ preventScroll: true });
     return;
   }
   try {
@@ -963,6 +990,7 @@ export function fillReaderTypographyPanel(
   formatKind: ReaderTypographyFormatKind = 'flow',
   comic: ReaderTypographyComicControls | null = null,
   pdf: ReaderTypographyPdfControls | null = null,
+  onDismiss?: () => void,
 ): void {
   const sheetHandle = takeSheetHandle(panel);
   panel.replaceChildren();
@@ -977,20 +1005,30 @@ export function fillReaderTypographyPanel(
   const kind: ReaderTypographyFormatKind =
     formatKind === 'pdf' || (formatKind === 'comic' && comic !== null) ? formatKind : 'flow';
 
+  panel.dataset.readerFormat = kind;
+  const headingRow = document.createElement('div');
+  headingRow.className = 'lightink-reader-type-head';
+  const heading = document.createElement('h2');
+  heading.className = 'lightink-reader-chrome-panel-title';
+  heading.textContent = copy.typeTitle;
+  headingRow.append(heading);
+  if (onDismiss) headingRow.append(readerPanelClose(copy, onDismiss));
+  panel.append(headingRow);
   if (kind === 'comic' && comic !== null) {
     fillComicTypographySections(panel, copy, comic);
     return;
   }
   const flowOnly = kind === 'flow';
   const english = copy.layout === 'Layout' || copy.theme === 'Paper';
+  panel.toggleAttribute('data-long-labels', english);
 
   if (flowOnly) {
-    appendSizeSection(panel, typography, theme, copy, onSize, onTypography);
+    appendSizeSection(panel, typography, copy, onSize, onTypography);
   } else if (kind === 'pdf' && pdf !== null) {
     appendPdfTypographySections(panel, pdf, english);
   }
 
-  const themeSection = section(copy.theme, 'theme', true);
+  const themeSection = section(copy.theme, 'theme', flowOnly);
   const swatches = document.createElement('div');
   swatches.className = 'lightink-reader-theme-swatches';
   swatches.setAttribute('role', 'radiogroup');
@@ -1001,6 +1039,7 @@ export function fillReaderTypographyPanel(
     swatch.className = 'lightink-reader-theme-swatch';
     swatch.dataset.readerTheme = preset.id;
     swatch.setAttribute('role', 'radio');
+    swatch.tabIndex = preset.id === theme ? 0 : -1;
     swatch.setAttribute('aria-checked', preset.id === theme ? 'true' : 'false');
     swatch.setAttribute('aria-label', copy.themes[preset.id]);
     swatch.title = copy.themes[preset.id];
@@ -1014,6 +1053,7 @@ export function fillReaderTypographyPanel(
     specimen.className = 'lightink-reader-theme-specimen';
     specimen.textContent = 'Aa';
     page.appendChild(specimen);
+    if (preset.id === theme) page.append(createIcon(document, 'check'));
     const name = document.createElement('span');
     name.className = 'lightink-reader-theme-swatch-name';
     name.textContent = copy.themes[preset.id];
@@ -1025,6 +1065,18 @@ export function fillReaderTypographyPanel(
     });
     swatches.appendChild(swatch);
   }
+  swatches.addEventListener('keydown', (event) => {
+    const choices = Array.from(swatches.querySelectorAll('button'));
+    const start = choices.indexOf(document.activeElement as HTMLButtonElement);
+    const delta = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1
+      : event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : 0;
+    if (start < 0 || delta === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const next = choices[(start + delta + choices.length) % choices.length];
+    next?.focus({ preventScroll: true });
+    next?.click();
+  });
   themeSection.appendChild(swatches);
   panel.appendChild(themeSection);
 
@@ -1045,10 +1097,6 @@ export function fillReaderTypographyPanel(
   );
   layoutSection.appendChild(modes);
   panel.appendChild(layoutSection);
-  const divider = document.createElement('div');
-  divider.className = 'lightink-reader-type-divider';
-  divider.setAttribute('aria-hidden', 'true');
-  panel.appendChild(divider);
 
   panel.appendChild(
     sliderRow(
@@ -1061,7 +1109,34 @@ export function fillReaderTypographyPanel(
       })),
     ),
   );
-  panel.appendChild(
+  const details = document.createElement('div');
+  details.id = 'lightink-reader-layout-options-' + ++readerTypePanelSeq;
+  details.className = 'lightink-reader-layout-options';
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'lightink-reader-layout-toggle';
+  more.dataset.typeAction = 'details';
+  more.textContent = copy.moreLayout ?? (english ? 'Paragraphs and margins' : '段落与页边距');
+  more.append(createIcon(document, 'chevronRight'));
+  more.setAttribute('aria-controls', details.id);
+  const expand = (expanded: boolean): void => {
+    details.hidden = !expanded;
+    more.setAttribute('aria-expanded', String(expanded));
+    panel.dataset.layoutOptions = String(expanded);
+  };
+  expand(panel.dataset.layoutOptions === 'true');
+  more.addEventListener('click', () => {
+    expand(details.hidden);
+    if (!details.hidden) {
+      // Reveal the new controls within the sheet without scrolling the book.
+      const height = more.offsetHeight + details.offsetHeight;
+      const available = panel.clientHeight - headingRow.offsetHeight - 16;
+      panel.scrollTop += Math.max(0, details.getBoundingClientRect().bottom
+        - panel.getBoundingClientRect().bottom + 16 - Math.max(0, height - available));
+    }
+  });
+  panel.append(more, details);
+  details.appendChild(
     sliderRow(
       copy.measure,
       'measure',
@@ -1072,7 +1147,7 @@ export function fillReaderTypographyPanel(
       })),
     ),
   );
-  appendFlowExtraTypographySections(panel, typography, onTypography, english);
+  appendFlowExtraTypographySections(details, typography, onTypography, english);
 }
 
 function segmentedSection(
@@ -1093,6 +1168,7 @@ function segmentedSection(
   }
   const group = document.createElement('div');
   group.className = 'lightink-reader-type-modes lightink-reader-type-segmented';
+  bindToolbarNavigation(group);
   group.setAttribute('role', 'group');
   group.setAttribute('aria-label', label);
   for (const choice of choices) {
@@ -1211,6 +1287,7 @@ function appendPdfTypographySections(
   const zoomBlock = section(english ? 'Zoom & fit' : '缩放与适配', 'pdf-zoom');
   const zoomRow = document.createElement('div');
   zoomRow.className = 'lightink-reader-pdf-zoom-row';
+  bindToolbarNavigation(zoomRow);
   const zoomOut = document.createElement('button');
   zoomOut.type = 'button';
   zoomOut.className = 'lightink-reader-type-choice lightink-reader-type-step';
@@ -1256,6 +1333,7 @@ function appendPdfTypographySections(
 
   const fitGroup = document.createElement('div');
   fitGroup.className = 'lightink-reader-type-modes lightink-reader-pdf-fit-group';
+  bindToolbarNavigation(fitGroup);
   fitGroup.setAttribute('role', 'group');
   fitGroup.setAttribute('aria-label', english ? 'Page fit' : '页面适配');
   for (const mode of ['width', 'page'] as const) {
@@ -1287,6 +1365,7 @@ function appendPdfTypographySections(
   const viewBlock = section(english ? 'View & rotation' : '视图与方向', 'pdf-view');
   const viewModes = document.createElement('div');
   viewModes.className = 'lightink-reader-type-modes';
+  bindToolbarNavigation(viewModes);
   viewModes.setAttribute('role', 'group');
   viewModes.setAttribute('aria-label', english ? 'View mode' : '视图模式');
   const viewEntries: readonly { mode: PdfViewMode; label: string }[] = [
@@ -1317,6 +1396,7 @@ function appendPdfTypographySections(
   rotateBtn.textContent = english
     ? `Rotate 90° (${pdf.rotation}°)`
     : `顺时针旋转 90°（${pdf.rotation}°）`;
+  rotateBtn.prepend(createIcon(document, 'rotate'));
   rotateBtn.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1350,39 +1430,19 @@ const FONT_SPECIMENS: Readonly<Record<ReaderFontFamilyPreset, string>> = {
   mono: 'Aa',
 };
 
-const PREVIEW_SAMPLE = '春江潮水连海平，海上明月共潮生。';
-
 function appendSizeSection(
   panel: HTMLElement,
   typography: ReaderTypography,
-  theme: ReaderThemeId,
   copy: ReaderChromePanelCopy,
   onSize: (direction: 'in' | 'out') => void,
   onTypography: (patch: Partial<ReaderTypography>) => void,
 ): void {
-  const minScale = FONT_SCALE_STEPS[0] ?? 0.85;
-  const maxScale = FONT_SCALE_STEPS[FONT_SCALE_STEPS.length - 1] ?? 5;
-  const paper = READER_THEMES.find((item) => item.id === theme) ?? READER_THEMES[0]!;
+  const sizes = readerFontScaleSteps();
+  const minScale = sizes[0]!;
+  const maxScale = sizes[sizes.length - 1]!;
   const sizeSection = section(copy.size, 'size', true);
-
-  const preview = document.createElement('div');
-  preview.className = 'lightink-reader-type-preview';
-  preview.setAttribute('aria-hidden', 'true');
-  preview.style.setProperty('--lightink-reader-swatch-page', paper.page);
-  preview.style.setProperty('--lightink-reader-swatch-ink', paper.ink);
-  preview.style.setProperty('--lightink-reader-hero-scale', String(typography.fontScaleStep));
-  preview.style.setProperty('--lightink-reader-preview-leading', String(typography.lineHeight));
-  preview.style.fontFamily = resolveReaderFontFamily(typography.fontFamily);
-  const sample = document.createElement('p');
-  sample.className = 'lightink-reader-type-hero-sample';
-  sample.textContent = copy.preview ?? PREVIEW_SAMPLE;
-  preview.appendChild(sample);
-  sizeSection.appendChild(preview);
-
   const sizeRow = document.createElement('div');
   sizeRow.className = 'lightink-reader-type-hero';
-  const sizeHeader = document.createElement('div');
-  sizeHeader.className = 'lightink-reader-type-size-header';
   const smaller = document.createElement('button');
   smaller.type = 'button';
   smaller.className = 'lightink-reader-type-step lightink-reader-type-step--out';
@@ -1397,7 +1457,7 @@ function appendSizeSection(
   });
   const sizeMark = document.createElement('span');
   sizeMark.className = 'lightink-reader-type-step-mark';
-  sizeMark.textContent = `${Math.round(typography.fontScaleStep * 16)}px`;
+  sizeMark.textContent = readerFontSizeLabel(typography.fontScaleStep);
   const larger = document.createElement('button');
   larger.type = 'button';
   larger.className = 'lightink-reader-type-step lightink-reader-type-step--in';
@@ -1410,39 +1470,35 @@ function appendSizeSection(
     event.stopPropagation();
     onSize('in');
   });
-  sizeHeader.append(smaller, sizeMark, larger);
-
-  const track = document.createElement('div');
-  track.className = 'lightink-reader-type-track lightink-reader-type-size-track';
-  track.setAttribute('role', 'group');
+  // Preview the chosen size while dragging. Reflow the book only on commit.
+  const track = document.createElement('input');
+  track.type = 'range';
+  track.dataset.tip = '';
+  track.className = 'lightink-reader-type-size-track';
+  track.dataset.typeAction = 'size';
   track.setAttribute('aria-label', copy.size);
-  const sizeChoices = FONT_SCALE_STEPS.map((step) => ({
-    label: formatFontScaleLabel(step),
-    selected: typography.fontScaleStep === step,
-    apply: () => onTypography({ fontScaleStep: step }),
-  }));
-  const active = Math.max(0, sizeChoices.findIndex((choice) => choice.selected));
-  track.style.setProperty(
-    '--lightink-reader-track-fill',
-    `${(active / Math.max(1, sizeChoices.length - 1)) * 100}%`,
-  );
-  for (const choice of sizeChoices) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'lightink-reader-type-choice lightink-reader-type-tick';
-    button.setAttribute('aria-label', choice.label);
-    button.setAttribute('aria-pressed', choice.selected ? 'true' : 'false');
-    button.title = choice.label;
-    button.classList.toggle('is-active', choice.selected);
-    button.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      choice.apply();
-    });
-    track.appendChild(button);
-  }
-  bindDiscreteTrackDrag(track, sizeChoices);
-  sizeRow.append(sizeHeader, track);
+  track.min = '0';
+  track.max = String(sizes.length - 1);
+  track.step = '1';
+  const closest = sizes.reduce((best, value, i) =>
+    Math.abs(value - typography.fontScaleStep) < Math.abs(sizes[best]! - typography.fontScaleStep)
+      ? i : best, 0);
+  track.value = String(closest);
+  const showSize = (size: number): void => {
+    const text = readerFontSizeLabel(size);
+    sizeMark.textContent = text;
+    track.setAttribute('aria-valuetext', text);
+    track.style.setProperty('--lightink-reader-track-fill',
+      `${(Number(track.value) / Math.max(1, sizes.length - 1)) * 100}%`);
+  };
+  showSize(typography.fontScaleStep);
+  track.addEventListener('input', () => showSize(sizes[Number(track.value)]!));
+  track.addEventListener('change', () => onTypography({ fontScaleStep: sizes[Number(track.value)]! }));
+  track.addEventListener('pointercancel', () => {
+    track.value = String(closest);
+    showSize(typography.fontScaleStep);
+  });
+  sizeRow.append(smaller, track, larger, sizeMark);
   sizeSection.append(sizeRow);
   panel.appendChild(sizeSection);
 }
@@ -1507,6 +1563,7 @@ function fillComicTypographySections(
   const preferences = comic.preferences;
   const stripLabel = comicCopy.strip ?? comicCopy.vertical;
   const english = copy.layout === 'Layout' || copy.theme === 'Paper' || comicCopy.paged !== '横向翻页';
+  panel.toggleAttribute('data-long-labels', english);
 
   const layoutSection = section(copy.layout, 'layout');
   const modes = document.createElement('div');
@@ -1521,6 +1578,7 @@ function fillComicTypographySections(
       comic.onPreferences({ mode: 'strip' }),
     ),
   );
+  bindToolbarNavigation(modes);
   layoutSection.appendChild(modes);
   panel.appendChild(layoutSection);
 
@@ -1670,12 +1728,13 @@ function comicChoiceSection(
   const block = section(label, kind);
   const group = document.createElement('div');
   group.className = 'lightink-reader-type-comic-group';
+  bindToolbarNavigation(group);
   group.setAttribute('role', 'group');
   group.setAttribute('aria-label', label);
   for (const choice of choices) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'lightink-reader-type-choice lightink-reader-type-comic-choice';
+    button.className = 'lightink-reader-type-choice lightink-reader-type-seg-btn lightink-reader-type-comic-choice';
     if (choice.icon !== undefined) {
       const svg = document.createElementNS(PANEL_SVG_NS, 'svg');
       svg.setAttribute('viewBox', '0 0 24 24');
@@ -1706,24 +1765,6 @@ function comicChoiceSection(
 }
 
 /**
- * 纸墨令牌拷贝名单（读侧）。bg/fg/muted/border 之外，纸主题现在还内联覆盖
- * bg-sunken/fg-strong/highlight/highlight-ink（见 reader-theme.ts 的写侧名单
- * READER_THEME_INLINE_VARS，同包同提交）——portal 到 body 的浮层（查词/笔记/
- * 目录/排版）吃这些令牌时必须显式拷贝，宿主未定义（空值）不写入。
- */
-const READER_OVERLAY_THEME_VARS = [
-  '--lightink-bg',
-  '--lightink-bg-elevated',
-  '--lightink-bg-sunken',
-  '--lightink-fg',
-  '--lightink-fg-strong',
-  '--lightink-muted',
-  '--lightink-border',
-  '--lightink-highlight',
-  '--lightink-highlight-ink',
-] as const;
-
-/**
  * Copy reader paper tokens onto a portaled overlay so it does not inherit
  * the editor / markdown theme on document.body.
  */
@@ -1732,9 +1773,10 @@ export function adoptReaderOverlayTheme(overlay: HTMLElement, host: HTMLElement)
     return;
   }
   const style = getComputedStyle(host);
-  for (const name of READER_OVERLAY_THEME_VARS) {
+  for (const name of READER_THEME_INLINE_VARS) {
     const value = style.getPropertyValue(name).trim();
     if (value !== '') overlay.style.setProperty(name, value);
+    else overlay.style.removeProperty(name);
   }
   const theme = host.dataset.readerTheme;
   if (theme !== undefined && theme !== '') overlay.dataset.readerTheme = theme;
@@ -1745,16 +1787,16 @@ export function adoptReaderOverlayTheme(overlay: HTMLElement, host: HTMLElement)
   overlay.style.lineHeight = '1.35';
   overlay.style.setProperty('--lightink-reader-font-scale', '1');
   overlay.style.setProperty('--lightink-reader-line-height', '1.35');
-  // Reader paper has no accent token; use ink so chips/focus are not editor brown.
-  const ink = overlay.style.getPropertyValue('--lightink-fg').trim() || style.color;
-  const elevated =
-    overlay.style.getPropertyValue('--lightink-bg-elevated').trim() ||
-    style.getPropertyValue('--lightink-bg-elevated').trim();
-  if (ink !== '') {
-    overlay.style.setProperty('--lightink-accent', ink);
-    overlay.style.setProperty('--lightink-accent-ink', ink);
+  // Non-book hosts (for instance, a preview) may provide only paper and ink.
+  if (!host.style.getPropertyValue('--lightink-accent')) {
+    const ink = overlay.style.getPropertyValue('--lightink-fg').trim() || style.color;
+    if (ink) {
+      overlay.style.setProperty('--lightink-accent', ink);
+      overlay.style.setProperty('--lightink-accent-ink', ink);
+    }
+    const elevated = overlay.style.getPropertyValue('--lightink-bg-elevated').trim();
+    if (elevated) overlay.style.setProperty('--lightink-accent-soft', elevated);
   }
-  if (elevated !== '') overlay.style.setProperty('--lightink-accent-soft', elevated);
 }
 
 /** Escape #lightink-editor-area overflow:hidden by mounting on document.body. */
@@ -1797,6 +1839,7 @@ export function positionReaderChromePanel(
     typeof window !== 'undefined' && Number.isFinite(window.innerHeight)
       ? window.innerHeight
       : hostBox.height;
+  panel.style.setProperty('--reader-panel-width', `${Math.max(160, hostBox.width - 16)}px`);
   const panelWidth = Math.min(panel.offsetWidth || 320, Math.max(160, hostBox.width - 16));
   const gap = 8;
   let left = Math.max(8, hostBox.left + 12);
@@ -1805,10 +1848,11 @@ export function positionReaderChromePanel(
   if (anchor !== null && typeof anchor.getBoundingClientRect === 'function') {
     const box = anchor.getBoundingClientRect();
     left = box.left;
-    top = box.bottom + gap;
+    const toolbar = anchor.closest?.('.lightink-reader-chrome-bar, .lightink-reader-comic-topbar');
+    top = Math.max(box.bottom, toolbar?.getBoundingClientRect().bottom ?? 0) + gap;
     arrow = Math.max(12, box.left + box.width / 2 - left);
   }
-  const maxLeft = Math.max(8, viewportWidth - panelWidth - 8);
+  const maxLeft = Math.max(8, Math.min(hostBox.right, viewportWidth) - panelWidth - 8);
   const maxTop = Math.max(8, viewportHeight - 24);
   const nextLeft = Math.min(Math.max(8, left), maxLeft);
   if (anchor !== null && typeof anchor.getBoundingClientRect === 'function') {
@@ -1818,6 +1862,7 @@ export function positionReaderChromePanel(
   panel.classList.add('lightink-reader-chrome-popover');
   panel.style.position = 'fixed';
   panel.style.top = `${Math.min(Math.max(8, top), maxTop)}px`;
+  panel.style.setProperty('--reader-panel-top', panel.style.top);
   panel.style.left = `${nextLeft}px`;
   panel.style.right = 'auto';
   panel.style.setProperty('--lightink-reader-popover-arrow', `${Math.round(arrow)}px`);
@@ -1918,7 +1963,7 @@ function closePinnedTouchSheet(sheet: HTMLElement): void {
   // 覆盖 class 的 transform+opacity 退场（opacity 无过渡直跳 0）（FB4）。
   sheet.style.removeProperty('transform');
   sheet.style.removeProperty('transition');
-  const closer = sheet.querySelector<HTMLElement>('.lightink-reader-sidebar-close');
+  const closer = sheet.querySelector<HTMLElement>('.lightink-reader-sidebar-close, .lightink-reader-panel-close');
   if (closer !== null) {
     closer.click();
     return;
@@ -1986,7 +2031,13 @@ export function pinFixedOverlay(
     overlay.style.left = `${Math.max(0, box.left)}px`;
     overlay.style.right = `${Math.max(0, viewport.innerWidth - box.right)}px`;
     overlay.classList.remove('is-touch-search-page');
-    if (keyboardOpen && overlay.classList.contains('lightink-reader-annotation-panel')) {
+    if (overlay.classList.contains('lightink-reader-assistant-panel')) {
+      // Keep the panel stationary as streaming replies and pending tool cards arrive.
+      overlay.style.top = keyboardOpen ? 'var(--lightink-safe-top, 0px)' : 'auto';
+      overlay.style.bottom = 'var(--lightink-keyboard-inset, 0px)';
+      overlay.style.height = keyboardOpen ? 'auto' : 'min(86dvh, calc(100dvh - var(--lightink-safe-top, 0px)))';
+      overlay.style.maxHeight = 'none';
+    } else if (keyboardOpen && overlay.classList.contains('lightink-reader-annotation-panel')) {
       // 标注/搜索全页窗口：键盘弹起只把底缘抬到键盘上方，顶缘仍贴视口顶，
       // 不能像底栏面板那样让出顶部 chrome（否则整页窗口会“下塌”露出阅读器顶栏）。
       overlay.style.top = '0px';
@@ -2163,7 +2214,7 @@ function discreteTrackIndex(track: HTMLElement, clientX: number, count: number):
     return 0;
   }
   const t = (clientX - rect.left) / rect.width;
-  return Math.max(0, Math.min(count - 1, Math.round(t * (count - 1))));
+  return Math.max(0, Math.min(count - 1, Math.floor(t * count)));
 }
 
 function previewDiscreteTrack(
@@ -2191,6 +2242,8 @@ function bindDiscreteTrackDrag(
     return;
   }
   let dragging = false;
+  const initialIndex = Array.from(track.querySelectorAll('.lightink-reader-type-tick'))
+    .findIndex((tick) => tick.classList.contains('is-active'));
   let lastIndex = -1;
   let activePointerId: number | null = null;
   const doc = track.ownerDocument;
@@ -2247,8 +2300,12 @@ function bindDiscreteTrackDrag(
     activePointerId = null;
     track.classList.remove('is-dragging');
     detachWindow();
-    previewAt(event.clientX);
     releaseCapture(pointerId);
+    if (event.type === 'pointercancel') {
+      previewDiscreteTrack(track, choices, initialIndex);
+      return;
+    }
+    previewAt(event.clientX);
     // apply() rebuilds the sheet; window listeners must already be gone.
     choices[lastIndex]?.apply();
   };

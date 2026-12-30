@@ -1,3 +1,4 @@
+import { createIcon } from '../../ui/icons.js';
 import type { ReaderViewContext } from './reader-context.js';
 import { alignText, capturePosition, type ReaderPosition } from './reader-position.js';
 
@@ -42,15 +43,18 @@ export function setupReaderHistory(ctx: ReaderViewContext) {
       button.type = 'button';
       button.dataset.history = key;
       button.title = `${label} · ${location(item)}`;
-      button.textContent = button.title;
+      button.setAttribute('aria-label', button.title);
+      const text = document.createElement('span');
+      text.textContent = button.title;
+      button.append(createIcon(document, 'arrowLeft'), text);
       button.addEventListener('click', (event) => {
         event.stopPropagation();
         travel(stack, key === 'back' ? forward : back);
       });
       controls?.append(button);
     };
-    append('back', back, zh() ? '← 回到原处' : '← Go back');
-    append('forward', forward, zh() ? '前进 →' : 'Forward →');
+    append('back', back, zh() ? '回到原处' : 'Go back');
+    append('forward', forward, zh() ? '前进' : 'Forward');
     footer.prepend(controls);
     if (focus) {
       (controls.querySelector<HTMLButtonElement>(`[data-history="${direction}"]`)

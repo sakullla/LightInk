@@ -1064,7 +1064,10 @@ describe('PDF page host CSS contract', () => {
 
     // 文件头裁剪声明的负例：这些官方区块不得回流。
     expect(css).not.toMatch(/annotationEditor/);
-    expect(css).not.toMatch(/annotationLayer/);
+    expect(css).toMatch(
+      /\.pdfViewer \.page > \.annotationLayer\s*\{[^}]*position:\s*absolute[^}]*top:\s*0[^}]*pointer-events:\s*none/,
+    );
+    expect(css).toMatch(/\.annotationLayer:not\(\.disabled\) section\s*\{[^}]*pointer-events:\s*auto/);
     expect(css).not.toMatch(/findbar/);
     expect(css).not.toMatch(/toolbar/);
     expect(css).not.toMatch(/print/);

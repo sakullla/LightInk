@@ -360,10 +360,15 @@ class FakeEl {
     return child;
   }
 
-  replaceChildren(...kids: FakeEl[]): void {
+  replaceChildren(...kids: (FakeEl | string)[]): void {
     for (const c of this.children) c.parentNode = null;
-    this.children = [...kids];
-    for (const c of kids) c.parentNode = this;
+    this.children = kids.map((child) => {
+      if (typeof child !== 'string') return child;
+      const text = new FakeEl('#text');
+      text.textContent = child;
+      return text;
+    });
+    for (const c of this.children) c.parentNode = this;
   }
 
   getBoundingClientRect(): {
@@ -690,6 +695,9 @@ describe('R4 code block wheel (T1)', () => {
     // SpyEl records any element that registers a 'wheel' listener.
     const wheelTargets: string[] = [];
     class SpyEl extends FakeEl {
+      get ownerDocument(): Document {
+        return spyDoc;
+      }
       addEventListener(type: string, fn: (...args: unknown[]) => void): void {
         if (type === 'wheel') wheelTargets.push(this.tagName);
         super.addEventListener(type, fn);
@@ -698,6 +706,7 @@ describe('R4 code block wheel (T1)', () => {
     const spyDoc = {
       body: new SpyEl('body'),
       createElement: (tag: string) => new SpyEl(tag),
+      createElementNS: (_ns: string, tag: string) => new SpyEl(tag),
       addEventListener: () => {},
       removeEventListener: () => {},
     } as unknown as Document;

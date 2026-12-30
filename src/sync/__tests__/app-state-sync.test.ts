@@ -75,6 +75,42 @@ function fakeRecords(initial: SyncRecord[] = []) {
 }
 
 describe('ApplicationStateSync', () => {
+  it('leaves open controls alone on no-op sync and refreshes only changed remote keys once', async () => {
+    const { storage } = makeStorage({ 'lightink.theme': 'dark' });
+    const fake = fakeRecords([record('dark', 1)]);
+    const onStorageApplied = vi.fn();
+    const onRecordsApplied = vi.fn();
+    const sync = new ApplicationStateSync({ storage, records: fake.client, onStorageApplied, onRecordsApplied });
+    sync.start();
+    sync.dispose();
+    await sync.syncNow();
+    expect(onStorageApplied).not.toHaveBeenCalled();
+    fake.records.push(record('en', 2, 'device-b', false, 'lightink.locale'));
+    await sync.syncNow();
+    await sync.syncNow();
+    expect(onStorageApplied).toHaveBeenCalledTimes(1);
+    expect(onStorageApplied).toHaveBeenCalledWith(fake.records, new Set(['lightink.locale']));
+    expect(onRecordsApplied).toHaveBeenCalledTimes(3);
+    fake.records.push(record(undefined, 3, 'device-b', true, 'lightink.locale'));
+    await sync.syncNow();
+    expect(storage.getItem('lightink.locale')).toBeNull();
+    expect(onStorageApplied).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a pending UI update if sync fails after applying the first batch', async () => {
+    const { storage } = makeStorage();
+    const fake = fakeRecords([record('dark', 1)]);
+    const onStorageApplied = vi.fn();
+    fake.client.run = vi.fn(fake.client.run).mockRejectedValueOnce(new Error('offline'));
+    const sync = new ApplicationStateSync({ storage, records: fake.client, onStorageApplied });
+    sync.start();
+    sync.dispose();
+    await expect(sync.syncNow()).rejects.toThrow('offline');
+    expect(storage.getItem('lightink.theme')).toBe('dark');
+    await sync.syncNow();
+    expect(onStorageApplied).toHaveBeenCalledWith(fake.records, new Set(['lightink.theme']));
+  });
+
   it('publishes whitelisted local values and applies the merged result', async () => {
     const { values, storage } = makeStorage({ 'lightink.theme': 'dark' });
     const fake = fakeRecords();

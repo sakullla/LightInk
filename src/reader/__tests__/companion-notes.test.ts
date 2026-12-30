@@ -263,6 +263,21 @@ describe('companion-notes (R9)', () => {
     expect(onStateChange).toHaveBeenLastCalledWith(true);
     expect(onViewportRefresh).toHaveBeenCalled();
 
+    const resizeWith = (key: string) => resizer.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+    );
+    resizeWith('Home');
+    expect(controller.getSplitRatio()).toBe(COMPANION_MIN_SPLIT_RATIO);
+    resizeWith('ArrowLeft');
+    expect(controller.getSplitRatio()).toBeCloseTo(0.30);
+    resizeWith('End');
+    expect(controller.getSplitRatio()).toBe(COMPANION_MAX_SPLIT_RATIO);
+    expect(resizer.getAttribute('aria-valuenow')).toBe('58');
+    resizeWith('Enter');
+    expect(controller.getSplitRatio()).toBe(COMPANION_DEFAULT_SPLIT_RATIO);
+    resizeWith('ArrowRight');
+    resizer.dispatchEvent(new MouseEvent('dblclick'));
+    expect(controller.getSplitRatio()).toBe(COMPANION_DEFAULT_SPLIT_RATIO);
     // User types draft in companion editor -> synced to TabManager tab
     liveEditor!.simulateUserEdit('# 读书笔记\n\n第一段思考');
     expect(tabs[0]?.markdown).toBe('# 读书笔记\n\n第一段思考');
@@ -312,6 +327,11 @@ describe('companion-notes (R9)', () => {
       controller.setReaderThemeTone(tone);
       expect(pane.dataset.companionTone).toBe(tone);
       expect(resizer.dataset.companionTone).toBe(tone);
+      expect(pane.dataset.readerTheme).toBe(tone);
+      expect(pane.style.getPropertyValue('--lightink-bg')).not.toBe('');
+      expect(resizer.style.getPropertyValue('--lightink-accent')).toBe(
+        pane.style.getPropertyValue('--lightink-accent'),
+      );
     }
 
     await controller.destroy();

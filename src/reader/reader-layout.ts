@@ -198,7 +198,7 @@ export function readerTextMeasurePx(measureRem: number, fontPx: number): number 
 }
 
 function readerFacingGapPx(fontPx: number): number {
-  return Math.max(32, Math.round(fontPx * 2));
+  return Math.max(42, Math.round(fontPx * 1.5) * 2);
 }
 
 export function readerPageSpread(

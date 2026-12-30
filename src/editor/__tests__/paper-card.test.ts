@@ -1,7 +1,7 @@
 /**
  * 纸卡模式（纸墨工作室 §3.10）偏好逻辑测试（headless）。
  *
- * 覆盖：默认开、显式 false 关闭、损坏值回退默认、隐私模式存储异常吞错、
+ * 覆盖：默认关、显式 true 开启、损坏值回退默认、隐私模式存储异常吞错、
  * 宿主类开关往返、save 与 resolve 的往返。
  */
 import { describe, expect, it } from 'vitest';
@@ -58,12 +58,12 @@ function fakeElement(): HTMLElement {
 }
 
 describe('resolvePaperCardEnabled', () => {
-  it('缺省/键缺失时返回默认（开）', () => {
-    expect(PAPER_CARD_DEFAULT).toBe(true);
-    expect(resolvePaperCardEnabled(undefined)).toBe(true);
-    expect(resolvePaperCardEnabled(null)).toBe(true);
-    expect(resolvePaperCardEnabled(memoryStorage())).toBe(true);
-    expect(resolvePaperCardEnabled(memoryStorage({ [PAPER_CARD_STORAGE_KEY]: '' }))).toBe(true);
+  it('缺省/键缺失时返回默认（关）', () => {
+    expect(PAPER_CARD_DEFAULT).toBe(false);
+    expect(resolvePaperCardEnabled(undefined)).toBe(false);
+    expect(resolvePaperCardEnabled(null)).toBe(false);
+    expect(resolvePaperCardEnabled(memoryStorage())).toBe(false);
+    expect(resolvePaperCardEnabled(memoryStorage({ [PAPER_CARD_STORAGE_KEY]: '' }))).toBe(false);
   });
 
   it('显式 false / "false" / "0" 关闭，true / "true" / "1" 开启', () => {
@@ -74,14 +74,14 @@ describe('resolvePaperCardEnabled', () => {
   });
 
   it('损坏值回退默认；存储抛错吞错回退默认', () => {
-    expect(resolvePaperCardEnabled(memoryStorage({ [PAPER_CARD_STORAGE_KEY]: 'banana' }))).toBe(true);
+    expect(resolvePaperCardEnabled(memoryStorage({ [PAPER_CARD_STORAGE_KEY]: 'banana' }))).toBe(false);
     const throwing = {
       getItem: () => {
         throw new Error('privacy mode');
       },
       setItem: () => undefined,
     };
-    expect(resolvePaperCardEnabled(throwing)).toBe(true);
+    expect(resolvePaperCardEnabled(throwing)).toBe(false);
   });
 });
 

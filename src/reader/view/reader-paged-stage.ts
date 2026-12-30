@@ -436,6 +436,13 @@ export function setupReaderPagedStage(ctx: ReaderViewContext): ReaderPagedStageS
     ctx.pageHost = staged.host;
     ctx.chrome.watchPageChrome();
     if (staged.cbz !== null) {
+      const title = staged.host.querySelector<HTMLElement>('.lightink-reader-comic-title-text');
+      if (title) {
+        if (!title.textContent) {
+          title.textContent = ctx.loadedTitle.replace(/\.(?:cbz|cbr|cb7|zip|rar|7z)$/i, '');
+        }
+        title.title = title.textContent;
+      }
       ctx.chrome.closeChromePanel();
       ctx.readerChrome?.dismiss();
     }

@@ -10,6 +10,7 @@ import { labelModal, mountModalFocus } from './modal-focus.js';
 export interface LinkDialogValues {
   readonly text: string;
   readonly href: string;
+  readonly remove?: true;
 }
 
 export interface LinkDialogLabels {
@@ -17,6 +18,8 @@ export interface LinkDialogLabels {
   readonly textPlaceholder?: string;
   readonly href?: string;
   readonly hrefPlaceholder?: string;
+  readonly hrefRequired?: string;
+  readonly remove?: string;
   readonly cancel?: string;
 }
 
@@ -50,7 +53,6 @@ export function showLinkDialog(
     const settle = (value: LinkDialogResult): void => {
       if (settled) return;
       settled = true;
-      doc.removeEventListener('keydown', onKey, true);
       releaseModal();
       resolve(value);
     };
@@ -94,6 +96,17 @@ export function showLinkDialog(
       placeholder: L.hrefPlaceholder ?? 'https://… or relative/path.md',
       value: spec.initialHref ?? '',
     });
+    textField.input.enterKeyHint = 'next';
+    hrefField.input.enterKeyHint = 'done';
+    hrefField.input.inputMode = 'url';
+    hrefField.input.autocapitalize = 'none';
+    hrefField.input.setAttribute('aria-required', 'true');
+    const error = doc.createElement('div');
+    error.id = 'lightink-link-href-error';
+    error.className = 'lightink-link-dialog-error';
+    error.setAttribute('role', 'alert');
+    hrefField.input.setAttribute('aria-describedby', error.id);
+    hrefField.wrap.appendChild(error);
     form.append(textField.wrap, hrefField.wrap);
 
     const actions = doc.createElement('div');
@@ -112,31 +125,39 @@ export function showLinkDialog(
     okBtn.addEventListener('click', () => {
       const href = hrefField.input.value.trim();
       if (!isNonEmpty(href)) {
+        hrefField.input.setAttribute('aria-invalid', 'true');
+        error.textContent = L.hrefRequired ?? 'Enter a URL or a relative path.';
         hrefField.input.focus();
-        hrefField.wrap.classList.add('is-invalid');
         return;
       }
       const text = textField.input.value.trim() || href;
       settle({ text, href });
     });
 
+    if (spec.initialHref && L.remove) {
+      const remove = doc.createElement('button');
+      remove.type = 'button';
+      remove.className = 'lightink-modal-btn lightink-link-remove';
+      remove.textContent = L.remove;
+      remove.addEventListener('click', () => settle({
+        text: spec.initialText ?? '', href: '', remove: true,
+      }));
+      actions.appendChild(remove);
+    }
     actions.append(cancelBtn, okBtn);
     dialog.append(head, form, actions);
     overlay.appendChild(dialog);
 
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Enter' && !(event.target instanceof HTMLTextAreaElement)) {
-        // Confirm from either field.
-        if (
-          event.target === textField.input ||
-          event.target === hrefField.input ||
-          event.target === okBtn
-        ) {
-          event.preventDefault();
-          okBtn.click();
-        }
+    form.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (event.target === textField.input && !isNonEmpty(hrefField.input.value)) {
+        hrefField.input.focus();
+        return;
       }
-    };
+      okBtn.click();
+    });
 
     overlay.addEventListener('pointerdown', (event) => {
       if (event.target === overlay) {
@@ -144,10 +165,10 @@ export function showLinkDialog(
       }
     });
     hrefField.input.addEventListener('input', () => {
-      hrefField.wrap.classList.remove('is-invalid');
+      hrefField.input.removeAttribute('aria-invalid');
+      error.textContent = '';
     });
 
-    doc.addEventListener('keydown', onKey, true);
     const initialText = (spec.initialText ?? '').trim();
     const initialFocus = initialText === '' ? textField.input : hrefField.input;
     releaseModal = mountModalFocus(doc, overlay, dialog, {
@@ -179,7 +200,6 @@ export function showOpenLinkConfirm(
     const settle = (ok: boolean): void => {
       if (settled) return;
       settled = true;
-      doc.removeEventListener('keydown', onKey, true);
       releaseModal();
       resolve(ok);
     };
@@ -214,6 +234,9 @@ export function showOpenLinkConfirm(
     target.className = 'lightink-link-dialog-target';
     target.textContent = href;
     target.setAttribute('title', href);
+    target.dir = 'ltr';
+    target.id = message.id + '-target';
+    dialog.setAttribute('aria-describedby', message.id + ' ' + target.id);
 
     const actions = doc.createElement('div');
     actions.className = 'lightink-modal-actions';
@@ -234,16 +257,18 @@ export function showOpenLinkConfirm(
     dialog.append(head, message, target, actions);
     overlay.appendChild(dialog);
 
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) {
+    dialog.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.defaultPrevented) return;
+      if (event.isComposing || event.keyCode === 229 || event.repeat) {
+        event.preventDefault();
+      } else if (event.target === dialog) {
         event.preventDefault();
         settle(true);
       }
-    };
+    });
     overlay.addEventListener('pointerdown', (event) => {
       if (event.target === overlay) settle(false);
     });
-    doc.addEventListener('keydown', onKey, true);
     releaseModal = mountModalFocus(doc, overlay, dialog, {
       initialFocus: okBtn,
       onEscape: () => settle(false),

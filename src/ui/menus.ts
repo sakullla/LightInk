@@ -13,6 +13,8 @@
  */
 
 import { isImeComposing } from './shortcuts.js';
+import { createIcon } from './icons.js';
+import { fitMenuFlyout, fitMenuPanel, menuFlyoutSide, menuIcons } from './menu-layout.js';
 
 export interface MenuItem {
   id: string;
@@ -88,11 +90,15 @@ export interface MenuBar {
 }
 
 let nextMenuBarId = 0;
+const toggleItems = new Set([
+  'file-autosave', 'view-paper-card', 'view-word-count', 'view-source-mode', 'ann-bookmark', 'ann-sidebar',
+]);
 
 export function createMenuBar(spec: MenuBarSpec, doc: Document = document): MenuBar {
   const element = doc.createElement('div');
   element.className = 'lightink-menu-bar';
   element.setAttribute('role', 'menubar');
+  const viewport = doc.defaultView;
   let menus = [...spec.menus];
   let loadingLabel: string | (() => string) = spec.loadingLabel ?? 'Loading…';
   let overflowLabel: string | (() => string) = spec.overflowLabel ?? 'More';
@@ -129,6 +135,9 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
     itemId: string;
     el: HTMLDivElement;
     trigger: HTMLButtonElement;
+    panel: HTMLDivElement;
+    side: 'left' | 'right' | 'inline';
+    scrollTop: number;
   } | null = null;
   const idPrefix = `lightink-menu-${nextMenuBarId++}`;
 
@@ -175,9 +184,57 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
   };
 
   function closeFlyout(): void {
-    openFlyout?.trigger.setAttribute('aria-expanded', 'false');
-    openFlyout?.el.remove();
+    if (!openFlyout) return;
+    const { trigger, el, panel, side, scrollTop } = openFlyout;
     openFlyout = null;
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.removeAttribute?.('aria-controls');
+    el.remove();
+    if (side === 'inline') {
+      delete panel.dataset.nested;
+      panel.style.width = '';
+      panel.scrollTop = scrollTop;
+    }
+  }
+
+  function placeFlyout(): void {
+    if (!openFlyout || !viewport) return;
+    const { panel, trigger, el, side } = openFlyout;
+    if (side === 'inline') return;
+    const bounds = panel.getBoundingClientRect();
+    const rect = trigger.getBoundingClientRect();
+    if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) {
+      closeFlyout();
+      return;
+    }
+    fitMenuFlyout(el, panel, trigger, viewport, side);
+  }
+
+  function showCategories(id: string): void {
+    openMenu('overflow');
+    const button = itemButtons.get(`overflow-${id}`);
+    if (button) focusButton(button);
+  }
+
+  function backButton(label: string, goBack: () => void): HTMLButtonElement {
+    const button = doc.createElement('button');
+    button.className = 'lightink-menu-back';
+    button.type = 'button';
+    button.setAttribute('role', 'menuitem');
+    button.tabIndex = -1;
+    button.textContent = label;
+    button.addEventListener('click', goBack);
+    button.addEventListener('keydown', (event) => {
+      if (isImeComposing(event)) return;
+      if (event.key === 'ArrowLeft' || event.key === 'Escape') {
+        event.preventDefault();
+        goBack();
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (button.parentElement) focusMenuEdge(button.parentElement, event.key === 'ArrowDown' ? 'first' : 'last');
+      }
+    });
+    return button;
   }
 
   function notifyOpenChange(next: string | null): void {
@@ -208,11 +265,37 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
     if (panel !== undefined) {
       refreshMenu(menuId);
       panel.hidden = false;
+      panel.scrollTop = 0;
+      const viaOverflow = menuId !== 'overflow' && element.dataset.fit === 'compact';
+      const back = panel.querySelector?.<HTMLButtonElement>('.lightink-menu-back');
+      if (back) back.hidden = !viaOverflow;
+      if (viaOverflow) {
+        returnFocusTriggerId = 'overflow';
+        triggers.get('overflow')?.setAttribute('aria-expanded', 'true');
+      } else if (menuId === 'overflow') {
+        returnFocusTriggerId = null;
+      }
+      if (viewport) fitMenuPanel(panel, viewport);
       triggers.get(menuId)?.setAttribute('aria-expanded', 'true');
       notifyOpenChange(menuId);
       if (focus !== undefined) focusMenuEdge(panel, focus);
     } else {
       notifyOpenChange(null);
+    }
+  }
+
+  function writeLabel(btn: HTMLButtonElement, label: HTMLElement, item: MenuItem): void {
+    const text = resolveMenuLabel(item.label);
+    const choice = (item.id.startsWith('view-theme-') && item.id !== 'view-theme-toggle') ||
+      item.id.startsWith('view-layout-') || item.id === 'view-select-custom-theme' ||
+      /^view-reader-(?:font|measure|line-height)-/.test(item.id);
+    const toggle = toggleItems.has(item.id);
+    const checked = (choice || toggle) && text.startsWith('✓ ');
+    label.textContent = checked ? text.slice(2) : text;
+    btn.dataset.checked = String(checked);
+    if (choice || toggle) {
+      btn.setAttribute('role', choice ? 'menuitemradio' : 'menuitemcheckbox');
+      btn.setAttribute('aria-checked', String(checked));
     }
   }
 
@@ -230,7 +313,7 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
     const labelEl =
       children.find((child) => child.classList?.contains('lightink-menu-item-label')) ?? null;
     if (labelEl !== null) {
-      labelEl.textContent = resolveMenuLabel(item.label);
+      writeLabel(btn, labelEl, item);
     }
   }
 
@@ -263,6 +346,10 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
       btn.setAttribute('title', item.title);
     }
 
+    const icon = menuIcons[item.id];
+    if (icon && typeof doc.createElementNS === 'function') {
+      btn.appendChild(createIcon(doc, icon, 'lightink-menu-icon'));
+    }
     const hasDescription =
       item.description !== undefined && item.description !== '';
     if (hasDescription) {
@@ -271,7 +358,7 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
       textCol.className = 'lightink-menu-item-text';
       const label = doc.createElement('span');
       label.className = 'lightink-menu-item-label';
-      label.textContent = resolveMenuLabel(item.label);
+      writeLabel(btn, label, item);
       const desc = doc.createElement('span');
       desc.className = 'lightink-menu-item-description';
       desc.textContent = item.description ?? '';
@@ -280,24 +367,26 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
     } else {
       const label = doc.createElement('span');
       label.className = 'lightink-menu-item-label';
-      label.textContent = resolveMenuLabel(item.label);
+      writeLabel(btn, label, item);
       btn.appendChild(label);
     }
 
-    const hintText = item.hint ?? item.shortcut;
+    // Explanations belong in the tooltip. Keep the right column for shortcuts.
+    if (item.hint && !item.title) btn.title = item.hint;
+    const hintText = item.shortcut;
     if (hintText !== undefined && hintText !== '') {
       const hint = doc.createElement('span');
       hint.className = 'lightink-menu-item-hint';
       hint.textContent = hintText;
       btn.appendChild(hint);
     }
-    if (item.submenu !== undefined) {
+    if (item.submenu !== undefined || item.id.startsWith('overflow-')) {
       btn.classList.add('lightink-menu-item--sub');
       btn.setAttribute('aria-haspopup', 'menu');
       btn.setAttribute('aria-expanded', 'false');
       const arrow = doc.createElement('span');
       arrow.className = 'lightink-menu-item-sub-arrow';
-      arrow.textContent = '▸';
+      arrow.setAttribute('aria-hidden', 'true');
       btn.appendChild(arrow);
     }
     if (item.enabled !== undefined) {
@@ -311,8 +400,11 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
         if (btn.disabled) {
           return;
         }
-        item.action();
+        const opener = triggers.get(returnFocusTriggerId ?? openMenuId ?? '');
         onAction();
+        // Let modal focus restoration target a visible trigger, including the compact menu.
+        if (opener && !item.id.startsWith('overflow-')) focusButton(opener);
+        item.action();
       });
     }
     return btn;
@@ -324,8 +416,12 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
     btn: HTMLButtonElement,
     panel: HTMLDivElement,
     focusFirst = false,
+    hover = false,
   ): void {
     if (item.submenu === undefined) return;
+    const side = viewport ? menuFlyoutSide(panel.getBoundingClientRect(), viewport.innerWidth) : 'right';
+    if (hover && (side === 'inline' || viewport?.matchMedia?.('(hover: none)').matches)) return;
+    if (openFlyout?.trigger === btn && hover) return;
     closeFlyout();
     const flyout = doc.createElement('div');
     flyout.className = 'lightink-menu-flyout';
@@ -333,8 +429,19 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
     flyout.setAttribute('role', 'menu');
     btn.setAttribute('aria-controls', flyout.id);
     btn.setAttribute('aria-expanded', 'true');
-    flyout.style.top = `${btn.offsetTop}px`;
-    flyout.style.left = '100%';
+    const scrollTop = panel.scrollTop;
+    const title = resolveMenuLabel(item.label);
+    flyout.setAttribute('aria-label', title);
+    flyout.dataset.side = side;
+    const back = side === 'inline' ? backButton(title, () => {
+      closeFlyout();
+      focusButton(btn);
+    }) : null;
+    if (back) {
+      panel.style.width = `${panel.getBoundingClientRect().width}px`;
+      panel.dataset.nested = 'true';
+      flyout.appendChild(back);
+    }
     const loading = createItemButton(
       {
         id: `${item.id}-loading`,
@@ -345,13 +452,16 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
       () => undefined,
     );
     flyout.appendChild(loading);
-    openFlyout = { itemId: item.id, el: flyout, trigger: btn };
+    openFlyout = { itemId: item.id, el: flyout, trigger: btn, panel, side, scrollTop };
     panel.appendChild(flyout);
+    if (back) panel.scrollTop = 0;
+    placeFlyout();
 
     void Promise.resolve(item.submenu()).then((items) => {
       // 加载期间浮层已被关闭/切换 → 丢弃。
       if (openFlyout === null || openFlyout.el !== flyout) return;
       flyout.replaceChildren(
+        ...(back ? [back] : []),
         ...items.map((sub) => {
           if (sub.separator === true) {
             const sep = doc.createElement('hr');
@@ -366,15 +476,11 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
           return subButton;
         }),
       );
-      // 视口右缘放不下时翻到面板左侧。
-      const rect = flyout.getBoundingClientRect();
-      const viewportWidth =
-        typeof window === 'undefined' ? Number.POSITIVE_INFINITY : window.innerWidth;
-      if (rect.right > viewportWidth) {
-        flyout.style.left = 'auto';
-        flyout.style.right = '100%';
+      placeFlyout();
+      if (focusFirst || back) {
+        if (directMenuButtons(flyout).length) focusMenuEdge(flyout, 'first');
+        else back?.focus();
       }
-      if (focusFirst) focusMenuEdge(flyout, 'first');
     });
   }
 
@@ -440,10 +546,18 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
     if (isImeComposing(event)) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
+      closeFlyout();
       moveMenuFocus(panel, button, event.key === 'ArrowDown' ? 1 : -1);
     } else if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault();
+      closeFlyout();
       focusMenuEdge(panel, event.key === 'Home' ? 'first' : 'last');
+    } else if (event.key === 'ArrowRight' && menu.id === 'overflow') {
+      event.preventDefault();
+      button.click();
+    } else if (event.key === 'ArrowLeft' && returnFocusTriggerId === 'overflow') {
+      event.preventDefault();
+      showCategories(menu.id);
     } else if (event.key === 'ArrowRight' && item.submenu !== undefined) {
       event.preventDefault();
       openSubmenu(item, button, panel, true);
@@ -533,6 +647,7 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
         const label = resolveMenuLabel(overflowLabel);
         trigger.setAttribute('aria-label', label);
         trigger.setAttribute('title', label);
+        if (typeof doc.createElementNS === 'function') trigger.replaceChildren(createIcon(doc, 'menu'));
       }
       trigger.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -563,6 +678,9 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
       panel.setAttribute('aria-labelledby', trigger.id);
       trigger.setAttribute('aria-controls', panel.id);
       panel.hidden = true;
+      panel.addEventListener('scroll', () => {
+        if (openFlyout?.panel === panel) placeFlyout();
+      });
       for (const item of menu.items) {
         if (item.separator === true) {
           const sep = doc.createElement('hr');
@@ -578,7 +696,7 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
         if (item.submenu !== undefined) {
           btn.addEventListener('mouseenter', () => {
             refreshItemEnabled(item);
-            if (!btn.disabled) openSubmenu(item, btn, panel);
+            if (!btn.disabled) openSubmenu(item, btn, panel, false, true);
           });
           btn.addEventListener('click', (event) => {
             event.stopPropagation();
@@ -591,6 +709,11 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
         panel.appendChild(btn);
         itemButtons.set(item.id, btn);
         refreshItemEnabled(item);
+      }
+      if (!isOverflow && typeof panel.prepend === 'function') {
+        const back = backButton(resolveMenuLabel(menu.label), () => showCategories(menu.id));
+        back.hidden = true;
+        panel.prepend(back);
       }
       panels.set(menu.id, panel);
       triggers.set(menu.id, trigger);
@@ -623,6 +746,18 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
       if (trigger !== undefined) focusButton(trigger);
     }
   };
+  const onResize = (): void => {
+    if (!openMenuId || !viewport) return;
+    const panel = panels.get(openMenuId);
+    if (!panel) return;
+    const button = openFlyout?.trigger;
+    if (button) {
+      closeFlyout();
+      focusButton(button);
+    }
+    fitMenuPanel(panel, viewport);
+  };
+  viewport?.addEventListener('resize', onResize);
   doc.addEventListener('pointerdown', onPointerDown);
   doc.addEventListener('keydown', onKeyDown);
 
@@ -639,6 +774,7 @@ export function createMenuBar(spec: MenuBarSpec, doc: Document = document): Menu
       }
       return () => {
         observer?.disconnect();
+        viewport?.removeEventListener('resize', onResize);
         doc.removeEventListener?.('pointerdown', onPointerDown);
         doc.removeEventListener?.('keydown', onKeyDown);
       };

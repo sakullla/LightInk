@@ -21,6 +21,7 @@ import {
   clearDialogSurfaceTheme,
   inferDialogThemeHost,
 } from './confirm-dialog.js';
+import { createIcon, type IconName } from './icons.js';
 import { labelModal, mountModalFocus } from './modal-focus.js';
 import { hasActiveModalOverlay, isImeComposing } from './shortcuts.js';
 import type { WorkspaceSurface } from './workspace-mode.js';
@@ -111,6 +112,7 @@ export interface CommandPaletteLabels {
   readonly empty: string;
   readonly loading: string;
   readonly hint: string;
+  readonly commandFilter?: string;
   readonly closeLabel: string;
   readonly categories: Readonly<Record<CommandPaletteCategory, string>>;
 }
@@ -589,6 +591,39 @@ function syncPaletteTheme(doc: Document, overlay: HTMLElement): void {
   }
 }
 
+const COMMAND_ICONS: Readonly<Record<string, IconName>> = {
+  'go-shelf': 'library',
+  'go-editor': 'edit',
+  'open-manage': 'settings',
+  'check-updates': 'refresh',
+  'toggle-companion': 'sidebar',
+  'import-books': 'download',
+  'new-doc': 'plus',
+  'open-file': 'folder',
+  'open-sync': 'cloud',
+  'open-assistant': 'sparkles',
+  'toggle-theme': 'sun',
+  'toggle-layout': 'book',
+  'toggle-outline': 'list',
+  'focus-writing': 'focus',
+  'toggle-source-mode': 'code',
+  'toggle-status-bar': 'menu',
+  'toggle-fullscreen': 'unfocus',
+  'open-cheatsheet': 'command',
+  'open-help-guide': 'book',
+  'open-onboarding': 'library',
+  'open-about': 'info',
+  'switch-locale': 'rotate',
+};
+
+function paletteIcon(item: CommandPaletteItem): IconName {
+  if (item.category === 'tabs') return 'document';
+  if (item.category === 'books') return 'book';
+  if (item.category === 'recents') return 'history';
+  if (item.id.includes('theme-')) return 'sun';
+  return COMMAND_ICONS[item.id.replace(/^cmd:/, '')] ?? 'command';
+}
+
 export function createCommandPalette(options: CommandPaletteOptions): CommandPaletteHandle {
   const doc = options.doc ?? document;
   const instanceId = nextPaletteInstanceId++;
@@ -622,11 +657,18 @@ export function createCommandPalette(options: CommandPaletteOptions): CommandPal
   const modePrefix = doc.createElement('span');
   modePrefix.className = 'lightink-palette-prefix';
   modePrefix.setAttribute('aria-hidden', 'true');
+  modePrefix.append(createIcon(doc, 'search'), createIcon(doc, 'command'));
+
+  const commands = doc.createElement('button');
+  commands.type = 'button';
+  commands.className = 'lightink-palette-commands';
 
   const input = doc.createElement('input');
   input.type = 'text';
   input.className = 'lightink-palette-input';
   input.autocomplete = 'off';
+  input.autocapitalize = 'off';
+  input.enterKeyHint = 'go';
   input.spellcheck = false;
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-expanded', 'true');
@@ -636,9 +678,9 @@ export function createCommandPalette(options: CommandPaletteOptions): CommandPal
   const closeBtn = doc.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'lightink-palette-close';
-  closeBtn.textContent = '×';
+  closeBtn.append(createIcon(doc, 'close'));
 
-  header.append(modePrefix, input, closeBtn);
+  header.append(modePrefix, input, commands, closeBtn);
 
   const list = doc.createElement('div');
   list.className = 'lightink-palette-list';
@@ -694,9 +736,22 @@ export function createCommandPalette(options: CommandPaletteOptions): CommandPal
     input.setAttribute('aria-label', srTitle.textContent);
     closeBtn.setAttribute('aria-label', labels.closeLabel);
     closeBtn.title = labels.closeLabel;
-    modePrefix.textContent = effectiveMode === 'commands' ? '>' : '⌘';
+    commands.textContent = labels.commandFilter ?? labels.categories.commands;
+    commands.setAttribute('aria-pressed', String(effectiveMode === 'commands'));
+    commands.title = effectiveMode === 'commands' ? labels.quickTitle : labels.title;
     dialog.dataset.paletteMode = effectiveMode;
-    footer.textContent = labels.hint;
+    if (footer.dataset.hint !== labels.hint) {
+      footer.dataset.hint = labels.hint;
+      const hints = labels.hint.split('·').map((hint) => {
+        const el = doc.createElement('span');
+        const [key, ...description] = hint.trim().split(/\s+/);
+        const kbd = doc.createElement('kbd');
+        kbd.textContent = key ?? '';
+        el.append(kbd, description.join(' '));
+        return el;
+      });
+      footer.replaceChildren(...hints);
+    }
   }
 
   function renderResults(): void {
@@ -710,6 +765,7 @@ export function createCommandPalette(options: CommandPaletteOptions): CommandPal
     flatItems = filtered.flatItems;
     optionElements = [];
     list.replaceChildren();
+    list.scrollTop = 0;
 
     if (loading && flatItems.length === 0) {
       const status = doc.createElement('div');
@@ -742,6 +798,7 @@ export function createCommandPalette(options: CommandPaletteOptions): CommandPal
       const groupEl = doc.createElement('div');
       groupEl.className = 'lightink-palette-group';
       groupEl.setAttribute('role', 'group');
+      groupEl.setAttribute('aria-label', labels.categories[group.category]);
       const heading = doc.createElement('div');
       heading.className = 'lightink-palette-group-label';
       heading.textContent = labels.categories[group.category];
@@ -757,6 +814,7 @@ export function createCommandPalette(options: CommandPaletteOptions): CommandPal
         btn.dataset.paletteItemId = ranked.item.id;
         btn.dataset.paletteCategory = ranked.item.category;
         btn.tabIndex = -1;
+        btn.append(createIcon(doc, paletteIcon(ranked.item), 'lightink-palette-item-icon'));
 
         const main = doc.createElement('span');
         main.className = 'lightink-palette-item-main';
@@ -791,8 +849,9 @@ export function createCommandPalette(options: CommandPaletteOptions): CommandPal
           btn.appendChild(meta);
         }
 
-        btn.addEventListener('mouseenter', () => {
-          if (activeIndex !== optionIndex) {
+        // Layout, scrolling and re-rendering can all cause mouseenter under a parked cursor.
+        btn.addEventListener('pointermove', (event) => {
+          if (event.pointerType !== 'touch' && activeIndex !== optionIndex) {
             activeIndex = optionIndex;
             syncActiveOption(false);
           }
@@ -823,7 +882,17 @@ export function createCommandPalette(options: CommandPaletteOptions): CommandPal
 
   const onDialogKeyDown = (event: KeyboardEvent): void => {
     if (!openState) return;
-    if (isImeComposing(event)) return;
+    if (isImeComposing(event) || event.target === commands || event.target === closeBtn) return;
+    if (event.key === 'PageDown' || event.key === 'PageUp') {
+      if (!flatItems.length) return;
+      const height = optionElements[activeIndex]?.offsetHeight || 44;
+      const offset = Math.max(1, Math.floor(list.clientHeight / height) - 1);
+      event.preventDefault();
+      activeIndex = Math.max(0, Math.min(flatItems.length - 1,
+        activeIndex + (event.key === 'PageDown' ? offset : -offset)));
+      syncActiveOption(true);
+      return;
+    }
     if (event.key === 'ArrowDown') {
       if (flatItems.length === 0) return;
       event.preventDefault();
@@ -853,8 +922,6 @@ export function createCommandPalette(options: CommandPaletteOptions): CommandPal
       return;
     }
     if (event.key === 'Enter') {
-      const target = event.target as HTMLElement | null;
-      if (target === closeBtn) return;
       if (flatItems.length === 0) return;
       const chosen = flatItems[activeIndex];
       if (chosen === undefined) return;
@@ -868,6 +935,14 @@ export function createCommandPalette(options: CommandPaletteOptions): CommandPal
     renderResults();
   });
   dialog.addEventListener('keydown', onDialogKeyDown);
+  commands.addEventListener('click', () => {
+    const { effectiveMode, query } = parsePaletteQuery(input.value, baseMode);
+    input.value = query;
+    activeIndex = 0;
+    const nextMode = effectiveMode === 'commands' ? 'quick' : 'commands';
+    if (baseMode === nextMode) renderResults();
+    open(nextMode);
+  });
   closeBtn.addEventListener('click', () => close());
   overlay.addEventListener('pointerdown', (event) => {
     if (event.target === overlay) {
@@ -915,6 +990,7 @@ export function createCommandPalette(options: CommandPaletteOptions): CommandPal
       if (baseMode !== mode) {
         baseMode = mode;
         activeIndex = 0;
+        loadedItems = [];
         openGeneration += 1;
         loadItemsForOpen(mode, openGeneration);
       }

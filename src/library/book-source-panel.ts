@@ -1,3 +1,5 @@
+import { createIcon } from '../ui/icons.js';
+import { containTabKey } from '../ui/modal-focus.js';
 import type {
   BookSource,
   BookSourceBuiltin,
@@ -339,12 +341,13 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
   const header = doc.createElement('div');
   header.className = 'lightink-library-book-sources-header';
   const titleEl = doc.createElement('h2');
-  const closeButton = createButton(doc, '×', 'lightink-library-icon-button');
+  const closeButton = createButton(doc, '', 'lightink-library-icon-button');
+  closeButton.append(createIcon(doc, 'close'));
   header.append(titleEl, closeButton);
 
   const toolbar = doc.createElement('div');
   toolbar.className = 'lightink-library-book-sources-toolbar';
-  const addButton = createButton(doc, '');
+  const addButton = createButton(doc, '', 'lightink-library-primary');
   const importButton = createButton(doc, '');
   const exportButton = createButton(doc, '');
   toolbar.append(addButton, importButton, exportButton);
@@ -376,6 +379,7 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
   editor.hidden = true;
   const editorTitle = doc.createElement('h3');
   const editorName = doc.createElement('input');
+  editorName.type = 'text';
   editorName.name = 'sourceName';
   editorName.maxLength = 120;
   const editorNameField = createLabeledField(doc, '', editorName);
@@ -517,6 +521,8 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
   let sources: BookSource[] = [];
   let builtins: BookSourceBuiltin[] = [];
   let mode: PanelMode = { kind: 'idle' };
+  let searchSequence = 0;
+  let detailOrigin: HTMLElement | null = null;
   let editingSourceId: string | undefined;
   // 对齐 modal-focus 先例：show 前记录焦点，hide 后还给触发入口。
   let restoreFocus: HTMLElement | null = null;
@@ -592,10 +598,12 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
       name.type = 'button';
       name.className = 'lightink-library-book-source-name';
       name.textContent = source.title;
+      name.title = source.title;
       name.addEventListener('click', () => openEditor(source));
       const host = doc.createElement('span');
       host.className = 'lightink-library-book-source-host';
       host.textContent = sourceHost(source);
+      host.title = host.textContent;
       const actions = doc.createElement('div');
       actions.className = 'lightink-library-book-source-row-actions';
       const edit = createButton(doc, l.edit);
@@ -607,7 +615,7 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
       const remove = createButton(doc, l.remove, 'lightink-library-danger');
       remove.addEventListener('click', () => void removeSource(source));
       actions.append(edit, check, search, remove);
-      row.append(toggleLabel, name, host, actions);
+      row.append(name, host, toggleLabel, actions);
       sourceList.appendChild(row);
     }
   }
@@ -615,6 +623,8 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
   function renderBuiltins(): void {
     const l = labels();
     builtinList.replaceChildren();
+    builtinsHeading.hidden = builtins.length === 0;
+    builtinList.hidden = builtinsHeading.hidden;
     for (const builtin of builtins) {
       const row = doc.createElement('div');
       row.className = 'lightink-library-book-source-builtin';
@@ -624,6 +634,7 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
       name.textContent = builtin.title;
       const host = doc.createElement('span');
       host.textContent = `${builtin.url} · ${builtin.license}`;
+      host.title = host.textContent;
       info.append(name, host);
       const add = createButton(doc, l.addBuiltin);
       add.addEventListener('click', () => void addBuiltin(builtin));
@@ -634,6 +645,7 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
 
   function renderDetail(): void {
     const l = labels();
+    dialog.dataset.mode = mode.kind;
     hint.hidden = mode.kind !== 'idle';
     hint.textContent = l.hint;
     editor.hidden = mode.kind !== 'edit';
@@ -656,9 +668,9 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
     closeButton.title = l.close;
     closeButton.setAttribute('aria-label', l.close);
     dialog.setAttribute('aria-label', l.title);
-    addButton.textContent = l.add;
-    importButton.textContent = l.import;
-    exportButton.textContent = l.export;
+    addButton.replaceChildren(createIcon(doc, 'plus'), l.add);
+    importButton.replaceChildren(createIcon(doc, 'download'), l.import);
+    exportButton.replaceChildren(createIcon(doc, 'arrowUp'), l.export);
     sourcesHeading.textContent = l.mySources;
     builtinsHeading.textContent = l.builtins;
     editorNameField.caption.textContent = l.titleField;
@@ -702,7 +714,22 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
     renderDetail();
   }
 
+  function rememberDetailOrigin(): void {
+    if (doc.activeElement instanceof HTMLElement && !detailPane.contains(doc.activeElement)) {
+      detailOrigin = doc.activeElement;
+    }
+  }
+
+  function closeDetail(): void {
+    searchSequence++;
+    mode = { kind: 'idle' };
+    renderDetail();
+    (detailOrigin?.isConnected ? detailOrigin : addButton).focus();
+    detailOrigin = null;
+  }
+
   function openEditor(source?: BookSource): void {
+    rememberDetailOrigin();
     editingSourceId = source?.id;
     editorName.value = source?.title ?? '';
     editorAllowHttp.checked = source?.allowHttp ?? false;
@@ -718,6 +745,7 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
   }
 
   function openImport(): void {
+    rememberDetailOrigin();
     importText.value = '';
     importStatus.hidden = true;
     importStatus.textContent = '';
@@ -727,6 +755,7 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
   }
 
   async function openExport(): Promise<void> {
+    rememberDetailOrigin();
     try {
       const text = await options.client.exportSources();
       mode = { kind: 'export', text };
@@ -740,6 +769,8 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
   }
 
   function openSearch(source: BookSource): void {
+    rememberDetailOrigin();
+    searchSequence++;
     mode = { kind: 'search', sourceId: source.id };
     searchInput.value = '';
     searchStatus.hidden = true;
@@ -901,13 +932,14 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
     const searchSourceId = mode.sourceId;
     const query = searchInput.value.trim();
     if (query === '') return;
+    const request = ++searchSequence;
     searchStatus.textContent = l.searching;
     searchStatus.dataset.status = '';
     searchStatus.hidden = false;
     searchResults.replaceChildren();
     try {
       const results = await options.client.search(searchSourceId, query);
-      if (mode.kind !== 'search' || mode.sourceId !== searchSourceId) return;
+      if (request !== searchSequence || mode.kind !== 'search' || mode.sourceId !== searchSourceId) return;
       searchStatus.hidden = true;
       if (results.length === 0) {
         const empty = doc.createElement('p');
@@ -929,13 +961,14 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
         source.textContent = result.sourceTitle;
         const url = doc.createElement('code');
         url.textContent = result.url;
+        url.title = result.url;
         const download = createButton(doc, l.download, 'lightink-library-primary');
         download.addEventListener('click', () => void beginDownload(result));
         row.append(name, author, source, url, download);
         searchResults.appendChild(row);
       }
     } catch (error) {
-      if (mode.kind !== 'search' || mode.sourceId !== searchSourceId) return;
+      if (request !== searchSequence || mode.kind !== 'search' || mode.sourceId !== searchSourceId) return;
       searchStatus.textContent = errorText(error, l.loadFailed);
       searchStatus.dataset.status = 'error';
       searchStatus.hidden = false;
@@ -1139,29 +1172,23 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
   closeButton.addEventListener('click', () => hide());
   editorCheck.addEventListener('click', () => void checkEditor());
   editorSave.addEventListener('click', () => void saveEditor());
-  editorCancel.addEventListener('click', () => {
-    mode = { kind: 'idle' };
-    renderDetail();
-  });
+  editorCancel.addEventListener('click', closeDetail);
   importRun.addEventListener('click', () => void runImport());
-  importCancel.addEventListener('click', () => {
-    mode = { kind: 'idle' };
-    renderDetail();
-  });
-  exportClose.addEventListener('click', () => {
-    mode = { kind: 'idle' };
-    renderDetail();
-  });
+  importCancel.addEventListener('click', closeDetail);
+  exportClose.addEventListener('click', closeDetail);
   searchRun.addEventListener('click', () => void runSearch());
   searchInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') void runSearch();
+    if (event.key === 'Enter' && !event.isComposing) void runSearch();
   });
-  searchClose.addEventListener('click', () => {
-    mode = { kind: 'idle' };
-    renderDetail();
-  });
+  searchClose.addEventListener('click', closeDetail);
   overlay.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') hide();
+    if (event.isComposing) return;
+    containTabKey(event, dialog);
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (mode.kind === 'idle') hide();
+    else closeDetail();
   });
   overlay.addEventListener('click', (event) => {
     if (event.target === overlay) hide();
@@ -1183,6 +1210,8 @@ export function createBookSourcePanel(options: BookSourcePanelOptions): BookSour
 
   function hide(): void {
     if (overlay.hidden) return;
+    searchSequence++;
+    detailOrigin = null;
     overlay.hidden = true;
     const restore = restoreFocus;
     restoreFocus = null;

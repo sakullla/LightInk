@@ -8,6 +8,7 @@
  * 事件交 main.ts 挂载对话框（同上手引导先例）。
  */
 
+import { createIcon } from './icons.js';
 import type { InsertElementId } from '../editor/insert-commands.js';
 import { ASSISTANT_AI_CONFIGURED_EVENT } from '../assistant/assistant-error.js';
 import { OPEN_ONBOARDING_EVENT } from '../library/onboarding-guide.js';
@@ -32,6 +33,7 @@ import {
   defaultReaderTypography,
   loadReaderTypography,
   nextReaderFontScaleStep,
+  readerFontSizeLabel,
   normalizeReaderTypography,
   READER_FONT_FAMILY_PRESETS,
   saveReaderTypography,
@@ -47,13 +49,11 @@ import {
   type ChromePinPrefs,
   type StorageLike,
 } from './chrome-prefs.js';
-import { DEFAULT_FONT_SCALE, formatFontScaleLabel } from './font-scale.js';
-import { renderCheatsheet, type CheatBinding } from './help-cheatsheet.js';
+import { groupShortcuts, renderCheatsheet, type CheatBinding } from './help-cheatsheet.js';
 import { OPEN_HELP_GUIDE_EVENT } from './help-guide.js';
 import { createMenuBar, type Menu, type MenuItem } from './menus.js';
 import {
   adoptDialogSurfaceTheme,
-  clearDialogSurfaceTheme,
   inferDialogThemeHost,
 } from './confirm-dialog.js';
 import { labelModal, mountModalFocus } from './modal-focus.js';
@@ -334,6 +334,7 @@ export interface AppShellActions {
   canReloadCustomTheme(): boolean;
   canResetCustomTheme(): boolean;
   onToggleOutline(): void;
+  onToggleOutlinePanel?(): void;
   onToggleSourceMode(): void;
   onToggleFocusWriting?(): void;
   isFocusWriting?(): boolean;
@@ -358,7 +359,7 @@ export interface AppShellActions {
   isStatusBarVisible?(): boolean;
   /**
    * 纸墨工作室 §3.10：编辑版心「纸卡模式」开关（`lightink.editorPaperCard`，
-   * 默认开）。可选——测试 stub 可省略（菜单动作空操作）。实现方负责持久化
+   * 默认关）。可选——测试 stub 可省略（菜单动作空操作）。实现方负责持久化
    * 并把已挂载的编辑器宿主即时切换（纯函数在 src/editor/paper-card.ts）。
    */
   onTogglePaperCard?(): void;
@@ -416,6 +417,7 @@ export interface AppShell {
   readonly companionPane: HTMLElement;
   /** 大纲侧栏槽位（主区左侧），由 outline 视图挂载内容。 */
   readonly outlineSidebar: HTMLDivElement;
+  readonly outlineButton: HTMLButtonElement;
   /** T5/R3：状态栏挂载槽位（shell 根部最后一行），由 status-bar 挂载内容。 */
   readonly statusBarHost: HTMLDivElement;
   /** Immersive chrome visibility owner (menu + tabs surfaces). */
@@ -730,7 +732,7 @@ export function buildMenus(actions: AppShellActions): Menu[] {
     const typography = readerTypographyOrDefault(actions);
     const scaleLabel = (): string =>
       reader && actions.getReaderTypography !== undefined
-        ? formatFontScaleLabel(typography.fontScaleStep)
+        ? readerFontSizeLabel(typography.fontScaleStep)
         : actions.getFontScaleLabel();
     const zoomBy = (direction: 1 | -1 | 0): void => {
       // 直播 PDF：视图放大/缩小/还原改 userZoom，不写阅读字号。
@@ -741,10 +743,10 @@ export function buildMenus(actions: AppShellActions): Menu[] {
         return;
       }
       if (reader && actions.onSetReaderTypography !== undefined) {
-        const fontScaleStep =
-          direction === 0
-            ? DEFAULT_FONT_SCALE
-            : nextReaderFontScaleStep(typography.fontScaleStep, direction > 0 ? 'in' : 'out');
+        const fontScaleStep = nextReaderFontScaleStep(
+          typography.fontScaleStep,
+          direction === 0 ? 'reset' : direction > 0 ? 'in' : 'out',
+        );
         actions.onSetReaderTypography({ fontScaleStep });
         return;
       }
@@ -1041,43 +1043,6 @@ export function buildMenus(actions: AppShellActions): Menu[] {
               ),
               separator('view-palette-sep'),
             ]),
-        // R6：Android 阅读侧裁剪——编辑器入口项不渲染（桌面保留原顺序）。
-        ...(actions.isEditorEntrySuppressed?.() === true
-          ? []
-          : [
-              menuItem(
-                'view-workspace-editor',
-                () => workspaceTravelLabel('editor', actions.getLocale()),
-                () => enterEditorWorkspace(actions),
-                '',
-                () => actions.getWorkspaceMode?.() === 'reader',
-              ),
-            ]),
-        menuItem(
-          'view-workspace-reader',
-          () => workspaceTravelLabel('readerHome', actions.getLocale()),
-          () => enterReaderHomeWorkspace(actions),
-          '',
-          () => actions.getWorkspaceMode?.() !== 'reader',
-        ),
-        separator('view-workspace-sep'),
-        // 纸墨工作室 §3.1：主题平铺为单项选择组（toggle + 预设 + 自定义），
-        // 从「顶栏→视图→主题」三层降到一层。
-        ...themeItems(),
-        separator('view-theme-sep'),
-        menuItem(
-          'view-pin-chrome',
-          () => (actions.isChromePinned() ? t('view.unpinChrome') : t('view.pinChrome')),
-          actions.onToggleChromePinned,
-          sc(actions, 'Alt+P'),
-        ),
-        menuItem(
-          'view-fullscreen',
-          () => t('view.fullscreen'),
-          actions.onToggleFullscreen,
-          sc(actions, 'F11'),
-        ),
-        separator('view-chrome-sep'),
         menuItem(
           'view-outline',
           () => t('view.outline'),
@@ -1107,13 +1072,13 @@ export function buildMenus(actions: AppShellActions): Menu[] {
                     () => actions.hasActiveDocument?.() !== false,
                   )]
                 : []),
-              // 纸墨工作室 §3.10：纸卡模式开关（勾选标记式，默认开；纯编辑器
+              // 纸墨工作室 §3.10：纸卡模式开关（勾选标记式，默认关；纯编辑器
               // 视觉，reader 态随源码模式一起隐藏）。
               menuItem(
                 'view-paper-card',
                 () => {
                   const base = t('view.paperCard');
-                  return actions.isPaperCardEnabled?.() !== false ? `✓ ${base}` : base;
+                  return actions.isPaperCardEnabled?.() === true ? `✓ ${base}` : base;
                 },
                 () => actions.onTogglePaperCard?.(),
               ),
@@ -1135,6 +1100,43 @@ export function buildMenus(actions: AppShellActions): Menu[] {
           action: () => undefined,
           submenu: fontLayoutSubmenu,
         },
+        separator('view-doc-sep'),
+        menuItem(
+          'view-pin-chrome',
+          () => (actions.isChromePinned() ? t('view.unpinChrome') : t('view.pinChrome')),
+          actions.onToggleChromePinned,
+          sc(actions, 'Alt+P'),
+        ),
+        menuItem(
+          'view-fullscreen',
+          () => t('view.fullscreen'),
+          actions.onToggleFullscreen,
+          sc(actions, 'F11'),
+        ),
+        separator('view-chrome-sep'),
+        // R6：Android 阅读侧裁剪——编辑器入口项不渲染（桌面保留原顺序）。
+        ...(actions.isEditorEntrySuppressed?.() === true
+          ? []
+          : [
+              menuItem(
+                'view-workspace-editor',
+                () => workspaceTravelLabel('editor', actions.getLocale()),
+                () => enterEditorWorkspace(actions),
+                '',
+                () => actions.getWorkspaceMode?.() === 'reader',
+              ),
+            ]),
+        menuItem(
+          'view-workspace-reader',
+          () => workspaceTravelLabel('readerHome', actions.getLocale()),
+          () => enterReaderHomeWorkspace(actions),
+          '',
+          () => actions.getWorkspaceMode?.() !== 'reader',
+        ),
+        separator('view-workspace-sep'),
+        // 纸墨工作室 §3.1：主题平铺为单项选择组（toggle + 预设 + 自定义），
+        // 从「顶栏→视图→主题」三层降到一层。
+        ...themeItems(),
       ],
     },
     {
@@ -1273,7 +1275,7 @@ export function createAppShell(
     },
     getFontScaleLabel: () =>
       isReaderTypographyContext(actions)
-        ? formatFontScaleLabel(currentReaderTypography().fontScaleStep)
+        ? readerFontSizeLabel(currentReaderTypography().fontScaleStep)
         : actions.getFontScaleLabel(),
   };
 
@@ -1320,7 +1322,7 @@ export function createAppShell(
   menuTrigger.id = 'lightink-menu-trigger';
   menuTrigger.className = 'lightink-chrome-trigger lightink-chrome-trigger--menu';
   menuTrigger.setAttribute('role', 'button');
-  menuTrigger.setAttribute('aria-label', actions.t('chrome.showMenu'));
+  menuTrigger.setAttribute('aria-controls', 'lightink-toolbar');
   menuTrigger.tabIndex = 0;
 
   const toolbar = document.createElement('div');
@@ -1334,7 +1336,7 @@ export function createAppShell(
   tabsTrigger.id = 'lightink-tabs-trigger';
   tabsTrigger.className = 'lightink-chrome-trigger lightink-chrome-trigger--tabs';
   tabsTrigger.setAttribute('role', 'button');
-  tabsTrigger.setAttribute('aria-label', actions.t('chrome.showTabs'));
+  tabsTrigger.setAttribute('aria-controls', 'lightink-tabbar');
   tabsTrigger.tabIndex = 0;
 
   const tabBar = document.createElement('div');
@@ -1371,15 +1373,33 @@ export function createAppShell(
   newTabBtn.type = 'button';
   newTabBtn.id = 'lightink-tab-new';
   newTabBtn.className = 'lightink-tab-new';
-  newTabBtn.textContent = '+';
+  newTabBtn.appendChild(createIcon(document, 'plus'));
   newTabBtn.addEventListener('click', () => actions.onNew());
+
+  const outlineButton = document.createElement('button');
+  outlineButton.type = 'button';
+  outlineButton.id = 'lightink-outline-toggle';
+  outlineButton.className = 'lightink-tab-action';
+  outlineButton.setAttribute('aria-controls', 'lightink-outline-sidebar');
+  outlineButton.appendChild(createIcon(document, 'sidebar'));
+  outlineButton.addEventListener('click', () => {
+    if (actions.onToggleOutlinePanel) actions.onToggleOutlinePanel();
+    else actions.onToggleOutline();
+  });
+
+  const focusButton = document.createElement('button');
+  focusButton.type = 'button';
+  focusButton.id = 'lightink-focus-writing';
+  focusButton.className = 'lightink-tab-action';
+  focusButton.appendChild(createIcon(document, 'focus'));
+  focusButton.addEventListener('click', () => actions.onToggleFocusWriting?.());
 
   const commandPaletteEnabled = actions.onOpenCommandPalette !== undefined;
   const commandPaletteBtn = document.createElement('button');
   commandPaletteBtn.type = 'button';
   commandPaletteBtn.id = 'lightink-command-palette-trigger';
   commandPaletteBtn.className = 'lightink-command-palette-trigger';
-  commandPaletteBtn.textContent = '⌘';
+  commandPaletteBtn.appendChild(createIcon(document, 'command'));
   commandPaletteBtn.hidden = true;
   if (commandPaletteEnabled) {
     commandPaletteBtn.addEventListener('click', () => actions.onOpenCommandPalette?.());
@@ -1389,6 +1409,8 @@ export function createAppShell(
   enterReaderHomeBtn.type = 'button';
   enterReaderHomeBtn.id = 'lightink-enter-reader-home';
   enterReaderHomeBtn.className = 'lightink-workspace-travel';
+  const shelfLabel = document.createElement('span');
+  enterReaderHomeBtn.append(createIcon(document, 'library'), shelfLabel);
   // 编辑器菜单栏可见；书架/阅读由 applyWorkspace 藏起。不绝对贴窗口右缘
   //（工具栏右侧 caption 留白已经让开最小化、最大化、关闭）。
   enterReaderHomeBtn.hidden = true;
@@ -1396,6 +1418,8 @@ export function createAppShell(
   const exitFocus = document.createElement('button');
   exitFocus.type = 'button';
   exitFocus.className = 'lightink-workspace-travel lightink-exit-focus';
+  const exitFocusLabel = document.createElement('span');
+  exitFocus.append(createIcon(document, 'unfocus'), exitFocusLabel);
   exitFocus.hidden = true;
   exitFocus.addEventListener('click', () => actions.onToggleFocusWriting?.());
 
@@ -1406,6 +1430,7 @@ export function createAppShell(
   editorSettingsBtn.id = 'lightink-editor-settings';
   editorSettingsBtn.className = 'lightink-workspace-travel lightink-editor-settings';
   editorSettingsBtn.hidden = true;
+  editorSettingsBtn.appendChild(createIcon(document, 'settings'));
   if (editorSettingsEnabled) {
     editorSettingsBtn.addEventListener('click', () => actions.onOpenSettings?.());
   }
@@ -1418,6 +1443,8 @@ export function createAppShell(
   editorAssistantBtn.id = 'lightink-editor-assistant';
   editorAssistantBtn.className = 'lightink-workspace-travel lightink-editor-assistant';
   editorAssistantBtn.hidden = true;
+  const assistantText = document.createElement('span');
+  editorAssistantBtn.append(createIcon(document, 'sparkles'), assistantText);
   let assistantConfigured = false;
   let assistantConfigEpoch = 0;
   const syncEditorAssistant = (): void => {
@@ -1457,6 +1484,9 @@ export function createAppShell(
   const enterEditorBtn = document.createElement('button');
   enterEditorBtn.type = 'button';
   enterEditorBtn.id = 'lightink-enter-editor';
+  const enterEditorLabel = document.createElement('span');
+  enterEditorLabel.className = 'lightink-library-header-action-label';
+  enterEditorBtn.append(createIcon(document, 'edit'), enterEditorLabel);
   enterEditorBtn.className = 'lightink-workspace-travel';
   enterEditorBtn.hidden = true;
   enterEditorBtn.addEventListener('click', () => enterEditorWorkspace(actions));
@@ -1470,21 +1500,39 @@ export function createAppShell(
   mobileBackToShelf.type = 'button';
   mobileBackToShelf.id = 'lightink-mobile-back-to-shelf';
   mobileBackToShelf.className = 'lightink-mobile-back-to-shelf';
+  const mobileShelfLabel = document.createElement('span');
+  mobileBackToShelf.append(createIcon(document, 'arrowLeft'), mobileShelfLabel);
   mobileBackToShelf.addEventListener('click', () => enterReaderHomeWorkspace(actions));
 
+  function syncTriggerLabels(): void {
+    menuTrigger.setAttribute('aria-label', actions.t(
+      touchPrimary && chrome.isRevealed('menu') ? 'chrome.hideMenu' : 'chrome.showMenu',
+    ));
+    tabsTrigger.setAttribute('aria-label', actions.t(
+      touchPrimary && chrome.isRevealed('tabs') ? 'chrome.hideTabs' : 'chrome.showTabs',
+    ));
+  }
+
   function syncTravelLabels(): void {
-    exitFocus.textContent = actions.t('view.exitFocusWriting');
+    syncTriggerLabels();
+    exitFocusLabel.textContent = actions.t('view.exitFocusWriting');
+    exitFocus.title = exitFocusLabel.textContent;
+    exitFocus.setAttribute('aria-label', exitFocus.title);
+    focusButton.title = actions.t('view.focusWriting');
+    focusButton.setAttribute('aria-label', focusButton.title);
+    outlineButton.title = `${actions.t('outline.title')} (${sc(actions, 'Ctrl+Shift+L')})`;
+    outlineButton.setAttribute('aria-label', actions.t('outline.title'));
     const locale = actions.getLocale();
     const editorLabel = workspaceTravelLabel('editor', locale);
     const readerHomeLabel = workspaceTravelLabel('readerHome', locale);
     const backToShelfLabel = locale === 'en' ? 'Back to Shelf' : '返回书架';
-    enterEditorBtn.textContent = editorLabel;
+    enterEditorLabel.textContent = editorLabel;
     enterEditorBtn.title = editorLabel;
     enterEditorBtn.setAttribute('aria-label', editorLabel);
-    enterReaderHomeBtn.textContent = readerHomeLabel;
+    shelfLabel.textContent = locale === 'en' ? 'Shelf' : '书架';
     enterReaderHomeBtn.title = readerHomeLabel;
-    enterReaderHomeBtn.setAttribute('aria-label', readerHomeLabel);
-    mobileBackToShelf.textContent = backToShelfLabel;
+    enterReaderHomeBtn.setAttribute('aria-label', backToShelfLabel);
+    mobileShelfLabel.textContent = backToShelfLabel;
     mobileBackToShelf.title = backToShelfLabel;
     mobileBackToShelf.setAttribute('aria-label', backToShelfLabel);
     const newTabRaw = actions.t('chrome.newTab', { shortcut: sc(actions, 'Ctrl+N') });
@@ -1506,13 +1554,12 @@ export function createAppShell(
     }
     if (editorAssistantEnabled) {
       const assistantLabel = locale === 'en' ? 'Assistant' : '助手';
-      editorAssistantBtn.textContent = assistantLabel;
+      assistantText.textContent = assistantLabel;
       editorAssistantBtn.title = assistantLabel;
       editorAssistantBtn.setAttribute('aria-label', assistantLabel);
     }
     if (editorSettingsEnabled) {
       const settingsLabel = locale === 'en' ? 'Settings' : '设置';
-      editorSettingsBtn.textContent = settingsLabel;
       editorSettingsBtn.title = settingsLabel;
       editorSettingsBtn.setAttribute('aria-label', settingsLabel);
     }
@@ -1576,7 +1623,10 @@ export function createAppShell(
   tabsDrag.className = 'lightink-chrome-drag lightink-chrome-drag--tabs';
   tabsDrag.setAttribute('data-tauri-drag-region', '');
   tabsDrag.setAttribute('aria-hidden', 'true');
-  toolbar.append(menuBar.element, chromeDrag);
+  const focusTitle = document.createElement('span');
+  focusTitle.className = 'lightink-focus-title';
+  focusTitle.setAttribute('data-tauri-drag-region', '');
+  toolbar.append(menuBar.element, focusTitle, chromeDrag);
   if (commandPaletteEnabled) {
     toolbar.append(commandPaletteBtn);
   }
@@ -1613,10 +1663,7 @@ export function createAppShell(
     getLocale: () => actions.getLocale(),
   });
 
-  // 纸墨工作室 §3.1：标题栏「轻墨 ☰」常驻恢复锚点 + 主题快切按钮。
-  // 独立新元素——不复用/改造 .lightink-menu-trigger（保持 6px 触发条语义与
-  // app-shell.test 的 32px min-height 断言）。左端 0–48px 是品牌文字拖拽区，
-  // ☰ 按钮起点 x≥48：capture 的 (8,8) 坐标点击继续落在拖拽区（§5.6 防劫持）。
+  // The brand stays draggable even when navigation is unpinned.
   const anchor = document.createElement('div');
   anchor.id = 'lightink-titlebar-anchor';
   anchor.className = 'lightink-titlebar-anchor';
@@ -1628,12 +1675,16 @@ export function createAppShell(
   anchorMenuBtn.type = 'button';
   anchorMenuBtn.id = 'lightink-titlebar-anchor-menu';
   anchorMenuBtn.className = 'lightink-titlebar-anchor-btn';
-  anchorMenuBtn.textContent = '☰';
+  anchorMenuBtn.appendChild(createIcon(document, 'menu'));
   const anchorThemeBtn = document.createElement('button');
   anchorThemeBtn.type = 'button';
   anchorThemeBtn.id = 'lightink-titlebar-anchor-theme';
   anchorThemeBtn.className = 'lightink-titlebar-anchor-btn';
-  anchorThemeBtn.textContent = '◐';
+  anchorThemeBtn.setAttribute('aria-expanded', 'false');
+  anchorThemeBtn.append(
+    createIcon(document, 'moon', 'lightink-icon lightink-theme-to-dark'),
+    createIcon(document, 'sun', 'lightink-icon lightink-theme-to-light'),
+  );
   anchor.append(anchorBrand, anchorMenuBtn, anchorThemeBtn);
 
   function syncAnchorLabels(): void {
@@ -1650,6 +1701,7 @@ export function createAppShell(
   function closeThemeFlyout(): void {
     themeFlyout?.remove();
     themeFlyout = null;
+    anchorThemeBtn.setAttribute('aria-expanded', 'false');
     if (typeof document.removeEventListener === 'function') {
       document.removeEventListener('pointerdown', onThemeFlyoutPointerDown, true);
       document.removeEventListener('keydown', onThemeFlyoutKeyDown, true);
@@ -1660,20 +1712,36 @@ export function createAppShell(
     if (target !== null && themeFlyout !== null && themeFlyout.contains(target)) {
       return;
     }
-    if (target === anchorThemeBtn) {
+    if (target && anchorThemeBtn.contains(target)) {
       return;
     }
     closeThemeFlyout();
   }
   function onThemeFlyoutKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && !isImeComposing(event)) {
+    if (!themeFlyout || isImeComposing(event)) return;
+    if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       closeThemeFlyout();
       anchorThemeBtn.focus();
+    } else if (event.key === 'Tab') {
+      closeThemeFlyout();
+      anchorThemeBtn.focus();
+    } else if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      event.stopPropagation();
+      const buttons = Array.from(themeFlyout.querySelectorAll('button'));
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+        : (index + step + buttons.length) % buttons.length;
+      buttons[next]?.focus();
     }
   }
   function openThemeFlyout(): void {
+    menuBar.closeAll();
     closeThemeFlyout();
+    let selected: HTMLButtonElement | null = null;
     const flyout = document.createElement('div');
     flyout.className = 'lightink-titlebar-theme-flyout';
     flyout.setAttribute('aria-label', actions.t('chrome.themeMenu'));
@@ -1684,17 +1752,21 @@ export function createAppShell(
       item.dataset.themeId = theme.id;
       item.textContent = actions.t(`theme.${theme.id}`);
       if (actions.getCurrentThemeId() === theme.id) {
+        selected = item;
         item.classList.add('is-current');
         item.setAttribute('aria-current', 'true');
       }
       item.addEventListener('click', () => {
         actions.onApplyTheme(theme.id);
         closeThemeFlyout();
+        anchorThemeBtn.focus?.();
       });
       flyout.appendChild(item);
     }
     anchor.appendChild(flyout);
     themeFlyout = flyout;
+    anchorThemeBtn.setAttribute('aria-expanded', 'true');
+    (selected ?? flyout.querySelector('button'))?.focus?.();
     if (typeof document.addEventListener === 'function') {
       document.addEventListener('pointerdown', onThemeFlyoutPointerDown, true);
       document.addEventListener('keydown', onThemeFlyoutKeyDown, true);
@@ -1702,8 +1774,11 @@ export function createAppShell(
   }
   syncAnchorLabels();
 
-  chromeHost.replaceChildren(menuTrigger, toolbar);
-  tabsHost.replaceChildren(tabsTrigger, tabBar);
+  chromeHost.replaceChildren(mobileBackToShelf, toolbar, menuTrigger);
+  tabsHost.replaceChildren(tabsTrigger, outlineButton, tabBar);
+  if (actions.onToggleFocusWriting && !actions.isEditorEntrySuppressed?.()) {
+    tabsHost.appendChild(focusButton);
+  }
   root.replaceChildren(
     titlebar.element,
     anchor,
@@ -1711,7 +1786,6 @@ export function createAppShell(
     tabsHost,
     readerShell,
     mainRow,
-    mobileBackToShelf,
     statusBarHost,
   );
   root.classList.add('lightink-immersive');
@@ -1771,7 +1845,10 @@ export function createAppShell(
     chromeHost.classList.toggle('is-menu-revealed', revealed);
     chromeHost.classList.toggle('is-chrome-pinned', pinned);
     menuTrigger.setAttribute('aria-expanded', revealed ? 'true' : 'false');
+    syncTriggerLabels();
     menuTrigger.hidden = pinned;
+    anchorMenuBtn.hidden = pinned;
+    anchor.dataset.pinned = String(pinned);
   }
 
   function syncTabsChrome(): void {
@@ -1780,6 +1857,7 @@ export function createAppShell(
     tabsHost.classList.toggle('is-tabs-revealed', revealed);
     tabsHost.classList.toggle('is-chrome-pinned', pinned);
     tabsTrigger.setAttribute('aria-expanded', revealed ? 'true' : 'false');
+    syncTriggerLabels();
     tabsTrigger.hidden = pinned;
   }
 
@@ -1888,6 +1966,7 @@ export function createAppShell(
   menuTrigger.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
+      if (touchPrimary) return toggleMenuChrome();
       chrome.reveal('menu');
       syncMenuChrome();
     }
@@ -1904,6 +1983,7 @@ export function createAppShell(
   tabsTrigger.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
+      if (touchPrimary) return toggleTabsChrome();
       chrome.reveal('tabs');
       syncTabsChrome();
     }
@@ -1919,7 +1999,13 @@ export function createAppShell(
     menuBar.openMenu('file');
   });
   // 主题快切：单击浅↔深（同 Ctrl+J）；右键出四主题浮层（§3.1）。
+  anchorThemeBtn.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' || isImeComposing(event)) return;
+    event.preventDefault();
+    openThemeFlyout();
+  });
   anchorThemeBtn.addEventListener('click', () => {
+    closeThemeFlyout();
     actions.onToggleTheme();
   });
   anchorThemeBtn.addEventListener('contextmenu', (event) => {
@@ -1935,17 +2021,14 @@ export function createAppShell(
   function showCheatsheet(bindings: readonly CheatBinding[]): void {
     if (hasActiveModalOverlay(document)) return;
     const overlay = document.createElement('div');
-    overlay.className = 'lightink-modal-overlay';
+    overlay.className = 'lightink-modal-overlay lightink-keys-overlay';
     if (typeof document.getElementById === 'function') {
-      const themeHost = inferDialogThemeHost(document);
-      if (themeHost !== null) {
-        adoptDialogSurfaceTheme(overlay, themeHost);
-      } else {
-        clearDialogSurfaceTheme(overlay);
-      }
+      const host = inferDialogThemeHost(document);
+      if (host !== null) adoptDialogSurfaceTheme(overlay, host);
     }
+
     const dialog = document.createElement('div');
-    dialog.className = 'lightink-modal-dialog';
+    dialog.className = 'lightink-modal-dialog lightink-keys-dialog';
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
     const head = document.createElement('div');
@@ -1953,35 +2036,76 @@ export function createAppShell(
     const title = document.createElement('div');
     title.className = 'lightink-modal-title';
     title.textContent = actions.t('help.cheatsheet');
-    const cornerClose = document.createElement('button');
-    cornerClose.type = 'button';
-    cornerClose.className = 'lightink-modal-dismiss';
-    cornerClose.setAttribute('aria-label', actions.t('dialog.close'));
-    cornerClose.title = actions.t('dialog.close');
-    cornerClose.textContent = '×';
-    head.append(title, cornerClose);
-    labelModal(dialog, title);
     const close = document.createElement('button');
     close.type = 'button';
-    close.className = 'lightink-modal-close';
-    close.textContent = actions.t('dialog.close');
-    dialog.append(head, renderCheatsheet(bindings), close);
-    overlay.appendChild(dialog);
-    let releaseModal = (): void => overlay.remove();
-    function dismiss(): void {
-      releaseModal();
-    }
-    overlay.addEventListener('pointerdown', (event) => {
-      if (event.target === overlay) {
-        dismiss();
+    close.className = 'lightink-modal-dismiss';
+    close.setAttribute('aria-label', actions.t('dialog.close'));
+    close.title = actions.t('dialog.close');
+    close.append(createIcon(document, 'close'));
+    head.append(title, close);
+    labelModal(dialog, title);
+
+    const search = document.createElement('label');
+    search.className = 'lightink-dialog-search';
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.placeholder = actions.t('help.keys.search');
+    input.setAttribute('aria-label', input.placeholder);
+    search.append(createIcon(document, 'search'), input);
+    const results = document.createElement('div');
+    results.className = 'lightink-keys-results';
+    results.tabIndex = 0;
+    results.setAttribute('aria-label', title.textContent);
+    results.setAttribute('role', 'region');
+
+    const filter = (): void => {
+      const sections = [];
+      for (const [name, group] of groupShortcuts(bindings, input.value || '')) {
+        const section = document.createElement('section');
+        if (name) {
+          const label = document.createElement('h3');
+          label.textContent = name;
+          section.append(label);
+        }
+        section.append(renderCheatsheet(group));
+        sections.push(section);
       }
+      if (sections.length === 0) {
+        const empty = document.createElement('p');
+        empty.setAttribute('role', 'status');
+        empty.textContent = actions.t('palette.empty');
+        sections.push(empty);
+      }
+      results.replaceChildren(...sections);
+      results.scrollTop = 0;
+    };
+    filter();
+    input.addEventListener('input', filter);
+    input.addEventListener('keydown', (event) => {
+      if (event.isComposing || !['PageDown', 'PageUp'].includes(event.key)) return;
+      event.preventDefault();
+      results.scrollTop += (event.key === 'PageDown' ? 1 : -1) * results.clientHeight * 0.9;
+    });
+    dialog.append(head, search, results);
+    overlay.appendChild(dialog);
+    const dismiss = mountModalFocus(document, overlay, dialog, {
+      initialFocus: input,
+      onEscape: () => {
+        if (input.value) {
+          input.value = '';
+          filter();
+          input.focus();
+        } else {
+          dismiss();
+        }
+      },
+    });
+    overlay.addEventListener('pointerdown', (event) => {
+      if (event.target === overlay) dismiss();
     });
     close.addEventListener('click', dismiss);
-    cornerClose.addEventListener('click', dismiss);
-    releaseModal = mountModalFocus(document, overlay, dialog, {
-      initialFocus: close,
-      onEscape: dismiss,
-    });
   }
 
   function renderTabBar(
@@ -1993,6 +2117,8 @@ export function createAppShell(
       // 无活动 Markdown 文档时入口不出现（宿主 hasActiveDocument 缺省视为可用）。
       syncEditorAssistant();
     }
+    focusButton.hidden = actions.hasActiveDocument?.() === false;
+    focusTitle.textContent = tabs.find((tab) => tab.id === activeId)?.title ?? '';
     // Always render the full open-tab list; visibility is chrome pin/reveal CSS only.
     tabBar.replaceChildren(
       ...tabs.map((tab) => {
@@ -2038,6 +2164,8 @@ export function createAppShell(
           dirtyDot.dataset.dirty = 'true';
           dirtyDot.setAttribute('aria-hidden', 'true');
           btn.appendChild(dirtyDot);
+        } else {
+          btn.appendChild(createIcon(document, 'document'));
         }
         btn.title = tab.title;
         btn.appendChild(label);
@@ -2071,7 +2199,7 @@ export function createAppShell(
         const close = document.createElement('button');
         close.type = 'button';
         close.className = 'lightink-tab-close';
-        close.textContent = '×';
+        close.appendChild(createIcon(document, 'close'));
         const closeLabel = actions.t('chrome.closeTab', { title: tab.title });
         close.setAttribute('aria-label', closeLabel);
         close.setAttribute('title', closeLabel);
@@ -2100,6 +2228,7 @@ export function createAppShell(
     setFocusWriting(active) {
       root.classList.toggle('is-focus-writing', active);
       exitFocus.hidden = !active;
+      if (active) menuBar.closeAll();
     },
     tabBar,
     mainRow,
@@ -2107,6 +2236,7 @@ export function createAppShell(
     companionResizer,
     companionPane,
     outlineSidebar,
+    outlineButton,
     statusBarHost,
     chrome,
     revealMenu,

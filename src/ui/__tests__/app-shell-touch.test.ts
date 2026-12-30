@@ -106,6 +106,20 @@ describe('app-shell touch-primary chrome', () => {
     );
   });
 
+  it('keeps the shelf shortcut in the collapsed bar and announces both keyboard actions', () => {
+    const { root } = mount(true);
+    const host = triggerOf(root, 'lightink-chrome-host');
+    const trigger = triggerOf(host, 'lightink-menu-trigger');
+    expect(triggerOf(host, 'lightink-mobile-back-to-shelf')).toBeInstanceOf(HTMLButtonElement);
+    expect(trigger.getAttribute('aria-label')).toBe('chrome.showMenu');
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.getAttribute('aria-label')).toBe('chrome.hideMenu');
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.getAttribute('aria-label')).toBe('chrome.showMenu');
+  });
+
   it('touch: trigger tap toggles tabs chrome', () => {
     const { root, shell } = mount(true);
     const trigger = triggerOf(root, 'lightink-tabs-trigger');

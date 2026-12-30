@@ -340,6 +340,39 @@ describe('book source panel', () => {
     panel.destroy();
   });
 
+  it('keeps the latest query visible and closes the search before the source list', async () => {
+    let finishFirst!: (value: BookSourceSearchResult[]) => void;
+    const pending = new Promise<BookSourceSearchResult[]>((resolve) => { finishFirst = resolve; });
+    const result = {
+      sourceId: 'source-1', sourceTitle: '示例源', title: '最近搜索', url: 'https://books.example/2',
+    };
+    const search = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce([result]);
+    const { panel } = mountPanel(panelClient({ search }));
+    await panel.show();
+    const row = panel.element.querySelector<HTMLElement>('[data-source-id="source-1"]')!;
+    const trigger = buttonByText(row, '搜索');
+    trigger.focus();
+    trigger.click();
+    const section = panel.element.querySelector<HTMLElement>('.lightink-library-book-source-search')!;
+    const input = section.querySelector('input')!;
+    input.value = 'first';
+    buttonByText(section, '搜索').click();
+    input.value = 'second';
+    buttonByText(section, '搜索').click();
+    await settle();
+    finishFirst([{ ...result, title: '旧结果' }]);
+    await settle();
+    expect(section.textContent).toContain('最近搜索');
+    expect(section.textContent).not.toContain('旧结果');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(section.hidden).toBe(true);
+    expect(panel.visible).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(panel.visible).toBe(false);
+    panel.destroy();
+  });
+
   it('keeps the overlay hidden until shown and removes it on destroy', async () => {
     const client = panelClient();
     const { panel } = mountPanel(client);

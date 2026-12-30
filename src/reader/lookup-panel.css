@@ -8,19 +8,17 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: min(22rem, calc(100vw - 1.5rem));
-  max-height: min(60vh, 28rem);
+  width: min(390px, calc(100vw - 24px));
+  max-height: min(65dvh, 31rem);
   overflow: hidden;
   overscroll-behavior: contain;
   color: var(--lightink-fg);
   background: var(--lightink-bg-elevated);
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 70%, transparent);
+  border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-panel);
-  /* 纸墨工作室 §3.7：查词面板 elevated 卡 + shadow-pop。 */
-  box-shadow: var(--lightink-shadow-pop, 0 6px 20px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.1));
-  font-family: var(--lightink-font-ui);
-  font-size: var(--lightink-text-md, 0.82rem);
-  line-height: 1.4;
+  box-shadow: var(--lightink-shadow-pop);
+  font: 400 14px/1.55 var(--lightink-font-ui);
+  overflow-wrap: anywhere;
   pointer-events: auto;
 }
 
@@ -30,10 +28,11 @@
 
 .lightink-reader-lookup-head {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.55rem 0.7rem 0.35rem;
+  gap: 6px;
+  padding: 12px 10px 10px 18px;
 }
 
 .lightink-reader-lookup-head-main {
@@ -45,23 +44,24 @@
 }
 
 .lightink-reader-lookup-title {
-  margin: 0;
-  font-size: 0.82rem;
-  font-weight: 650;
+  margin: 0 6px 0 0;
+  font-size: 16px;
+  font-weight: 620;
 }
 
 .lightink-reader-lookup-lang {
   box-sizing: border-box;
-  max-width: 9.75rem;
+  max-width: 11rem;
   min-width: 0;
-  min-height: var(--lightink-control-h, 1.7rem);
-  padding: 0.12rem 0.35rem;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 80%, transparent);
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
   border-radius: var(--lightink-radius-control);
-  background: var(--lightink-bg);
+  background: var(--lightink-bg-sunken);
   color: var(--lightink-fg);
   font: inherit;
-  font-size: 0.72rem;
+  font-size: 13px;
+  cursor: pointer;
 }
 
 .lightink-reader-lookup-lang[hidden] {
@@ -69,11 +69,11 @@
 }
 
 .lightink-reader-lookup-close {
-  flex: 0 0 auto;
-  min-width: 28px;
-  min-height: 28px;
-  padding: 0.15rem 0.45rem;
-  font: inherit;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  font: 400 21px/1 var(--lightink-font-ui);
   color: var(--lightink-muted);
   background: transparent;
   border: none;
@@ -94,7 +94,7 @@
 .lightink-reader-lookup-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 0 0.75rem 0.75rem;
+  padding: 0 18px 18px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -103,16 +103,20 @@
 }
 
 .lightink-reader-lookup-quote {
-  margin: 0 0 0.55rem;
+  margin: 0 0 14px;
+  padding: 2px 0 2px 11px;
+  border-left: 2px solid var(--lightink-border-strong);
   color: var(--lightink-muted);
-  font-size: 0.78rem;
+  line-height: 1.6;
 }
 
 .lightink-reader-lookup-line {
-  margin: 0 0 0.4rem;
-  /* 词条强调（ui-redesign §3.7）：fg-strong + 650 字重，不引入 UI 衬线栈。 */
-  color: var(--lightink-fg-strong, var(--lightink-fg));
-  font-weight: 650;
+  margin: 0 0 8px;
+  color: var(--lightink-fg);
+  font-size: 15px;
+  line-height: 1.65;
+  font-weight: 400;
+  white-space: pre-wrap;
 }
 
 .lightink-reader-lookup-line:last-child {
@@ -130,19 +134,19 @@
 
 /* 并列译文来源段（R3）：DeepL 与 AI 各一段，状态独立、可段内重试。 */
 .lightink-reader-lookup-sources {
-  display: grid;
-  gap: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .lightink-reader-lookup-source {
   margin: 0;
-  padding: 0.45rem 0.55rem;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 60%, transparent);
-  border-radius: var(--lightink-radius-panel);
+  padding: 0;
 }
 
-.lightink-reader-lookup-source[data-status='idle'] {
-  border-style: dashed;
+.lightink-reader-lookup-source + .lightink-reader-lookup-source {
+  border-top: 1px solid var(--lightink-border);
+  padding-top: 12px;
 }
 
 .lightink-reader-lookup-source[data-status='loading'] {
@@ -172,16 +176,16 @@
 }
 
 .lightink-reader-lookup-source-name {
-  margin: 0 0 0.3rem;
-  color: var(--lightink-muted);
-  font-size: 0.7rem;
-  font-weight: 650;
-  letter-spacing: 0.05em;
+  margin: 0 0 4px;
+  color: var(--lightink-accent-ink);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .lightink-reader-lookup-source-action {
-  margin-top: 0.35rem;
-  padding: 0.2rem 0.6rem;
+  margin-top: 6px;
+  padding: 5px 12px;
+  min-height: 32px;
   font: inherit;
   color: var(--lightink-fg);
   background: var(--lightink-accent-soft);
@@ -207,14 +211,14 @@
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-lookup-source-action {
-  min-height: 36px;
+  min-height: 44px;
   min-width: 44px;
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-lookup-lang {
-  min-height: 36px;
+  min-height: 44px;
   max-width: 11rem;
-  font-size: 0.8rem;
+  font-size: 14px;
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-lookup-panel.is-touch-sheet {

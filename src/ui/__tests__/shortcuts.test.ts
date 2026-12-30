@@ -124,6 +124,8 @@ describe('pagingShouldIgnoreTarget', () => {
     expect(pagingShouldIgnoreTarget({ parentElement: dialog })).toBe(true);
     expect(pagingShouldIgnoreTarget({ isContentEditable: true })).toBe(true);
     expect(pagingShouldIgnoreTarget({ tagName: 'TEXTAREA' })).toBe(true);
+    expect(pagingShouldIgnoreTarget({ tagName: 'BUTTON' })).toBe(true);
+    expect(pagingShouldIgnoreTarget({ tagName: 'path', closest: () => ({ tagName: 'BUTTON' }) })).toBe(true);
     expect(pagingShouldIgnoreTarget({ tagName: 'DIV' })).toBe(false);
     expect(pagingShouldIgnoreTarget(null)).toBe(false);
   });

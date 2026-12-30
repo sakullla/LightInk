@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it } from 'vitest';
+import { translate, type MessageKey } from '../../i18n/messages.js';
 
 import {
   collapseRepeatedChapterTitle,
@@ -114,29 +115,16 @@ describe('formatReaderLocation', () => {
 });
 
 describe('remainingText', () => {
-  // 复用 messages.ts 的 zh-CN 文案 + 同一替换语义，避免测试脆于 catalog 微调。
-  const t = (key: string, vars?: Readonly<Record<string, string>>): string => {
-    const dict: Record<string, string> = {
-      'reader.footer.remaining': '还剩 {n} {suffix}',
-      'status.reader.chapter': '章',
-      'status.reader.page': '页',
-    };
-    let text = dict[key] ?? key;
-    if (vars !== undefined) {
-      for (const [k, v] of Object.entries(vars)) {
-        text = text.split(`{${k}}`).join(v);
-      }
-    }
-    return text;
-  };
+  const t = (key: MessageKey, vars?: Readonly<Record<string, string>>) => translate('zh-CN', key, vars);
+  const en = (key: MessageKey, vars?: Readonly<Record<string, string>>) => translate('en', key, vars);
 
-  it('rounds EPUB chapter remainder up to the next multiple of 5', () => {
+  it('counts only the chapters following the current one, even in short books', () => {
     expect(remainingText({ current: 12, locationKind: 'chapter' }, 20, 0, t)).toEqual({
-      text: '还剩 10 章',
+      text: '还剩 8 章',
       suffix: 'chapter',
     });
     expect(remainingText({ current: 1, locationKind: 'chapter' }, 3, 0, t)).toEqual({
-      text: '还剩 5 章',
+      text: '还剩 2 章',
       suffix: 'chapter',
     });
   });
@@ -145,9 +133,13 @@ describe('remainingText', () => {
     expect(remainingText({ current: 8, locationKind: 'chapter' }, 8, 0, t)).toBeNull();
   });
 
-  it('rounds PDF page remainder up to the next multiple of 5', () => {
+  it('shows exact localized counts for each unit', () => {
+    expect(remainingText({ current: 1, locationKind: 'chapter' }, 2, 0, en)?.text).toBe('1 chapter left');
+    expect(remainingText({ current: 1, locationKind: 'chapter' }, 3, 0, en)?.text).toBe('2 chapters left');
+    expect(remainingText({ current: 1, locationKind: 'page' }, 0, 2, en)?.text).toBe('1 page left');
+    expect(remainingText({ current: 1, locationKind: 'page' }, 0, 3, en)?.text).toBe('2 pages left');
     expect(remainingText({ current: 4, locationKind: 'page' }, 0, 12, t)).toEqual({
-      text: '还剩 10 页',
+      text: '还剩 8 页',
       suffix: 'page',
     });
   });
@@ -163,6 +155,9 @@ describe('remainingText', () => {
     expect(remainingText({ current: 4, locationKind: 'page' }, 0, 0, t)).toBeNull();
     expect(remainingText({ current: 4, locationKind: 'page' }, 0, NaN, t)).toBeNull();
     expect(remainingText({ current: NaN, locationKind: 'chapter' }, 20, 0, t)).toBeNull();
+    expect(remainingText({ current: 1.5, locationKind: 'chapter' }, 20, 0, t)).toBeNull();
+    expect(remainingText({ current: 1, locationKind: 'page' }, 0, 20.5, t)).toBeNull();
+    expect(remainingText({ current: 21, locationKind: 'page' }, 0, 20, t)).toBeNull();
   });
 });
 

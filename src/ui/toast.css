@@ -4,76 +4,76 @@
 
 .lightink-toast-region {
   position: fixed;
-  right: max(20px, var(--lightink-safe-right, 0px));
-  /* 避让 26px 编辑器状态栏，不贴死底边。 */
-  bottom: max(40px, calc(var(--lightink-safe-bottom, 0px) + 40px));
+  right: max(6px, var(--lightink-safe-right, 0px));
+  bottom: max(40px, calc(40px + var(--lightink-safe-bottom, 0px)), var(--lightink-keyboard-inset, 0px));
   z-index: calc(var(--lightink-z-dialog, 100) - 10);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
-  max-width: min(380px, calc(100vw - 32px));
+  padding: 12px;
+  box-sizing: border-box;
+  width: min(414px, 100vw - 8px);
+  max-height: calc(100dvh - max(76px, var(--lightink-keyboard-inset, 0px)) - var(--lightink-safe-top, 0px) - var(--lightink-safe-bottom, 0px));
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   pointer-events: none;
 }
 
-/* 阅读器表面：抬高避让约 40–50px 阅读器底栏与漫画底栏。 */
 body:has(#app.is-workspace-reader) .lightink-toast-region,
 .lightink-toast-region[data-reader-theme] {
-  bottom: max(64px, calc(var(--lightink-safe-bottom, 0px) + 64px));
+  bottom: max(64px, calc(64px + var(--lightink-safe-bottom, 0px)), var(--lightink-keyboard-inset, 0px));
 }
 
 .lightink-toast {
-  pointer-events: auto;
+  --toast-tone: var(--lightink-info, var(--lightink-accent));
+  flex: none;
   display: grid;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: min(270px, 100%);
   grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas:
-    'icon title close'
-    'detail detail detail';
-  align-items: start;
+  grid-template-areas: 'icon title close';
+  align-items: center;
   column-gap: 10px;
-  row-gap: 6px;
-  min-width: min(300px, calc(100vw - 32px));
-  padding: 12px 12px 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--lightink-border-strong, var(--lightink-border)) 82%, transparent);
-  border-left-width: 3.5px;
-  border-left-style: solid;
-  border-radius: var(--lightink-radius-panel, 12px);
-  background-color: var(--lightink-bg-elevated, #ffffff);
-  background-image: linear-gradient(
-    180deg,
-    var(--lightink-bg-elevated, #ffffff),
-    var(--lightink-bg-elevated, #ffffff)
-  );
-  box-shadow: var(
-    --lightink-shadow-strong,
-    0 2px 6px color-mix(in srgb, var(--lightink-fg) 10%, transparent),
-    0 18px 40px -16px color-mix(in srgb, var(--lightink-fg) 36%, transparent)
-  );
+  padding: 10px 10px 10px 14px;
+  background-color: var(--lightink-bg-elevated, #fff);
   color: var(--lightink-fg);
-  font-size: var(--lightink-font-size-ui, 13px);
-  line-height: 1.5;
-  animation: lightink-toast-in var(--lightink-duration-base, 180ms)
-    var(--lightink-easing-standard);
+  border: 1px solid color-mix(in srgb, var(--lightink-fg) 14%, transparent);
+  border-radius: var(--lightink-radius-panel, 12px);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--lightink-fg) 10%, transparent);
+  font: 500 13px/1.5 var(--lightink-font-ui);
+  pointer-events: auto;
+  animation: lightink-toast-in var(--lightink-duration-base, 180ms) var(--lightink-easing-standard);
 }
 
-.lightink-toast.has-action,
-.lightink-toast:has(.lightink-toast-action) {
+.lightink-toast.has-action {
   grid-template-columns: auto minmax(0, 1fr) auto auto;
-  grid-template-areas:
-    'icon title action close'
-    'detail detail detail detail';
+  grid-template-areas: 'icon title action close';
+}
+
+.lightink-toast--success {
+  --toast-tone: var(--lightink-success, var(--lightink-accent));
+}
+
+.lightink-toast--warning {
+  --toast-tone: var(--lightink-warning, var(--lightink-accent));
+}
+
+.lightink-toast--error {
+  --toast-tone: var(--lightink-danger);
 }
 
 .lightink-toast-icon {
   grid-area: icon;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 20px;
-  margin-top: 1px;
-  color: var(--lightink-info, var(--lightink-accent));
-  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--toast-tone);
+  background: color-mix(in srgb, var(--toast-tone) 10%, transparent);
 }
 
 .lightink-toast-icon svg {
@@ -84,192 +84,142 @@ body:has(#app.is-workspace-reader) .lightink-toast-region,
 .lightink-toast-title {
   grid-area: title;
   margin: 0;
-  color: var(--lightink-fg-strong, var(--lightink-fg));
-  font-size: var(--lightink-font-size-ui, 13px);
-  font-weight: 600;
-  line-height: 1.48;
+  max-height: 6em;
+  overflow: auto;
   overflow-wrap: anywhere;
+  font-size: inherit;
+  font-weight: 550;
+  user-select: text;
+}
+
+.lightink-toast :is(button, summary) {
+  cursor: pointer;
+  font-family: inherit;
+  transition: background-color var(--lightink-duration-fast), color var(--lightink-duration-fast);
+}
+
+.lightink-toast :is(button, summary, pre):focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 1px;
 }
 
 .lightink-toast-action {
   grid-area: action;
-  align-self: center;
   margin: 0;
-  padding: 3px 10px;
-  min-height: 26px;
-  border: 1px solid color-mix(in srgb, var(--lightink-accent) 32%, transparent);
-  border-radius: var(--lightink-radius-pill, 999px);
+  padding: 5px 11px;
+  min-height: 30px;
+  max-width: 124px;
+  overflow-wrap: anywhere;
+  border: none;
+  border-radius: var(--lightink-radius-control, 8px);
   background: var(--lightink-accent-soft);
   color: var(--lightink-accent-ink, var(--lightink-accent));
-  font-family: var(--lightink-font-ui);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.4;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
-    border-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
-    color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard);
 }
 
-.lightink-toast-action:hover:not(:disabled),
-.lightink-toast-action:focus-visible {
-  border-color: transparent;
+.lightink-toast-action:hover:not(:disabled) {
   background: var(--lightink-accent);
   color: var(--lightink-accent-contrast);
-}
-
-.lightink-toast-action:disabled {
-  opacity: 0.6;
-  cursor: default;
 }
 
 .lightink-toast-close {
   grid-area: close;
   display: inline-grid;
   place-items: center;
-  margin: -2px -2px 0 0;
   padding: 0;
   border: none;
   border-radius: var(--lightink-radius-control, 8px);
   background: transparent;
   color: var(--lightink-muted);
-  font-size: 15px;
+  font-size: 18px;
   line-height: 1;
-  cursor: pointer;
-  width: 26px;
+  width: 28px;
   min-width: 26px;
-  height: 26px;
+  height: 28px;
   min-height: 26px;
 }
 
-.lightink-toast-close:hover {
+.lightink-toast-close:hover, .lightink-toast-copy:hover, .lightink-toast-detail summary:hover {
   color: var(--lightink-fg);
-  background: var(--lightink-selection);
+  background: color-mix(in srgb, var(--lightink-fg) 6%, transparent);
 }
 
-/* 技术详情与一键复制合入同一紧凑底栏：折叠态仅占一行，展开后 <pre> 占满整宽。 */
 .lightink-toast-detail {
   grid-column: 1 / -1;
   grid-row: 2;
-  margin: 2px 0 0;
+  min-width: 0;
+  margin-top: 8px;
   padding-top: 6px;
-  border-top: 1px solid color-mix(in srgb, var(--lightink-border) 68%, transparent);
+  border-top: 1px solid var(--lightink-border);
 }
 
 .lightink-toast-detail summary {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  min-height: 24px;
-  padding-right: 84px;
+  gap: 6px;
+  width: fit-content;
+  max-width: calc(100% - 96px);
+  min-height: 28px;
+  padding: 0 6px;
+  border-radius: 6px;
   color: var(--lightink-muted);
   font-size: 12px;
   line-height: 1.4;
-  cursor: pointer;
   user-select: none;
 }
 
-.lightink-toast-detail summary:hover {
-  color: var(--lightink-fg);
+.lightink-toast-detail summary::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin-right: 3px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+
+.lightink-toast-detail[open] summary::before {
+  transform: translateY(-1px) rotate(45deg);
 }
 
 .lightink-toast-detail pre {
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   padding: 8px 10px;
-  border: 1px solid var(--lightink-border);
-  border-radius: var(--lightink-radius-control, 8px);
-  background: var(--lightink-code-bg, var(--lightink-bg-sunken, transparent));
-  color: var(--lightink-code-fg, var(--lightink-fg));
-  font-family: var(--lightink-font-mono, monospace);
-  font-size: 11.5px;
-  line-height: 1.5;
+  border-radius: 8px;
+  background: var(--lightink-bg-sunken);
+  color: var(--lightink-fg);
+  font: 12px/1.5 var(--lightink-font-mono, monospace);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: 9em;
+  max-height: clamp(54px, min(21vh, 100dvh - 328px), 11em);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  user-select: text;
 }
 
-/* 纸墨工作室 §3.20：danger/success/info/warning 语义左边条 + 图标色，
-   不再借用 accent 表意。 */
-.lightink-toast--info {
-  border-left-color: var(--lightink-info, var(--lightink-accent));
-}
-
-.lightink-toast--info .lightink-toast-icon {
-  color: var(--lightink-info, var(--lightink-accent));
-}
-
-.lightink-toast--success {
-  border-left-color: var(--lightink-success, var(--lightink-accent));
-}
-
-.lightink-toast--success .lightink-toast-icon {
-  color: var(--lightink-success, var(--lightink-accent));
-}
-
-.lightink-toast--warning {
-  border-left-color: var(--lightink-warning, var(--lightink-accent));
-  background-color: var(--lightink-bg-elevated, #ffffff);
-  background-image: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--lightink-warning, var(--lightink-accent)) 8%, var(--lightink-bg-elevated)),
-    var(--lightink-bg-elevated)
-  );
-}
-
-.lightink-toast--warning .lightink-toast-icon {
-  color: var(--lightink-warning, var(--lightink-accent));
-}
-
-.lightink-toast--error {
-  border-left-color: var(--lightink-danger);
-  background-color: var(--lightink-bg-elevated, #ffffff);
-  background-image: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--lightink-danger) 5%, var(--lightink-bg-elevated)),
-    var(--lightink-bg-elevated)
-  );
-}
-
-.lightink-toast--error .lightink-toast-icon {
-  color: var(--lightink-danger);
-}
-
-/* §3.20：一键复制技术详情——与「技术详情」摘要同排右对齐，减少弹层纵向堆叠。 */
 .lightink-toast-copy {
   grid-column: 1 / -1;
   grid-row: 2;
   justify-self: end;
   align-self: start;
   position: relative;
-  z-index: 1;
-  margin: 8px 0 0;
-  padding: 2px 9px;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 88%, transparent);
-  border-radius: var(--lightink-radius-pill, 999px);
-  background: var(--lightink-bg-elevated, #ffffff);
-  color: var(--lightink-muted);
-  font-size: 11.5px;
-  font-weight: 500;
+  margin: 15px 0 0;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lightink-accent-ink, var(--lightink-accent));
+  font-weight: 550;
+  font-size: 12px;
   line-height: 1.4;
-  min-height: 24px;
-  cursor: pointer;
-  transition:
-    background-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
-    border-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
-    color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard);
-}
-
-.lightink-toast-copy:hover,
-.lightink-toast-copy:focus-visible {
-  color: var(--lightink-fg);
-  background: var(--lightink-selection);
+  min-height: 28px;
 }
 
 .lightink-toast-copy[data-copy-state='done'] {
   color: var(--lightink-success, var(--lightink-accent));
-  border-color: color-mix(in srgb, var(--lightink-success, var(--lightink-accent)) 45%, transparent);
 }
 
 .lightink-toast-copy[data-copy-state='failed'] {
@@ -308,26 +258,24 @@ body:has(#app.is-workspace-reader) .lightink-toast-region,
 
 @media (max-width: 760px) {
   .lightink-toast-region {
-    left: max(12px, var(--lightink-safe-left, 0px));
-    right: max(12px, var(--lightink-safe-right, 0px));
-    bottom: max(68px, calc(var(--lightink-safe-bottom, 0px) + 68px));
+    left: var(--lightink-safe-left, 0px);
+    right: var(--lightink-safe-right, 0px);
+    margin-inline: auto;
+    width: auto;
+    max-width: 430px;
+    bottom: max(58px, calc(var(--lightink-safe-bottom, 0px) + 58px), var(--lightink-keyboard-inset, 0px));
     align-items: stretch;
-    max-width: none;
   }
 
   .lightink-toast {
     min-width: 0;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-
-  .lightink-toast.has-action,
-  .lightink-toast:has(.lightink-toast-action) {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    column-gap: 7px;
+    padding: 6px 6px 6px 12px;
   }
 
   .lightink-toast-action {
-    min-height: 36px;
-    padding: 4px 12px;
+    min-height: 38px;
+    padding: 4px 10px;
   }
 
   .lightink-toast-close {
@@ -335,5 +283,50 @@ body:has(#app.is-workspace-reader) .lightink-toast-region,
     min-width: 44px;
     height: 44px;
     min-height: 44px;
+  }
+
+  .lightink-toast-detail {
+    margin-top: 4px;
+    padding-top: 2px;
+  }
+
+  .lightink-toast-detail summary, .lightink-toast-copy {
+    min-height: 38px;
+  }
+
+  .lightink-toast-copy {
+    margin-top: 7px;
+  }
+}
+@media (max-width: 375px) {
+  .lightink-toast.has-action {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: 'title action close';
+    border-inline-start: 3px solid var(--toast-tone);
+  }
+
+  .lightink-toast.has-action .lightink-toast-icon {
+    display: none;
+  }
+
+  .lightink-toast-action {
+    max-width: 96px;
+  }
+}
+
+@media (max-height: 420px) {
+  .lightink-toast-region {
+    padding-block: 6px;
+    gap: 5px;
+    bottom: max(38px, calc(var(--lightink-safe-bottom, 0px) + 38px), var(--lightink-keyboard-inset, 0px));
+  }
+
+  .lightink-toast {
+    padding-block: 3px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lightink-toast, .lightink-toast-out {
+    animation: none;
   }
 }

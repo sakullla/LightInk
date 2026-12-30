@@ -13,6 +13,7 @@ import {
   annotationColorKey,
   type AnnotationColor,
 } from './annotations.js';
+import { bindToolbarNavigation } from '../ui/toolbar-navigation.js';
 import { concealSheet, revealSheet } from '../ui/touch/sheet-transition.js';
 
 export type SelectionToolbarAction =
@@ -290,6 +291,7 @@ export function createSelectionToolbar(deps: SelectionToolbarDeps): SelectionToo
     const labelSpan = document.createElement('span');
     labelSpan.className = 'lightink-reader-selection-action-label';
     labelSpan.textContent = label;
+    button.setAttribute('aria-label', label);
     button.append(icon, labelSpan);
     button.addEventListener('click', (event) => {
       event.preventDefault();
@@ -339,18 +341,17 @@ export function createSelectionToolbar(deps: SelectionToolbarDeps): SelectionToo
   const explainButton = makeButton('explain', 'reader.assistant.action.explain');
   const summarizeButton = makeButton('summarize', 'reader.assistant.action.summarize');
   const removeButton = makeButton('removeHighlight', 'annotation.removeHighlight');
-  root.append(
-    colors,
-    highlightButton,
-    noteButton,
-    copyButton,
-    insertQuoteButton,
-    lookupButton,
-    aiTranslateButton,
-    explainButton,
-    summarizeButton,
-    removeButton,
-  );
+  root.setAttribute('aria-label', english ? 'Text selection' : '选中文字');
+  colors.prepend(highlightButton);
+  colors.append(removeButton);
+  const commands = document.createElement('div');
+  commands.className = 'lightink-reader-selection-commands';
+  commands.append(noteButton, copyButton, insertQuoteButton, lookupButton);
+  const ai = document.createElement('div');
+  ai.className = 'lightink-reader-selection-ai';
+  ai.append(aiTranslateButton, explainButton, summarizeButton);
+  root.append(colors, commands, ai);
+  bindToolbarNavigation(root);
 
   const applyCompanionEnabled = (enabled: boolean): void => {
     insertQuoteButton.hidden = !enabled;

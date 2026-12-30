@@ -29,6 +29,7 @@ import {
   nextMatchIndex,
   replaceAllTr,
   replaceCurrentTr,
+  sourceReplacement,
   stepMatchTr,
 } from '../plugins/find-replace.js';
 
@@ -349,6 +350,15 @@ describe('纸墨工作室 §3.10：查找面板钉版心（computeFindPanelPin�
       host: { right: 800 },
     });
     expect(pin.top).toBe(32);
+  });
+});
+
+describe('sourceReplacement', () => {
+  it('preserves intervening markup and produces a single undoable, literal edit', () => {
+    const text = '# 封面\n\nHello **hello** 🍀 hello!';
+    const patch = sourceReplacement(text, collectSourceMatches(text, 'hello'), '$&');
+    expect(patch).toEqual({ start: 6, end: text.length - 1, text: '$& **$&** 🍀 $&' });
+    expect(sourceReplacement(text, [], 'none')).toBeNull();
   });
 });
 

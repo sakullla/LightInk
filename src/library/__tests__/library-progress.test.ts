@@ -515,6 +515,10 @@ describe('libraryProgressReadingMs / formatLibraryReadingDuration', () => {
     expect(formatLibraryReadingDuration(45 * 60_000)).toBe('45m');
     expect(formatLibraryReadingDuration(3_600_000)).toBe('1h');
     expect(formatLibraryReadingDuration(3 * 3_600_000 + 12 * 60_000)).toBe('3h12m');
+    expect(formatLibraryReadingDuration(3 * 3_600_000 + 12 * 60_000, 'zh-CN')).toBe('3 小时 12 分钟');
+    expect(formatLibraryReadingDuration(3_600_000, 'zh-CN')).toBe('1 小时');
+    expect(formatLibraryReadingDuration(60_000, 'zh-CN')).toBe('1 分钟');
+    expect(formatLibraryReadingDuration(65 * 60_000, 'en')).toBe('1h 5m');
   });
 });
 

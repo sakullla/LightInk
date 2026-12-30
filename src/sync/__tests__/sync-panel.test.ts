@@ -29,6 +29,100 @@ afterEach(() => {
 });
 
 describe('sync panel', () => {
+  const profile = {
+    id: 'profile-1', name: 'Cloud', url: 'https://files.example', authType: 'basic' as const,
+    allowHttp: false, needsCredential: false, updatedAt: 1,
+  };
+
+  it('preserves early edits when a saved profile arrives, and asks for credentials for the new host', async () => {
+    const deps = createDeps();
+    let finish!: (value: typeof profile) => void;
+    deps.webdav.getProfile = () => new Promise((resolve) => { finish = resolve; });
+    showSyncPanel(deps);
+    const dialog = document.querySelector<HTMLElement>('.lightink-sync-dialog')!;
+    const fields = dialog.querySelectorAll<HTMLInputElement>('.lightink-sync-field input');
+    fields[0]!.value = 'Draft';
+    fields[1]!.value = 'https://other.example';
+    fields[1]!.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(button(dialog, '测试连接').disabled).toBe(true);
+    finish(profile);
+    await settle();
+    expect(fields[0]!.value).toBe('Draft');
+    expect(fields[1]!.value).toBe('https://other.example');
+    button(dialog, '测试连接').click();
+    expect(deps.webdav.testProfile).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(fields[2]);
+    expect(fields[3]!.getAttribute('aria-invalid')).toBe('true');
+    expect(dialog.querySelector<HTMLElement>('.lightink-sync-section--danger')!.hidden).toBe(true);
+    dialog.querySelector<HTMLButtonElement>('.lightink-sync-profile button')!.click();
+    expect(fields[1]!.value).toBe(profile.url);
+    expect(button(dialog, '立即同步').disabled).toBe(false);
+    button(dialog, '关闭').click();
+  });
+
+  it('keeps the sign-in for a path edit, clears it for a different origin and cancels removal with Escape', async () => {
+    const deps = createDeps();
+    deps.webdav.getProfile = async () => profile;
+    showSyncPanel(deps);
+    await settle();
+    const dialog = document.querySelector<HTMLElement>('.lightink-sync-dialog')!;
+    const fields = dialog.querySelectorAll<HTMLInputElement>('.lightink-sync-field input');
+    const update = (index: number, value: string): void => {
+      fields[index]!.value = value;
+      fields[index]!.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    button(dialog, '修改连接').click();
+    update(2, 'reader');
+    update(3, 'secret');
+    update(1, profile.url + '/books');
+    expect(fields[3]!.value).toBe('secret');
+    update(1, 'https://elsewhere.example/books');
+    expect(fields[2]!.value).toBe('');
+    expect(fields[3]!.value).toBe('');
+    button(dialog, '保存配置').click();
+    expect(deps.webdav.saveProfile).not.toHaveBeenCalled();
+    dialog.querySelector<HTMLButtonElement>('.lightink-sync-profile button')!.click();
+    const forget = button(dialog, '忘记目标');
+    forget.click();
+    expect(document.activeElement?.textContent).toBe('取消');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    expect(document.activeElement).toBe(forget);
+    expect(deps.webdav.forgetProfile).not.toHaveBeenCalled();
+    expect(dialog.isConnected).toBe(true);
+    button(dialog, '关闭').click();
+  });
+
+  it('does not open the touch keyboard on mount and advances fields only after composition ends', async () => {
+    document.documentElement.dataset.touchPrimary = '';
+    const deps = createDeps();
+    try {
+      showSyncPanel(deps);
+      await settle();
+      const dialog = document.querySelector<HTMLElement>('.lightink-sync-dialog')!;
+      const fields = dialog.querySelectorAll<HTMLInputElement>('.lightink-sync-field input');
+      expect(document.activeElement).toBe(dialog);
+      button(dialog, '测试连接').click();
+      expect(document.activeElement).toBe(fields[0]);
+      const press = (index: number, composing = false) => fields[index]!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing: composing }),
+      );
+      press(0, true);
+      expect(document.activeElement).toBe(fields[0]);
+      fillConnection(dialog);
+      for (let i = 0; i < 3; i++) {
+        press(i);
+        expect(document.activeElement).toBe(fields[i + 1]);
+      }
+      press(3);
+      await settle();
+      expect(deps.webdav.saveProfile).toHaveBeenCalledOnce();
+      expect(document.activeElement).toBe(button(dialog, '立即同步'));
+      button(dialog, '关闭').click();
+    } finally {
+      delete document.documentElement.dataset.touchPrimary;
+    }
+  });
+
   it('saves a WebDAV profile and runs a manual sync', async () => {
     const panelDeps = createDeps();
     const saveProfile = vi.fn(async (input: SyncProfileInput) => ({
@@ -236,6 +330,7 @@ describe('sync panel', () => {
     showSyncPanel(panelDeps);
     await settle();
     const dialog = document.querySelector<HTMLElement>('.lightink-sync-dialog')!;
+    fillConnection(dialog);
     button(dialog, '测试连接').click();
     await settle();
     expect(dialog.textContent).toContain('服务器缺少同步所需的 WebDAV 能力');
@@ -301,6 +396,8 @@ describe('sync panel', () => {
     await settle();
     const dialog = document.querySelector<HTMLElement>('.lightink-sync-dialog')!;
     button(dialog, '忘记目标').click();
+    expect(panelDeps.webdav.forgetProfile).not.toHaveBeenCalled();
+    button(dialog, '确认移除').click();
     await settle();
 
     const fields = dialog.querySelectorAll<HTMLInputElement>('.lightink-sync-field input');
@@ -345,6 +442,7 @@ describe('sync panel', () => {
     showSyncPanel(panelDeps);
     await settle();
     const dialog = document.querySelector<HTMLElement>('.lightink-sync-dialog')!;
+    fillConnection(dialog);
     button(dialog, '测试连接').click();
     await settle();
     const message = dialog.querySelector<HTMLElement>('.lightink-sync-message')!;
@@ -412,6 +510,7 @@ describe('sync panel', () => {
     showSyncPanel(panelDeps);
     await settle();
     const dialog = document.querySelector<HTMLElement>('.lightink-sync-dialog')!;
+    fillConnection(dialog);
     button(dialog, '测试连接').click();
     await settle();
     const message = dialog.querySelector<HTMLElement>('.lightink-sync-message')!;
@@ -432,6 +531,7 @@ describe('sync panel', () => {
     showSyncPanel(panelDeps);
     await settle();
     const dialog = document.querySelector<HTMLElement>('.lightink-sync-dialog')!;
+    fillConnection(dialog);
     button(dialog, '测试连接').click();
     await settle();
     const message = dialog.querySelector<HTMLElement>('.lightink-sync-message')!;
@@ -566,11 +666,19 @@ describe('sync panel', () => {
       (candidate) => candidate.textContent === '取消同步',
     );
     expect(cancelButton).toBeTruthy();
+    expect(document.activeElement).toBe(cancelButton);
+    expect(document.querySelector<HTMLElement>('.lightink-sync-body')!.inert).toBe(true);
+    for (const shiftKey of [false, true]) {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, cancelable: true }));
+      expect(document.activeElement).toBe(cancelButton);
+    }
     cancelButton!.click();
     await settle();
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(document.querySelector<HTMLElement>('.lightink-sync-progress')?.hidden).toBe(true);
     expect(document.querySelector('.lightink-sync-status-state')?.textContent).toBe('已取消');
+    expect(document.querySelector<HTMLElement>('.lightink-sync-body')!.inert).toBe(false);
+    expect(panelDeps.sync.listConflicts).toHaveBeenCalledTimes(2);
     button(document.querySelector('.lightink-sync-dialog')!, '关闭').click();
   });
 
@@ -796,6 +904,14 @@ describe('sync-panel.css 增补层（纸墨工作室 §3.17）', () => {
     button(dialog, '关闭').click();
   });
 });
+
+function fillConnection(dialog: HTMLElement): void {
+  const fields = dialog.querySelectorAll<HTMLInputElement>('.lightink-sync-field input');
+  ['Home', 'https://dav.example', 'reader', 'demo'].forEach((value, index) => {
+    fields[index]!.value = value;
+    fields[index]!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
 
 function button(root: ParentNode, label: string): HTMLButtonElement {
   const value = Array.from(root.querySelectorAll('button')).find(

@@ -35,6 +35,8 @@ import {
   type AnnotationColor,
   type AnnotationKind,
 } from './annotations.js';
+import { createIcon } from '../ui/icons.js';
+import { containTabKey } from '../ui/modal-focus.js';
 import type { MessageKey } from '../i18n/messages.js';
 import type { OutputScope } from './annotation-output.js';
 import { bindImeSafeQuery, observeLoadMore } from './search-panel.js';
@@ -249,10 +251,10 @@ function createActionButton(
   const button = document.createElement('button');
   button.type = 'button';
   button.className = className;
-  button.textContent = label;
-  if (ariaLabel !== undefined) {
-    button.setAttribute('aria-label', ariaLabel);
-  }
+  const icon = className.endsWith('-jump') ? 'arrowRight' : className.endsWith('-edit') ? 'edit' : 'trash';
+  button.append(createIcon(document, icon));
+  button.title = label;
+  button.setAttribute('aria-label', ariaLabel ?? label);
   button.addEventListener('click', onClick);
   return button;
 }
@@ -337,7 +339,7 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
     optionsButton = document.createElement('button');
     optionsButton.type = 'button';
     optionsButton.className = 'lightink-reader-sidebar-output-options';
-    optionsButton.textContent = '…';
+    optionsButton.append(createIcon(document, 'more'));
     optionsButton.title = deps.t('annotation.export.options');
     optionsButton.setAttribute('aria-label', optionsButton.title);
     optionsButton.setAttribute('aria-haspopup', 'dialog');
@@ -347,7 +349,7 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'lightink-reader-sidebar-close';
-  close.textContent = '×';
+  close.append('×', createIcon(document, 'arrowLeft'));
   close.setAttribute('aria-label', deps.t('annotation.closeSidebar'));
   close.setAttribute('title', deps.t('annotation.closeSidebar'));
   close.addEventListener('click', () => deps.onClose?.());
@@ -368,6 +370,7 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
   searchIcon.setAttribute('aria-hidden', 'true');
   const noteSearchInput = document.createElement('input');
   noteSearchInput.type = 'text';
+  noteSearchInput.dataset.tip = '';
   noteSearchInput.className = 'lightink-reader-sidebar-note-search-input';
   noteSearchInput.setAttribute('aria-label', deps.t('annotation.search.placeholder'));
   noteSearchInput.placeholder = deps.t('annotation.search.placeholder');
@@ -400,7 +403,7 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
   const colors = document.createElement('div');
   colors.className = 'lightink-reader-sidebar-search-scope-colors';
   colors.setAttribute('role', 'group');
-  colors.setAttribute('aria-label', deps.t('annotation.filter.all'));
+  colors.setAttribute('aria-label', deps.t('annotation.filter.allColors'));
   const colorButtons = new Map<ColorFilter, HTMLButtonElement>();
   let currentColor: ColorFilter = 'all';
 
@@ -439,6 +442,7 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
       const active = filter === currentFilter;
       button.setAttribute('aria-pressed', active ? 'true' : 'false');
       button.setAttribute('aria-selected', active ? 'true' : 'false');
+      button.tabIndex = active ? 0 : -1;
       button.classList.toggle('lightink-reader-sidebar-search-scope-option--active', active);
     }
     for (const [color, button] of colorButtons) {
@@ -475,12 +479,31 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
     scopeList.appendChild(button);
   }
 
+  scopeList.setAttribute('aria-label', deps.t('reader.search.scope'));
+  scopeList.addEventListener('keydown', (event) => {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.isComposing) return;
+    const current = scopes.indexOf(currentFilter);
+    let index: number;
+    switch (event.key) {
+      case 'ArrowRight': index = (current + 1) % scopes.length; break;
+      case 'ArrowLeft': index = (current + scopes.length - 1) % scopes.length; break;
+      case 'Home': index = 0; break;
+      case 'End': index = scopes.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const next = scopes[index]!;
+    setFilter(next);
+    filterButtons.get(next)?.focus({ preventScroll: true });
+  });
+
   const allColor = createFilterButton(
     {
       className: 'lightink-reader-sidebar-search-scope-color lightink-reader-sidebar-color-filter',
       dataset: { color: 'all' },
-      text: deps.t('annotation.filter.all'),
-      ariaLabel: deps.t('annotation.filter.all'),
+      text: deps.t('annotation.filter.allColors'),
+      ariaLabel: deps.t('annotation.filter.allColors'),
     },
     () => {
       currentColor = 'all';
@@ -537,9 +560,9 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
    */
   const syncSearchMode = (): void => {
     const documentMode = currentFilter === 'document' && documentCategoryVisible();
-    const label = deps.t(
-      documentMode ? 'reader.search.document' : 'annotation.search.placeholder',
-    );
+    const combined = currentFilter === 'all' && currentColor === 'all' && documentSearchAvailable();
+    const label = deps.t(documentMode ? 'reader.search.document'
+      : combined ? 'reader.search.all' : 'annotation.search.placeholder');
     noteSearchInput.placeholder = label;
     noteSearchInput.setAttribute('aria-label', label);
   };
@@ -592,6 +615,7 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
 
   /** 颜色筛选离开「全部」时退出正文检索；回到「全部」且有查询时恢复合并搜索。 */
   const syncColorSearchScope = (): void => {
+    syncSearchMode();
     if (search !== undefined && !unsupported() && currentFilter !== 'document') {
       if (currentColor === 'all' && currentFilter === 'all' && annotationQuery.trim() !== '') {
         renderCombined();
@@ -629,6 +653,7 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
 
   noteSearchInput.addEventListener('input', applyLocalQuery);
   noteSearchInput.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Enter' && currentFilter === 'document' && search !== undefined) {
       event.preventDefault();
       event.stopPropagation();
@@ -653,6 +678,8 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
   });
 
   root.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (root.classList.contains('is-touch-sheet')) containTabKey(event, root);
     if (event.target === noteSearchInput) {
       return;
     }
@@ -676,7 +703,7 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
     }
   });
 
-  const renderItem = (annotation: Annotation): HTMLLIElement => {
+  const renderItem = (annotation: Annotation, group?: string): HTMLLIElement => {
     const li = document.createElement('li');
     li.className = 'lightink-reader-sidebar-item';
     li.dataset.annotationId = annotation.id;
@@ -696,12 +723,14 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
       styleSwatch(swatch, color);
       meta.appendChild(swatch);
     }
+    if (annotation.kind === 'bookmark') meta.append(createIcon(document, 'bookmark'));
     meta.appendChild(kind);
     const location = annotationLocationText(annotation, deps.t);
     if (location !== null) {
       const where = document.createElement('span');
       where.className = 'lightink-reader-sidebar-location';
       where.textContent = location;
+      where.hidden = location === group;
       meta.appendChild(where);
     }
     li.appendChild(meta);
@@ -713,7 +742,7 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
       annotation.kind === 'note'
         ? annotation.note ?? annotation.quote
         : annotation.quote ?? annotation.note;
-    text.textContent = body ?? deps.t(`annotation.kind.${annotation.kind}`);
+    text.textContent = body?.trim() ? body : '';
     li.appendChild(text);
 
     if (
@@ -758,7 +787,7 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
       );
       actions.appendChild(remove);
     }
-    li.appendChild(actions);
+    meta.appendChild(actions);
     li.addEventListener('click', (event) => {
       const target = event.target;
       if (target instanceof Element && target.closest('button') !== null) {
@@ -963,7 +992,10 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
     if (exportButton !== null && optionsButton !== null) {
       exportButton.disabled = liveCount === 0;
       optionsButton.disabled = liveCount === 0;
-      exportButton.textContent = deps.t('annotation.export.count', { n: String(visible.length) });
+      exportButton.hidden = optionsButton.hidden = currentFilter === 'document';
+      exportButton.textContent = visible.length
+        ? deps.t('annotation.export.count', { n: String(visible.length) })
+        : deps.t('annotation.export.button');
       exportButton.title = deps.t(hasLocalFilter ? 'annotation.export.matches' : 'annotation.export.all', {
         n: String(visible.length),
       });
@@ -1056,15 +1088,20 @@ export function createAnnotationPanel(deps: AnnotationPanelDeps): AnnotationPane
     const groups = grouped ? groupByDocumentPosition(visible, deps.t) : null;
     if (groups !== null && groups.length >= 2) {
       for (const group of groups) {
-        const header = document.createElement('header');
+        const header = document.createElement('li');
         header.className = 'lightink-reader-sidebar-group';
-        header.textContent = deps.t('reader.sidebar.groupHeader', {
+        const first = group.items[0]!;
+        const format = first.locator.format;
+        const labelKey = format === 'pdf' || format === 'cbz' ? 'reader.sidebar.pageGroup'
+          : group.groupLabel === GROUP_LABEL_FALLBACK ? 'reader.sidebar.unknownGroup' : 'reader.sidebar.groupHeader';
+        header.textContent = deps.t(labelKey, {
           chapter: group.groupLabel,
           count: String(group.items.length),
         });
+        const location = annotationLocationText(first, deps.t);
         list.insertBefore(header, firstHit);
         for (const annotation of group.items) {
-          list.insertBefore(renderItem(annotation), firstHit);
+          list.insertBefore(renderItem(annotation, location ?? undefined), firstHit);
         }
       }
     } else {

@@ -208,7 +208,9 @@ export function createStatusBar(
   encoding.className = 'lightink-status-encoding';
   const counts = doc.createElement('span') as HTMLSpanElement;
   counts.className = 'lightink-status-counts';
-  details.append(modeChip, position, encoding, counts);
+  const briefCounts = doc.createElement('span') as HTMLSpanElement;
+  briefCounts.className = 'lightink-status-brief';
+  details.append(counts, briefCounts, position, encoding, modeChip);
   element.append(persistence, details);
 
   function applyVisibility(): void {
@@ -246,16 +248,21 @@ export function createStatusBar(
       delete element.dataset.readerPhase;
       element.dataset.saveStatus = snapshot.saveStatus;
       persistence.hidden = false;
-      persistence.textContent = labels.save[snapshot.saveStatus];
+      const saveStatus = labels.save[snapshot.saveStatus];
+      if (persistence.textContent !== saveStatus) persistence.textContent = saveStatus;
       const canClickSave =
         snapshot.saveStatus === 'dirty' && options.onSaveClick !== undefined;
       if (canClickSave) {
+        persistence.setAttribute('role', 'button');
+        persistence.setAttribute('aria-label', labels.saveClickHint ?? saveStatus);
         persistence.dataset.clickable = 'true';
         persistence.tabIndex = 0;
         if (labels.saveClickHint !== undefined) {
           persistence.title = labels.saveClickHint;
         }
       } else {
+        persistence.setAttribute('role', 'status');
+        persistence.setAttribute('aria-label', saveStatus);
         delete persistence.dataset.clickable;
         persistence.tabIndex = -1;
         persistence.title = '';
@@ -286,14 +293,13 @@ export function createStatusBar(
       const rawSel = snapshot.selectionMarkdown?.trim() ?? '';
       if (rawSel !== '') {
         counts.dataset.hasSelection = 'true';
-        counts.textContent = formatSelectionWordStats(
-          computeWordStats(snapshot.selectionMarkdown!),
-          totalStats,
-          labels,
-        );
+        const selected = computeWordStats(snapshot.selectionMarkdown!);
+        counts.textContent = formatSelectionWordStats(selected, totalStats, labels);
+        briefCounts.textContent = `${labels.selected ?? labels.words} ${formatCount(selected.words)} / ${formatCount(totalStats.words)}`;
       } else {
         delete counts.dataset.hasSelection;
         const baseStats = formatWordStats(totalStats, labels);
+        briefCounts.textContent = `${labels.words} ${formatCount(totalStats.words)}`;
         const mins =
           labels.readingTime !== undefined ? estimateReadingMinutes(totalStats) : 0;
         counts.textContent =
@@ -301,9 +307,14 @@ export function createStatusBar(
             ? `${baseStats} · ${labels.readingTime(mins)}`
             : baseStats;
       }
+      briefCounts.title = counts.textContent;
+      briefCounts.setAttribute('aria-label', counts.textContent);
       return;
     }
 
+    persistence.setAttribute('role', 'status');
+    persistence.setAttribute('aria-label', labels.reader.phase[snapshot.state.phase]);
+    briefCounts.textContent = '';
     modeChip.hidden = true;
     modeChip.textContent = '';
     delete persistence.dataset.clickable;

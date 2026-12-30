@@ -26,8 +26,8 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: min(32rem, calc(100vw - 2.5rem));
-  max-width: 36rem;
+  width: min(var(--lightink-assistant-width), calc(100vw - 18px));
+  container: assistant / size;
   max-height: 100%;
   overflow: hidden;
   overscroll-behavior: contain;
@@ -35,9 +35,7 @@
   background: var(--lightink-bg-elevated);
   border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-dialog);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--lightink-fg) 4%, transparent),
-    var(--lightink-shadow);
+  box-shadow: 0 10px 38px -12px color-mix(in srgb, var(--lightink-fg) 24%, transparent);
   font-family: var(--lightink-font-ui);
   font-size: var(--lightink-font-size-ui, 0.8rem);
   line-height: 1.45;
@@ -56,113 +54,112 @@
   display: none;
 }
 
-/* ===== 头部 ===== */
+/* Pin an open assistant next to the document when both remain readable. */
+:root {
+  --lightink-assistant-width: clamp(380px, 32vw, 472px);
+}
+
+@media (min-width: 800px) {
+  body:has(> .lightink-reader-assistant-panel[data-assistant-surface='editor']:not(.is-touch-sheet, [hidden])) #app.is-workspace-editor #lightink-main,
+  body:has(> .lightink-reader-assistant-panel[data-assistant-surface='reader']:not(.is-touch-sheet, [hidden])) #app.is-workspace-reader #lightink-main:not(.is-companion-open) {
+    margin-right: var(--lightink-assistant-width);
+  }
+
+  body:not(:has(#lightink-main.is-companion-open)) .lightink-reader-assistant-panel:not(.is-touch-sheet):is([data-assistant-surface='editor'], [data-assistant-surface='reader']) {
+    right: 0 !important;
+    border-radius: 0;
+    border-width: 0 0 0 1px;
+    box-shadow: none;
+  }
+}
+
+.lightink-reader-assistant-panel:not(.is-touch-sheet)[data-assistant-surface='library'] {
+  margin: 16px 12px 12px 0;
+}
+
+.lightink-reader-assistant-panel [hidden] {
+  display: none !important;
+}
+
+.lightink-reader-assistant-panel:focus {
+  outline: none;
+}
 
 .lightink-reader-assistant-head {
   display: flex;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--assistant-space-2);
-  padding: 0.45rem var(--assistant-space-3) 0.45rem var(--assistant-space-4);
-  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 70%, transparent);
+  gap: 4px;
+  padding: 0 12px 0 19px;
+  min-height: 54px;
+  border-bottom: 1px solid var(--lightink-border);
+  background: var(--lightink-bg-elevated);
 }
 
 .lightink-reader-assistant-title {
   flex: 1 1 auto;
   min-width: 0;
-  color: var(--lightink-fg-strong);
-  font-size: var(--assistant-font-lg);
-  font-weight: 650;
-  letter-spacing: 0.01em;
-}
-
-.lightink-reader-assistant-close {
-  flex: 0 0 auto;
-  min-width: 28px;
-  min-height: 28px;
-  border: 0;
-  border-radius: var(--lightink-radius-control);
-  background: transparent;
-  color: var(--lightink-muted);
-  font-size: 1rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.lightink-reader-assistant-close:hover {
-  background: color-mix(in srgb, var(--lightink-fg) 8%, transparent);
   color: var(--lightink-fg);
+  font-size: 16px;
+  font-weight: 620;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.lightink-reader-assistant-close:focus-visible {
-  outline: 2px solid var(--lightink-accent);
-  outline-offset: 1px;
-}
-
-/* 历史入口在标题左侧；展开后变成返回。 */
-.lightink-reader-assistant-history-toggle {
-  flex: 0 0 auto;
-  min-height: 28px;
-  padding: 0 0.5rem;
+.lightink-reader-assistant-head button,
+.lightink-reader-assistant-history-delete {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  width: 34px;
+  height: 34px;
   border: 0;
-  border-radius: var(--lightink-radius-control);
+  border-radius: 8px;
   background: transparent;
   color: var(--lightink-muted);
-  font-size: var(--assistant-font-sm);
-  line-height: 1.2;
-  white-space: nowrap;
   cursor: pointer;
+}
+
+.lightink-reader-assistant-head button .lightink-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.lightink-reader-assistant-new:hover,
+.lightink-reader-assistant-close:hover {
+  color: var(--lightink-fg);
+  background: color-mix(in srgb, var(--lightink-fg) 8%, transparent);
 }
 
 .lightink-reader-assistant-history-toggle:hover,
 .lightink-reader-assistant-history-toggle[aria-expanded='true'] {
   background: var(--lightink-accent-soft);
-  color: var(--lightink-fg);
+  color: var(--lightink-accent-ink);
 }
 
-.lightink-reader-assistant-history-toggle:focus-visible {
+.lightink-reader-assistant-history-toggle[aria-expanded='true'] {
+  order: -1;
+  margin-left: -8px;
+  color: var(--lightink-accent-ink);
+}
+
+.lightink-reader-assistant-panel button:focus-visible {
   outline: 2px solid var(--lightink-accent);
-  outline-offset: 1px;
-}
-
-/* 头部一级「新建会话」图标按钮（ADR-10 / R2）：图标 chrome 用 ink 洗色。 */
-.lightink-reader-assistant-new {
-  flex: 0 0 auto;
-  min-width: 28px;
-  min-height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--lightink-radius-control);
-  background: transparent;
-  color: var(--lightink-muted);
-  line-height: 1;
-  cursor: pointer;
-}
-
-.lightink-reader-assistant-new:hover {
-  background: color-mix(in srgb, var(--lightink-fg) 8%, transparent);
-  color: var(--lightink-fg);
-}
-
-.lightink-reader-assistant-new:focus-visible {
-  outline: 2px solid var(--lightink-accent);
-  outline-offset: 1px;
+  outline-offset: -1px;
 }
 
 .lightink-reader-assistant-history {
   display: flex;
   flex-direction: column;
-  gap: var(--assistant-space-3);
+  gap: 16px;
+  flex: 1;
   min-height: 0;
-  flex: 1 1 auto;
-  padding: var(--assistant-space-3) var(--assistant-space-4) var(--assistant-space-4);
+  padding: 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-}
-
-.lightink-reader-assistant-history[hidden] {
-  display: none;
 }
 
 .lightink-reader-assistant-panel.is-history .lightink-reader-assistant-main,
@@ -170,68 +167,171 @@
   display: none;
 }
 
-.lightink-reader-assistant-history-new {
-  flex: 0 0 auto;
-  min-height: 2.2rem;
-  width: 100%;
-  padding: 0 var(--assistant-space-4);
-  border: 1px solid color-mix(in srgb, var(--lightink-fg) 20%, transparent);
-  border-radius: var(--lightink-radius-control);
-  background: var(--lightink-bg-sunken);
+.lightink-reader-assistant-history-search {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  min-height: 38px;
+  padding-inline: 12px 8px;
+  border: 1px solid var(--lightink-border);
+  border-radius: 9px;
+  background: var(--lightink-bg);
+  color: var(--lightink-muted);
+}
+
+.lightink-reader-assistant-history-search:focus-within {
+  border-color: var(--lightink-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lightink-accent) 12%, transparent);
+}
+
+.lightink-reader-assistant-history-search input {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+  flex: 1;
   color: var(--lightink-fg);
+  background: transparent;
   font: inherit;
-  font-size: var(--assistant-font-md);
-  font-weight: 600;
+  font-size: 14px;
+}
+
+.lightink-reader-assistant-history-search input:focus {
+  outline: none;
+}
+
+.lightink-reader-assistant-history-new {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  align-self: center;
+  min-height: 38px;
+  padding-inline: 16px;
+  margin-bottom: auto;
+  border: 0;
+  border-radius: 9px;
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
   cursor: pointer;
 }
 
 .lightink-reader-assistant-history-new:hover {
   background: var(--lightink-accent-soft);
-}
-
-.lightink-reader-assistant-history-new:focus-visible {
-  outline: 2px solid var(--lightink-accent);
-  outline-offset: 1px;
+  box-shadow: inset 0 0 0 1px var(--lightink-accent);
 }
 
 .lightink-reader-assistant-history-list {
   display: flex;
   flex-direction: column;
-  gap: var(--assistant-space-1);
+  gap: 5px;
   margin: 0;
-  padding: 0;
+  padding: 2px;
+  min-height: 0;
   list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .lightink-reader-assistant-history-empty {
-  margin: 0.4rem 0.2rem;
+  margin: auto 0 0;
   color: var(--lightink-muted);
-  font-size: var(--assistant-font-md);
+  font-size: 14px;
+  text-align: center;
 }
 
 .lightink-reader-assistant-history-item {
   display: flex;
-  align-items: stretch;
-  gap: var(--assistant-space-1);
+  align-items: center;
+  flex: none;
+  gap: 4px;
 }
 
-/* 会话历史行 40px（§3.13）：单行标题 + 右侧时间；当前会话 accent-soft 胶囊。 */
+.lightink-reader-assistant-history-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--assistant-font-md);
+  font-weight: 550;
+  line-height: 1.35;
+}
+
+.lightink-reader-assistant-history-item.is-deleting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  padding: 10px;
+  gap: 6px;
+  background: var(--lightink-bg-sunken);
+  border-radius: 10px;
+}
+
+.lightink-reader-assistant-history-item.is-deleting .lightink-reader-assistant-history-title {
+  grid-column: 1 / -1;
+}
+
+.lightink-reader-assistant-history-item.is-deleting strong {
+  color: var(--lightink-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.lightink-reader-assistant-history-cancel,
+.lightink-reader-assistant-history-confirm {
+  min-height: 34px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--lightink-fg);
+  border: 1px solid var(--lightink-border);
+  border-radius: 8px;
+  background: var(--lightink-bg-elevated);
+  cursor: pointer;
+}
+
+.lightink-reader-assistant-history-confirm {
+  color: var(--lightink-danger);
+  border-color: color-mix(in srgb, var(--lightink-danger) 35%, transparent);
+}
+
+.lightink-reader-assistant-history-confirm:hover {
+  background: color-mix(in srgb, var(--lightink-danger) 10%, var(--lightink-bg-elevated));
+}
+
+.lightink-reader-assistant-history-cancel:hover {
+  background: var(--lightink-accent-soft);
+}
+
 .lightink-reader-assistant-history-open {
   display: flex;
-  flex: 1 1 auto;
-  flex-direction: row;
+  flex: 1;
   align-items: center;
-  gap: var(--assistant-space-2);
   min-width: 0;
   min-height: 40px;
-  padding: 0.3rem var(--assistant-space-3);
-  border: 0;
-  border-radius: var(--lightink-radius-control);
+  padding: 12px 10px;
+  gap: 10px;
+  border: none;
+  border-radius: 9px;
   background: transparent;
   color: var(--lightink-fg);
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.lightink-reader-assistant-history-open .lightink-icon {
+  color: var(--lightink-muted);
+  flex: none;
+}
+
+.lightink-reader-assistant-history-item.is-active .lightink-reader-assistant-history-open .lightink-icon {
+  color: var(--lightink-accent-ink);
 }
 
 .lightink-reader-assistant-history-item.is-active .lightink-reader-assistant-history-open {
@@ -251,17 +351,6 @@
   outline-offset: 1px;
 }
 
-.lightink-reader-assistant-history-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--assistant-font-md);
-  font-weight: 550;
-  line-height: 1.35;
-}
-
 .lightink-reader-assistant-history-item.is-active .lightink-reader-assistant-history-title {
   color: var(--lightink-fg-strong);
   font-weight: 600;
@@ -274,20 +363,6 @@
   line-height: 1.2;
 }
 
-/* 删除按钮常显（§3.13）：不依赖悬停显隐；hover 沿用 ADR-5 的 ink 洗色
-   （touch-feedback-css.test.ts 锁定）。 */
-.lightink-reader-assistant-history-delete {
-  flex: 0 0 auto;
-  align-self: center;
-  min-width: 28px;
-  min-height: 28px;
-  border: 0;
-  border-radius: var(--lightink-radius-control);
-  background: transparent;
-  color: var(--lightink-muted);
-  cursor: pointer;
-}
-
 .lightink-reader-assistant-history-delete:hover {
   background: color-mix(in srgb, var(--lightink-fg) 8%, transparent);
   color: var(--lightink-fg);
@@ -298,66 +373,90 @@
   outline-offset: 1px;
 }
 
-/* ===== 未配置引导（R5：引导而非空聊天框） ===== */
-
 .lightink-reader-assistant-guide {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 0.75rem;
-  padding: 1.25rem 1rem 1.5rem;
+  align-items: center;
+  min-height: 0;
+  gap: 12px;
+  padding: 24px clamp(20px, 8cqw, 42px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  text-align: center;
 }
 
-.lightink-reader-assistant-guide[hidden] {
-  display: none;
+.lightink-reader-assistant-guide > *,
+.lightink-reader-assistant-welcome > * {
+  flex: none;
 }
 
-.lightink-reader-assistant-guide-hint {
-  margin: 0;
-  color: var(--lightink-muted);
-}
-
-/* R3：未配置引导主入口「立即配置 AI」是本屏唯一软实底主按钮（打开向导）。 */
-.lightink-reader-assistant-setup {
-  align-self: flex-start;
-  padding: 0.4rem 0.9rem;
-  border: 1px solid color-mix(in srgb, var(--lightink-accent) 40%, var(--lightink-border));
-  border-radius: 999px;
+.lightink-reader-assistant-guide > .lightink-icon,
+.lightink-reader-assistant-welcome > .lightink-icon {
+  box-sizing: border-box;
+  width: 48px;
+  height: 48px;
+  padding: 12px;
+  border-radius: 15px;
   background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink);
+  stroke-width: 1.55;
+}
+
+.lightink-reader-assistant-guide > .lightink-icon {
+  margin-top: auto;
+}
+
+.lightink-reader-assistant-guide h2,
+.lightink-reader-assistant-welcome h2 {
+  margin: 2px 0 0;
+  font: 600 20px/1.4 var(--lightink-font-ui);
   color: var(--lightink-fg);
+}
+
+.lightink-reader-assistant-guide-hint,
+.lightink-reader-assistant-welcome p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--lightink-muted);
+  text-wrap: pretty;
+}
+
+.lightink-reader-assistant-setup {
+  margin-top: 8px;
+  padding: 0 20px;
+  min-height: 40px;
   font: inherit;
+  font-size: 14px;
   font-weight: 600;
+  border: none;
+  border-radius: 10px;
+  background: var(--lightink-accent);
+  color: var(--lightink-accent-contrast);
   cursor: pointer;
 }
 
 .lightink-reader-assistant-setup:hover {
-  background: color-mix(in srgb, var(--lightink-accent) 18%, var(--lightink-accent-soft));
+  background: color-mix(in srgb, var(--lightink-accent) 88%, #083629);
 }
 
-.lightink-reader-assistant-setup:focus-visible {
-  outline: 2px solid var(--lightink-accent);
-  outline-offset: 1px;
-}
-
-/* 「高级设置」降为次入口：管理页 AI 分组的安静文字链接。 */
 .lightink-reader-assistant-settings {
-  align-self: flex-start;
-  padding: 0.2rem 0;
+  padding: 4px 10px;
+  min-height: 32px;
+  margin-bottom: auto;
+  font: inherit;
+  font-size: 13px;
   border: none;
+  border-radius: 8px;
   background: transparent;
   color: var(--lightink-muted);
-  font: inherit;
-  font-size: 0.92em;
   cursor: pointer;
 }
 
 .lightink-reader-assistant-settings:hover {
-  color: var(--lightink-fg);
-  text-decoration: underline;
-}
-
-.lightink-reader-assistant-settings:focus-visible {
-  outline: 2px solid var(--lightink-accent);
-  outline-offset: 1px;
+  color: var(--lightink-accent-ink);
+  background: var(--lightink-accent-soft);
 }
 
 /* ===== 对话主体 ===== */
@@ -483,41 +582,37 @@
 
 .lightink-reader-assistant-messages {
   flex: 1 1 auto;
-  min-height: 8rem;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--assistant-space-3) var(--assistant-space-4) 0.5rem;
+  padding: 18px 19px 12px;
   display: flex;
   flex-direction: column;
-  gap: var(--assistant-space-4);
+  gap: 18px;
   scrollbar-width: thin;
-  scrollbar-color: var(--lightink-border) transparent;
-  font-size: var(--assistant-font-md);
+  scrollbar-color: var(--lightink-border-strong) transparent;
+  font-size: 15px;
 }
 
 .lightink-reader-assistant-welcome {
-  max-width: 24rem;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  width: min(100%, 320px);
   margin: auto;
-  padding: 2rem 1.25rem;
+  padding: 8px 0;
   text-align: center;
 }
 
-.lightink-reader-assistant-welcome h2 {
-  margin: 0 0 0.75rem;
-  color: var(--lightink-fg-strong);
-  font-size: 1.15rem;
-  font-weight: 650;
+.lightink-reader-assistant-welcome > .lightink-icon {
+  margin-bottom: 4px;
 }
 
-.lightink-reader-assistant-welcome p {
-  margin: 0;
-  color: var(--lightink-muted);
-  line-height: 1.8;
-}
-
-/* 流式重渲染只在消息流末尾生长:不做滚动锚定,已完成消息不随之跳动(R6/ADR-6)。 */
 .lightink-reader-assistant-messages > * {
   overflow-anchor: none;
+  flex-shrink: 0;
 }
 
 /* 回到底部:右下角小圆浮动钮,只盖住滚动区边角、不遮正文(R7)。 */
@@ -562,12 +657,13 @@
 
 .lightink-reader-assistant-message.is-user {
   align-self: flex-end;
-  max-width: 85%;
-  padding: 0.4rem 0.65rem;
-  border-radius: var(--lightink-radius-panel);
-  border-bottom-right-radius: 4px;
-  background: color-mix(in srgb, var(--lightink-fg) 8%, transparent);
+  max-width: 90%;
+  padding: 10px 13px 6px;
+  border-radius: 14px 14px 4px 14px;
+  background: color-mix(in srgb, var(--lightink-accent-soft) 74%, var(--lightink-bg-elevated));
+  color: var(--lightink-fg);
   white-space: pre-wrap;
+  line-height: 1.6;
 }
 
 .lightink-reader-assistant-message.is-assistant {
@@ -1010,10 +1106,15 @@
 
 .lightink-reader-assistant-message-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--assistant-space-2);
-  margin-top: 0.45rem;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 5px;
+}
+
+.lightink-reader-assistant-message.is-user .lightink-reader-assistant-message-actions {
+  justify-content: flex-end;
+  margin-top: 2px;
 }
 
 .lightink-reader-assistant-copy,
@@ -1024,13 +1125,13 @@
 .lightink-reader-assistant-edit,
 .lightink-reader-assistant-edit-submit,
 .lightink-reader-assistant-edit-cancel {
-  padding: 0.3rem 0.75rem;
-  border: 1px solid color-mix(in srgb, var(--lightink-fg) 22%, transparent);
-  border-radius: 999px;
+  padding: 4px 9px;
+  min-height: 29px;
+  border: none;
+  border-radius: 7px;
   background: transparent;
-  color: var(--lightink-fg);
-  font: inherit;
-  font-size: var(--assistant-font-sm);
+  color: var(--lightink-muted);
+  font: 500 var(--assistant-font-sm)/1.5 var(--lightink-font-ui);
   cursor: pointer;
 }
 
@@ -1086,25 +1187,26 @@
 
 .lightink-reader-assistant-actions {
   display: flex;
-  flex: 0 0 auto;
+  flex: none;
   flex-wrap: nowrap;
-  gap: var(--assistant-space-1);
-  padding: var(--assistant-space-2) var(--assistant-space-4) 0.15rem;
+  gap: 6px;
+  padding: 8px 15px 2px;
   overflow-x: auto;
   scrollbar-width: none;
-  border-top: 1px solid color-mix(in srgb, var(--lightink-border) 55%, transparent);
+  border-top: 1px solid var(--lightink-border);
 }
 
 .lightink-reader-assistant-action {
-  flex: 0 0 auto;
-  padding: 0.3rem var(--assistant-space-3);
+  flex: none;
   border: 0;
-  border-radius: 999px;
-  background: var(--lightink-bg-sunken);
-  color: var(--lightink-muted);
+  padding: 6px 11px;
+  min-height: 32px;
+  color: var(--lightink-fg);
   font: inherit;
   font-size: var(--assistant-font-sm);
   white-space: nowrap;
+  border-radius: 8px;
+  background: var(--lightink-bg-sunken);
   cursor: pointer;
 }
 
@@ -1123,6 +1225,40 @@
   cursor: default;
 }
 
+.lightink-reader-assistant-welcome .lightink-reader-assistant-actions {
+  width: min(100%, 280px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 13px;
+  padding: 2px;
+  border: 0;
+}
+
+.lightink-reader-assistant-welcome .lightink-reader-assistant-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  white-space: normal;
+  min-height: 42px;
+  border-radius: 10px;
+  padding: 8px 14px;
+  color: var(--lightink-fg);
+  font-size: 14px;
+  text-align: left;
+}
+
+.lightink-reader-assistant-welcome .lightink-reader-assistant-action::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: solid var(--lightink-muted);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+
 /* 输入区：elevated 面板上的 sunken 输入面，栏内引用 + 发送/停止互斥 */
 
 .lightink-reader-assistant-composer {
@@ -1136,14 +1272,16 @@
 .lightink-reader-assistant-composer-box {
   display: flex;
   flex-direction: column;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 80%, transparent);
-  border-radius: var(--lightink-radius-panel);
+  border: 1px solid var(--lightink-border);
+  border-radius: 14px;
   background: var(--lightink-bg-sunken);
+  transition: border-color var(--lightink-duration-fast), box-shadow var(--lightink-duration-fast);
 }
 
 .lightink-reader-assistant-composer-box:focus-within {
+  background: var(--lightink-bg);
   border-color: var(--lightink-accent);
-  box-shadow: 0 0 0 2px var(--lightink-accent-soft);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lightink-accent) 12%, transparent);
 }
 
 .lightink-reader-assistant-input {
@@ -1376,19 +1514,22 @@
 
 .lightink-reader-assistant-mode-menu {
   position: absolute;
-  bottom: calc(100% + 0.3rem);
+  bottom: calc(100% + 5px);
   left: 0;
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
-  min-width: 7rem;
+  gap: 3px;
+  width: min(300px, calc(100cqw - 50px));
+  padding: 6px;
   margin: 0;
-  padding: 0.25rem;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 80%, transparent);
-  border-radius: var(--lightink-radius-control);
+  border: 1px solid var(--lightink-border);
+  border-radius: 12px;
   background: var(--lightink-bg-elevated);
   box-shadow: var(--lightink-shadow-pop);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .lightink-reader-assistant-mode-menu[hidden] {
@@ -1396,19 +1537,42 @@
 }
 
 .lightink-reader-assistant-mode-option {
-  display: flex;
-  align-items: center;
+  display: grid;
+  gap: 2px;
+  position: relative;
+  flex: none;
   width: 100%;
-  min-height: 28px;
-  padding: 0.2rem 0.55rem;
+  padding: 8px 27px 8px 10px;
   border: 0;
-  border-radius: var(--lightink-radius-control);
+  border-radius: 8px;
   background: transparent;
   color: var(--lightink-fg);
   font: inherit;
-  font-size: var(--assistant-font-sm);
+  font-weight: 550;
   text-align: left;
   cursor: pointer;
+}
+
+.lightink-reader-assistant-mode-option[aria-checked='true']::before {
+  content: '';
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  width: 9px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 0 1.5px 1.5px;
+  transform: rotate(-45deg);
+}
+
+.lightink-reader-assistant-mode-option small {
+  font: 400 12px/1.45 var(--lightink-font-ui);
+  color: var(--lightink-muted);
+  white-space: normal;
+}
+
+.lightink-reader-assistant-mode-option[data-assistant-mode='yolo'] small {
+  color: inherit;
 }
 
 .lightink-reader-assistant-mode-option:hover {
@@ -1445,9 +1609,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  min-height: 30px;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
   margin-inline-start: auto;
   padding: 0;
   border-radius: 50%;
@@ -1461,8 +1625,8 @@
 
 .lightink-reader-assistant-send {
   border: 0;
-  background: color-mix(in srgb, var(--lightink-fg) 86%, transparent);
-  color: var(--lightink-bg);
+  background: var(--lightink-accent);
+  color: var(--lightink-accent-contrast);
 }
 
 .lightink-reader-assistant-send:disabled,
@@ -1583,9 +1747,10 @@
 
 .lightink-reader-assistant-pending-confirm,
 .lightink-reader-assistant-pending-reject {
-  padding: 0.22rem 0.65rem;
-  border: 1px solid color-mix(in srgb, var(--lightink-fg) 22%, transparent);
-  border-radius: 999px;
+  padding: 6px 12px;
+  min-height: 34px;
+  border: 1px solid var(--lightink-border-strong);
+  border-radius: 8px;
   background: transparent;
   color: var(--lightink-fg);
   font: inherit;
@@ -1613,32 +1778,444 @@
   outline-offset: 1px;
 }
 
-/* 窄窗口仍是列布局：消息区（含内联确认卡片）自己滚，输入区留在面板里。 */
-@media (max-width: 720px) {
-  .lightink-reader-assistant-panel {
-    max-height: 100dvh;
+/* Match the space actually left by the title bar, keyboard and editor tabs. */
+@media (max-width: 640px) {
+  .lightink-reader-assistant-panel:not(.is-touch-sheet) {
+    width: min(420px, 100vw);
+    border-radius: 12px 0 0 12px;
+  }
+
+  .lightink-reader-assistant-panel:not(.is-touch-sheet)[data-assistant-surface='library'] {
+    margin: 10px 0 0;
+  }
+}
+@media (max-width: 420px) {
+  .lightink-reader-assistant-panel:not(.is-touch-sheet) {
+    border-radius: 0;
+    border-inline: 0;
+  }
+}
+
+.lightink-reader-assistant-panel.is-touch-sheet .lightink-reader-assistant-head button,
+.lightink-reader-assistant-panel.is-touch-sheet :is(.lightink-reader-assistant-history-delete, .lightink-reader-assistant-mode-trigger, .lightink-reader-assistant-setup, .lightink-reader-assistant-settings, .lightink-reader-assistant-quote, .lightink-reader-assistant-action, .lightink-reader-assistant-history-confirm, .lightink-reader-assistant-history-cancel) {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.lightink-reader-assistant-panel.is-touch-sheet :is(.lightink-reader-assistant-send, .lightink-reader-assistant-stop) {
+  width: 42px;
+  height: 42px;
+}
+
+.lightink-reader-assistant-panel.is-touch-sheet .lightink-reader-assistant-history-search {
+  min-height: 44px;
+}
+
+.lightink-reader-assistant-panel.is-touch-sheet .lightink-reader-assistant-composer-hint {
+  display: none;
+}
+
+.lightink-reader-assistant-panel.is-touch-sheet .lightink-reader-assistant-messages {
+  padding-inline: 16px;
+}
+
+.lightink-reader-assistant-panel.is-touch-sheet .lightink-reader-assistant-input {
+  font-size: 16px;
+}
+
+@container assistant (max-height: 550px) {
+  .lightink-reader-assistant-welcome .lightink-reader-assistant-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    width: 100%;
+    margin-top: 4px;
+  }
+
+  .lightink-reader-assistant-welcome .lightink-reader-assistant-action {
+    text-align: center;
+    font-size: 13px;
+    min-height: 34px;
+    padding: 6px 10px;
+  }
+
+  .lightink-reader-assistant-welcome .lightink-reader-assistant-action::after {
+    display: none;
+  }
+
+  .lightink-reader-assistant-welcome > .lightink-icon {
+    width: 40px;
+    height: 40px;
+    padding: 10px;
+    border-radius: 12px;
+    margin: 0;
+  }
+
+  .lightink-reader-assistant-welcome h2 {
+    font-size: 18px;
+  }
+
+  .lightink-reader-assistant-composer-hint {
+    display: none;
   }
 
   .lightink-reader-assistant-head {
-    flex-wrap: wrap;
+    min-height: 48px;
   }
 
+  .lightink-reader-assistant-pending-list {
+    max-height: 19cqh;
+  }
+
+  .lightink-reader-assistant-input {
+    max-height: 19cqh;
+    min-height: 36px;
+  }
+}
+@container assistant (max-height: 460px) {
   .lightink-reader-assistant-messages {
-    min-height: 0;
-    padding-inline: 0.7rem;
+    padding: 10px 14px;
+    gap: 12px;
   }
 
-  .lightink-reader-assistant-message.is-user {
-    max-width: 92%;
+  .lightink-reader-assistant-guide {
+    padding: 14px 20px;
+    gap: 8px;
   }
 
-  .lightink-reader-assistant-context,
+  .lightink-reader-assistant-setup {
+    margin-top: 3px;
+  }
+
+  .lightink-reader-assistant-welcome {
+    gap: 6px;
+    padding: 2px 0;
+  }
+
+  .lightink-reader-assistant-welcome > .lightink-icon {
+    display: none;
+  }
+
   .lightink-reader-assistant-composer {
-    padding-inline: 0.7rem;
+    padding: 6px 12px 10px;
+  }
+
+  .lightink-reader-assistant-panel .lightink-reader-assistant-input {
+    max-height: 15cqh;
+    padding-block: 6px 3px;
+  }
+
+  .lightink-reader-assistant-context {
+    padding: 4px 12px 0;
+    max-height: 15cqh;
+    overflow-y: auto;
+    flex: none;
   }
 
   .lightink-reader-assistant-pending {
-    margin-inline: 0.7rem;
+    padding: 7px 10px;
+    margin: 4px 12px 0;
+    gap: 3px;
+  }
+
+  .lightink-reader-assistant-panel:has(.lightink-reader-assistant-pending:not([hidden])) .lightink-reader-assistant-main > .lightink-reader-assistant-actions {
+    display: none;
+  }
+
+  .lightink-reader-assistant-composer-bar {
+    padding: 0 5px 4px;
+  }
+}
+@container assistant (max-height: 380px) {
+  .lightink-reader-assistant-head {
+    min-height: 44px;
+    padding-inline: 14px 8px;
+  }
+
+  .lightink-reader-assistant-guide > .lightink-icon,
+  .lightink-reader-assistant-welcome p {
+    display: none;
+  }
+
+  .lightink-reader-assistant-messages {
+    padding-block: 6px;
+  }
+
+  .lightink-reader-assistant-main > .lightink-reader-assistant-actions {
+    padding: 0 12px;
+  }
+
+  .lightink-reader-assistant-context-hint,
+  .lightink-reader-assistant-context-feedback {
+    font-size: 12px;
+  }
+
+  .lightink-reader-assistant-panel .lightink-reader-assistant-action {
+    min-height: 30px;
+    padding-block: 4px;
+  }
+
+  .lightink-reader-assistant-welcome h2 {
+    font-size: 16px;
+  }
+
+  .lightink-reader-assistant-mode-option small {
+    font-size: 12px;
+  }
+}
+@container assistant (max-height: 306px) {
+  .lightink-reader-assistant-main {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .lightink-reader-assistant-main > .lightink-reader-assistant-actions, .lightink-reader-assistant-welcome h2 {
+    display: none;
+  }
+
+  .lightink-reader-assistant-messages-wrap {
+    min-height: 66px;
+  }
+
+  .lightink-reader-assistant-main:has(.lightink-reader-assistant-pending:not([hidden])) .lightink-reader-assistant-messages-wrap {
+    min-height: 40px;
+  }
+
+  .lightink-reader-assistant-panel .lightink-reader-assistant-context {
+    max-height: 42px;
+  }
+
+  .lightink-reader-assistant-pending-list {
+    min-height: 34px;
+  }
+}
+html[data-keyboard] .lightink-reader-assistant-panel.is-touch-sheet {
+  border-radius: 0;
+  border-inline: 0;
+}
+
+html[data-keyboard] .lightink-reader-assistant-panel.is-touch-sheet .lightink-reader-sheet-handle {
+  display: none;
+}
+
+.lightink-reader-assistant-panel .lightink-reader-assistant-pending:has(.lightink-reader-assistant-pending-item[data-status="pending"]) {
+  box-shadow: none;
+}
+
+.lightink-reader-assistant-panel.is-touch-sheet .lightink-reader-assistant-pending-bar button {
+  min-height: 40px;
+}
+
+.lightink-reader-assistant-pending-row {
+  cursor: pointer;
+}
+
+.lightink-reader-assistant-pending-check {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--lightink-accent);
+}
+
+.lightink-reader-assistant-pending-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lightink-reader-assistant-main:has(.lightink-reader-assistant-pending:not([hidden])) > .lightink-reader-assistant-actions {
+  display: none;
+}
+
+.lightink-reader-assistant-message.is-receipt {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--lightink-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  margin-top: -8px;
+}
+
+.lightink-reader-assistant-message.is-receipt .lightink-icon {
+  flex: none;
+  color: var(--lightink-success);
+  transform: translateY(3px);
+}
+
+.lightink-reader-assistant-message.is-receipt.is-error,
+.lightink-reader-assistant-message.is-receipt.is-error .lightink-icon {
+  color: var(--lightink-danger);
+}
+
+.lightink-reader-assistant-message-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lightink-reader-assistant-message-actions .lightink-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.lightink-reader-assistant-message-actions .lightink-reader-assistant-retry {
+  color: var(--lightink-accent-ink);
+  background: var(--lightink-accent-soft);
+}
+
+.lightink-reader-assistant-message-actions .lightink-reader-assistant-save {
+  margin-top: 0;
+}
+
+.lightink-reader-assistant-message.is-user:not([data-editing]) {
+  position: relative;
+  max-width: calc(100% - 42px);
+  padding: 10px 13px;
+}
+
+.lightink-reader-assistant-message.is-user:not([data-editing]) .lightink-reader-assistant-message-actions {
+  position: absolute;
+  inset-inline-end: calc(100% + 4px);
+  bottom: 3px;
+  margin: 0;
+}
+
+.lightink-reader-assistant-message-actions .lightink-reader-assistant-edit {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+}
+
+.lightink-reader-assistant-message-actions .lightink-reader-assistant-edit .lightink-icon {
+  width: 15px;
+  height: 15px;
+}
+
+@container assistant (max-height: 380px) {
+  .lightink-reader-assistant-head {
+    min-height: 40px;
+  }
+
+  .lightink-reader-assistant-panel .lightink-reader-assistant-input {
+    min-height: 32px;
+    max-height: 48px;
+  }
+
+  .lightink-reader-assistant-composer-box:not(:has(.lightink-reader-assistant-quote-chip:not([hidden]))) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .lightink-reader-assistant-composer-box:not(:has(.lightink-reader-assistant-quote-chip:not([hidden]))) .lightink-reader-assistant-composer-bar {
+    display: contents;
+  }
+
+  .lightink-reader-assistant-composer-box:not(:has(.lightink-reader-assistant-quote-chip:not([hidden]))) .lightink-reader-assistant-input {
+    padding: 5px 9px;
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .lightink-reader-assistant-composer-box:not(:has(.lightink-reader-assistant-quote-chip:not([hidden]))) :is(.lightink-reader-assistant-send, .lightink-reader-assistant-stop) {
+    grid-area: 1 / 2;
+    margin: 3px;
+  }
+
+  .lightink-reader-assistant-composer-box:not(:has(.lightink-reader-assistant-quote-chip:not([hidden]))) .lightink-reader-assistant-mode-wrap {
+    grid-area: 2 / 1;
+    justify-self: start;
+    margin: 0 6px 4px;
+  }
+
+  .lightink-reader-assistant-composer-box:not(:has(.lightink-reader-assistant-quote-chip:not([hidden]))) .lightink-reader-assistant-quote {
+    grid-area: 2 / 1 / 3 / -1;
+    justify-self: end;
+    margin: 0 6px 4px;
+  }
+
+  .lightink-reader-assistant-panel .lightink-reader-assistant-mode-trigger,
+  .lightink-reader-assistant-panel .lightink-reader-assistant-quote {
+    min-height: 32px;
+  }
+}
+@container assistant (max-height: 305px) and (min-width: 520px) {
+  .lightink-reader-assistant-panel .lightink-reader-assistant-main {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) minmax(240px, 46%);
+    grid-template-rows: auto minmax(0,1fr) auto;
+    overflow: hidden;
+  }
+
+  .lightink-reader-assistant-panel .lightink-reader-assistant-messages-wrap {
+    grid-area: 1 / 1 / 4 / 2;
+    border-right: 1px solid var(--lightink-border);
+    min-height: 0;
+  }
+
+  .lightink-reader-assistant-main .lightink-reader-assistant-pending {
+    grid-area: 1 / 1 / 4 / 2;
+    z-index: 2;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--lightink-bg-elevated);
+    padding: 8px 10px;
+    gap: 4px;
+    overflow: auto;
+  }
+
+  .lightink-reader-assistant-main:has(.lightink-reader-assistant-pending:not([hidden])) .lightink-reader-assistant-messages-wrap {
+    display: none;
+  }
+
+  .lightink-reader-assistant-main .lightink-reader-assistant-pending-list {
+    flex: 1 1 auto;
+    max-height: none;
+  }
+
+  .lightink-reader-assistant-main .lightink-reader-assistant-context {
+    grid-area: 1 / 2;
+    max-height: 25cqh;
+  }
+
+  .lightink-reader-assistant-main .lightink-reader-assistant-composer {
+    grid-area: 2 / 2 / 4 / 3;
+    justify-content: center;
+    min-height: 0;
+  }
+
+  .lightink-reader-assistant-main .lightink-reader-assistant-input {
+    max-height: clamp(38px, 28cqh, 92px);
+  }
+
+  .lightink-reader-assistant-main .lightink-reader-assistant-mode-menu {
+    width: min(260px, 40cqw);
+  }
+
+  .lightink-reader-assistant-panel .lightink-reader-assistant-welcome {
+    padding: 0;
+  }
+
+  .lightink-reader-assistant-guide {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-content: center;
+    text-align: left;
+    padding: 8px 24px;
+  }
+
+  .lightink-reader-assistant-guide-hint {
+    grid-column: 1;
+    line-height: 1.45;
+  }
+
+  .lightink-reader-assistant-guide .lightink-reader-assistant-setup {
+    grid-area: 1 / 2;
+  }
+
+  .lightink-reader-assistant-guide .lightink-reader-assistant-settings {
+    grid-area: 2 / 2;
   }
 }
 
@@ -1814,181 +2391,253 @@
   color: var(--lightink-fg);
 }
 
-/* ===== AI 配置向导（R3 / assistant/ai-config-wizard） =====
-   body 挂载的全局模态：骨架/按钮复用 theme.css 的 lightink-modal-* 语言，
-   主题令牌由 adoptDialogSurfaceTheme 从当前 library/reader 表面复制到
-   overlay 上；此处只补步骤指示器、表单与状态区的向导专属布局。 */
-
-.lightink-ai-wizard {
-  display: flex;
-  flex-direction: column;
-  gap: 0.875rem;
-  width: min(30rem, calc(100vw - 2.5rem));
+/* The title, current step and primary action stay visible while the form scrolls. */
+.lightink-ai-wizard-overlay {
+  container: ai-setup / size;
+  box-sizing: border-box;
+  padding: var(--lightink-safe-top, 0px) var(--lightink-safe-right, 0px)
+    max(var(--lightink-safe-bottom, 0px), var(--lightink-keyboard-inset, 0px))
+    var(--lightink-safe-left, 0px);
 }
 
-/* 步骤指示器（§3.13）：1/4…4/4 计数 + 每步一枚圆点（done=success、active=accent）。 */
+.lightink-modal-dialog.lightink-ai-wizard {
+  --setup-gap: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--setup-gap);
+  box-sizing: border-box;
+  min-width: 0;
+  width: min(508px, 100% - 24px);
+  max-width: 100%;
+  max-height: calc(100% - 24px);
+  padding: 20px 24px 22px;
+  overflow: hidden;
+}
+
+.lightink-ai-wizard [hidden] {
+  display: none;
+}
+
+.lightink-ai-wizard .lightink-modal-head {
+  flex: none;
+  align-items: center;
+}
+
+.lightink-ai-wizard .lightink-modal-title {
+  margin: 0;
+}
+
+.lightink-ai-wizard .lightink-modal-dismiss {
+  margin: 0 -6px 0 0;
+}
+
 .lightink-ai-wizard-steps-row {
   display: flex;
-  flex: 1 1 auto;
-  flex-wrap: wrap;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.25rem 0.9rem;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--lightink-border);
 }
 
 .lightink-ai-wizard-steps {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.9rem;
+  flex: auto;
+  justify-content: space-between;
+  gap: 8px;
+  list-style: none;
   margin: 0;
   padding: 0;
-  list-style: none;
 }
 
 .lightink-ai-wizard-steps li {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 7px;
   color: var(--lightink-muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.lightink-ai-wizard-steps li.is-done {
-  color: var(--lightink-fg);
+  font-size: 13px;
 }
 
 .lightink-ai-wizard-steps li.is-active {
   color: var(--lightink-accent);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .lightink-ai-wizard-step-dot {
-  flex: none;
-  box-sizing: border-box;
-  width: 8px;
-  height: 8px;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
   border: 1px solid var(--lightink-border);
   border-radius: 50%;
-  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
 }
 
 .lightink-ai-wizard-steps li.is-active .lightink-ai-wizard-step-dot {
-  border-color: var(--lightink-accent);
   background: var(--lightink-accent);
+  color: var(--lightink-accent-contrast);
+  border-color: transparent;
   box-shadow: 0 0 0 3px var(--lightink-accent-soft);
 }
 
 .lightink-ai-wizard-steps li.is-done .lightink-ai-wizard-step-dot {
-  border-color: var(--lightink-success);
   background: var(--lightink-success);
+  color: var(--lightink-accent-contrast);
+  border-color: transparent;
 }
 
 .lightink-ai-wizard-steps-count {
-  flex: none;
-  color: var(--lightink-muted);
+  display: none;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  color: var(--lightink-muted);
 }
 
 .lightink-ai-wizard-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  max-height: min(52vh, 26rem);
-  overflow-y: auto;
-}
-
-.lightink-ai-wizard-body section[hidden] {
-  display: none;
+  min-height: 0;
+  padding: 4px;
+  margin: -4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 8px;
 }
 
 .lightink-ai-wizard-body section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.625rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
 }
 
-.lightink-ai-wizard-hint {
+.lightink-ai-wizard-hint, .lightink-ai-wizard-replace {
   margin: 0;
-  color: var(--lightink-muted);
-  font-size: 12px;
   line-height: 1.6;
+  font-size: 13px;
+  color: var(--lightink-muted);
+  overflow-wrap: anywhere;
+}
+
+.lightink-ai-wizard-replace, .lightink-ai-wizard-allow-http + .lightink-ai-wizard-hint {
+  color: var(--lightink-danger);
+}
+
+.lightink-ai-wizard .lightink-library-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lightink-ai-wizard .lightink-library-field > span {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--lightink-fg);
 }
 
 .lightink-ai-wizard input:not([type='checkbox']),
 .lightink-ai-wizard select {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 7px 10px;
   border: 1px solid var(--lightink-border);
-  border-radius: var(--lightink-radius-control);
   background: var(--lightink-bg-sunken);
-  color: var(--lightink-fg);
+  border-radius: 8px;
+  box-sizing: border-box;
+  padding: 8px 11px;
+  width: 100%;
+  min-width: 0;
+  height: 39px;
   font: inherit;
-  font-size: 13px;
+  color: var(--lightink-fg);
+  font-size: 14px;
 }
 
-.lightink-ai-wizard-key-row {
+.lightink-ai-wizard input[aria-invalid='true'] {
+  border-color: var(--lightink-danger);
+}
+
+.lightink-ai-wizard .lightink-ai-wizard-allow-http:not([hidden]) {
   display: flex;
-  align-items: flex-end;
-  gap: 6px;
-}
-
-.lightink-ai-wizard-key-row .lightink-ai-wizard-key {
-  flex: 1 1 auto;
-}
-
-.lightink-ai-wizard-key-reveal {
-  flex: none;
-  padding: 7px 10px;
-  border: 1px solid var(--lightink-border);
-  border-radius: var(--lightink-radius-control);
-  background: var(--lightink-bg-elevated);
-  color: var(--lightink-fg);
-  font: inherit;
-  font-size: 12px;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  font-size: 13px;
   cursor: pointer;
 }
 
+.lightink-ai-wizard-allow-http input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--lightink-accent);
+}
+
+.lightink-ai-wizard-allow-http + .lightink-ai-wizard-hint {
+  margin-top: -10px;
+  padding-inline-start: 24px;
+}
+
+.lightink-ai-wizard-key-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.lightink-ai-wizard-key-reveal {
+  min-height: 39px;
+  border: 1px solid var(--lightink-border);
+  border-radius: 8px;
+  padding: 0 12px;
+  background: transparent;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--lightink-fg);
+}
+
 .lightink-ai-wizard-key-reveal:hover:not(:disabled) {
-  background: var(--lightink-accent-soft);
+  background: var(--lightink-bg-sunken);
 }
 
 .lightink-ai-wizard-key-reveal:disabled {
-  color: var(--lightink-muted);
-  opacity: 0.55;
+  opacity: .55;
   cursor: default;
 }
 
 .lightink-ai-wizard-summary {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.3rem 1rem;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 9px 18px;
   margin: 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--lightink-bg-sunken);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .lightink-ai-wizard-summary dt {
   color: var(--lightink-muted);
-  font-size: 12px;
 }
 
 .lightink-ai-wizard-summary dd {
+  font-weight: 500;
   margin: 0;
-  color: var(--lightink-fg);
-  font-size: 12.5px;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
-/* 连接测试反馈（§3.13）：success/info/warning 语义色，error 仍 danger。 */
 .lightink-ai-wizard-status {
   margin: 0;
-  font-size: 12.5px;
-  line-height: 1.6;
+  max-height: 26%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .lightink-ai-wizard-status[data-kind='error'] {
   color: var(--lightink-danger);
+  background: color-mix(in srgb, var(--lightink-danger) 8%, transparent);
 }
 
 .lightink-ai-wizard-status[data-kind='info'] {
@@ -1997,238 +2646,131 @@
 
 .lightink-ai-wizard-status[data-kind='success'] {
   color: var(--lightink-success);
-}
-
-.lightink-ai-wizard-actions {
-  flex-wrap: wrap;
-}
-
-.lightink-ai-wizard-cancel {
-  margin-right: auto;
-}
-
-/* =====================================================================
- * Paperlight v4 — AI 助手面板与配置向导
- * 面板仍是右侧纸卡，但头部、未配置引导与步骤指示器更像成品。
- * ===================================================================== */
-
-.lightink-reader-assistant-panel {
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--lightink-bg-elevated) 100%, transparent), var(--lightink-bg-elevated));
-  border-color: color-mix(in srgb, var(--lightink-border) 78%, transparent);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--lightink-fg) 4%, transparent),
-    0 30px 80px -40px color-mix(in srgb, var(--lightink-fg) 48%, transparent);
-}
-
-.lightink-reader-assistant-head {
-  min-height: 46px;
-  padding: 0 var(--assistant-space-3) 0 var(--assistant-space-4);
-  border-bottom-color: color-mix(in srgb, var(--lightink-border) 55%, transparent);
-  background: color-mix(in srgb, var(--lightink-bg-sunken) 22%, transparent);
-}
-
-.lightink-reader-assistant-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--assistant-font-md);
-  font-weight: 650;
-  letter-spacing: -0.005em;
-}
-
-.lightink-reader-assistant-title::before {
-  content: '';
-  flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
-  background: var(--lightink-accent);
-  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='black' d='M12 2.5l2 5.4 5.5 2.1-5.5 2.1-2 5.4-2-5.4L4.5 10l5.5-2.1z'/><path fill='black' d='M18.5 14.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z'/></svg>") center / contain no-repeat;
-  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='black' d='M12 2.5l2 5.4 5.5 2.1-5.5 2.1-2 5.4-2-5.4L4.5 10l5.5-2.1z'/><path fill='black' d='M18.5 14.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z'/></svg>") center / contain no-repeat;
-}
-
-.lightink-reader-assistant-close {
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
-  min-height: 30px;
-  border-radius: 999px;
-  font-size: 15px;
-}
-
-/* 未配置引导：一枚纸面图标 + 说明 + 实底主按钮。 */
-.lightink-reader-assistant-guide {
-  position: relative;
-  gap: 0.9rem;
-  padding: 1.4rem 1.1rem 1.6rem;
-}
-
-.lightink-reader-assistant-guide::before {
-  content: '';
-  position: absolute;
-  top: 1.35rem;
-  left: 1.1rem;
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--lightink-accent) 12%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lightink-accent) 26%, transparent);
-}
-
-.lightink-reader-assistant-guide::after {
-  content: '';
-  position: absolute;
-  top: calc(1.35rem + 9px);
-  left: calc(1.1rem + 9px);
-  width: 20px;
-  height: 20px;
-  background: var(--lightink-accent-ink, var(--lightink-accent));
-  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='black' d='M12 2.5l2 5.4 5.5 2.1-5.5 2.1-2 5.4-2-5.4L4.5 10l5.5-2.1z'/><path fill='black' d='M18.5 14.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z'/></svg>") center / contain no-repeat;
-  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='black' d='M12 2.5l2 5.4 5.5 2.1-5.5 2.1-2 5.4-2-5.4L4.5 10l5.5-2.1z'/><path fill='black' d='M18.5 14.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z'/></svg>") center / contain no-repeat;
-}
-
-.lightink-reader-assistant-guide-hint {
-  margin-top: 48px;
-  color: color-mix(in srgb, var(--lightink-fg) 76%, var(--lightink-muted));
-  font-size: var(--assistant-font-sm);
-  line-height: 1.75;
-}
-
-.lightink-reader-assistant-setup {
-  align-self: flex-start;
-  min-height: 34px;
-  padding: 0.4rem 1.05rem;
-  border: none;
-  border-radius: 999px;
-  background: var(--lightink-accent);
-  color: var(--lightink-accent-contrast);
-  font-size: var(--assistant-font-sm);
-  font-weight: 650;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-accent) 35%, transparent),
-    0 8px 18px -10px color-mix(in srgb, var(--lightink-accent) 70%, transparent);
-}
-
-.lightink-reader-assistant-setup:hover {
-  background: color-mix(in srgb, var(--lightink-accent) 86%, var(--lightink-fg));
-  color: var(--lightink-accent-contrast);
-}
-
-.lightink-reader-assistant-settings {
-  color: color-mix(in srgb, var(--lightink-muted) 88%, transparent);
-  font-size: var(--assistant-font-xs);
-}
-
-/* 用户消息：暖色小气泡；助手保持直排。 */
-.lightink-reader-assistant-message.is-user {
-  background: color-mix(in srgb, var(--lightink-accent-soft) 72%, transparent);
-  color: var(--lightink-fg-strong, var(--lightink-fg));
-  border-radius: 14px 14px 4px 14px;
-}
-
-/* 输入区：更大的纸面与聚焦环。 */
-.lightink-reader-assistant-composer-box {
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--lightink-bg-sunken) 52%, var(--lightink-bg-elevated));
-}
-
-.lightink-reader-assistant-composer-box:focus-within {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lightink-accent) 12%, transparent);
-}
-
-/* 配置向导：编号步骤 + 更宽表单。 */
-.lightink-ai-wizard {
-  width: min(34rem, calc(100vw - 2.5rem));
-  gap: 1rem;
-}
-
-.lightink-ai-wizard-steps {
-  counter-reset: wizard-step;
-  gap: 0.3rem 0.75rem;
-}
-
-.lightink-ai-wizard-steps li {
-  counter-increment: wizard-step;
-  gap: 0.4rem;
-  color: color-mix(in srgb, var(--lightink-muted) 90%, transparent);
-  font-size: 11.5px;
-}
-
-.lightink-ai-wizard-step-dot {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--lightink-fg) 5%, transparent);
-  color: color-mix(in srgb, var(--lightink-muted) 90%, transparent);
-  font-size: 9.5px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.lightink-ai-wizard-step-dot::before {
-  content: counter(wizard-step);
-}
-
-.lightink-ai-wizard-steps li.is-active .lightink-ai-wizard-step-dot {
-  border-color: var(--lightink-accent);
-  background: var(--lightink-accent);
-  color: var(--lightink-accent-contrast);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lightink-accent) 14%, transparent);
-}
-
-.lightink-ai-wizard-steps li.is-done .lightink-ai-wizard-step-dot {
-  border-color: var(--lightink-success);
-  background: var(--lightink-success);
-  color: var(--lightink-bg-elevated);
-}
-
-.lightink-ai-wizard-steps-count {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--lightink-fg) 6%, transparent);
-  font-size: 10.5px;
-}
-
-.lightink-ai-wizard-steps-row {
-  padding-bottom: 0.2rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 45%, transparent);
-}
-
-.lightink-ai-wizard input:not([type='checkbox']),
-.lightink-ai-wizard select {
-  min-height: 36px;
-  padding: 7px 11px;
-  border-color: color-mix(in srgb, var(--lightink-border) 84%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--lightink-bg-sunken) 36%, var(--lightink-bg-elevated));
-}
-
-.lightink-ai-wizard input:focus,
-.lightink-ai-wizard select:focus {
-  outline: none;
-  border-color: var(--lightink-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lightink-accent) 13%, transparent);
-  background: var(--lightink-bg-elevated);
-}
-
-.lightink-ai-wizard-hint {
-  color: color-mix(in srgb, var(--lightink-muted) 90%, transparent);
-  font-size: 12px;
-  line-height: 1.65;
-}
-
-.lightink-ai-wizard-status {
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--lightink-bg-sunken) 38%, transparent);
-}
-
-.lightink-ai-wizard-status[data-kind='error'] {
-  background: color-mix(in srgb, var(--lightink-danger) 9%, transparent);
-}
-
-.lightink-ai-wizard-status[data-kind='success'] {
   background: color-mix(in srgb, var(--lightink-success) 9%, transparent);
 }
 
+.lightink-ai-wizard .lightink-ai-wizard-actions {
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lightink-ai-wizard-actions .lightink-modal-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-inline: 17px;
+  min-height: 36px;
+}
+
+.lightink-ai-wizard-actions .lightink-ai-wizard-cancel {
+  margin-inline-end: auto;
+  padding-inline: 8px;
+  color: var(--lightink-muted);
+  border-color: transparent;
+}
+
+.lightink-ai-wizard-actions .lightink-modal-btn--primary {
+  min-width: 104px;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-ai-wizard :is(.lightink-modal-btn, .lightink-ai-wizard-key-reveal, input:not([type='checkbox']), select) {
+  min-height: 44px;
+}
+
+@container ai-setup (max-width: 480px) {
+  .lightink-modal-dialog.lightink-ai-wizard {
+    --setup-gap: 14px;
+    padding: 14px 16px 16px;
+  }
+
+  .lightink-ai-wizard-steps li:not(.is-active) {
+    display: none;
+  }
+
+  .lightink-ai-wizard-steps-count {
+    display: inline;
+  }
+
+  .lightink-ai-wizard-steps-row {
+    padding-bottom: 12px;
+  }
+
+  .lightink-ai-wizard-actions .lightink-modal-btn {
+    padding-inline: 10px;
+  }
+
+  .lightink-ai-wizard-actions .lightink-ai-wizard-cancel:not(:has(+ [hidden])) {
+    display: none;
+  }
+
+  .lightink-ai-wizard-actions .lightink-modal-btn--primary {
+    flex: 1;
+  }
+
+  .lightink-ai-wizard-actions :is(.lightink-ai-wizard-back, .lightink-ai-wizard-cancel) {
+    min-width: 31%;
+  }
+
+  .lightink-ai-wizard-summary {
+    gap: 8px 12px;
+    padding: 11px 12px;
+  }
+}
+
+@container ai-setup (max-height: 470px) {
+  .lightink-modal-dialog.lightink-ai-wizard {
+    --setup-gap: 12px;
+    padding: 12px 16px 14px;
+    max-height: calc(100% - 14px);
+  }
+
+  .lightink-ai-wizard .lightink-modal-title {
+    font-size: 16px;
+  }
+
+  .lightink-ai-wizard-steps-row {
+    padding-bottom: 10px;
+  }
+
+  .lightink-ai-wizard-body section {
+    gap: 10px;
+  }
+
+  .lightink-ai-wizard-summary {
+    gap: 5px 14px;
+    padding: 8px 12px;
+  }
+
+  .lightink-ai-wizard-status {
+    padding: 5px 9px;
+  }
+
+  .lightink-ai-wizard-body section[data-wizard-pane='preset'] {
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  }
+
+  .lightink-ai-wizard-body section[data-wizard-pane='preset'] > :is(p, .lightink-ai-wizard-endpoint, .lightink-ai-wizard-allow-http) {
+    grid-column: 1 / -1;
+  }
+}
+
+@container ai-setup (max-height: 330px) {
+  .lightink-modal-dialog.lightink-ai-wizard {
+    --setup-gap: 8px;
+    padding-block: 8px;
+    max-height: calc(100% - 8px);
+  }
+
+  .lightink-ai-wizard-steps-row {
+    display: none;
+  }
+
+  .lightink-ai-wizard-body section {
+    gap: 6px;
+  }
+
+  .lightink-ai-wizard-allow-http + .lightink-ai-wizard-hint {
+    margin: 0;
+  }
+}

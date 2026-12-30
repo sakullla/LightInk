@@ -12,6 +12,7 @@ import { $prose } from '@milkdown/utils';
 import { CellSelection, isInTable } from '@milkdown/prose/tables';
 import { Plugin, PluginKey } from '@milkdown/prose/state';
 import type { EditorView } from '@milkdown/prose/view';
+import { mountFloatingToolbar, writingBounds } from './floating-toolbar.js';
 
 import {
   getActiveColumnAlignment,
@@ -250,11 +251,12 @@ function findActiveTableWrapper(view: EditorView): HTMLElement | null {
   }
 }
 
-export function shouldShowTableToolbar(view: EditorView): boolean {
+export function shouldShowTableToolbar(view: EditorView, toolbar?: HTMLElement): boolean {
   if (view.editable === false) {
     return false;
   }
-  if (typeof view.hasFocus === 'function' && !view.hasFocus()) {
+  if (typeof view.hasFocus === 'function' && !view.hasFocus() &&
+      !toolbar?.contains(toolbar.ownerDocument.activeElement)) {
     return false;
   }
   if (!isInTable(view.state)) {
@@ -269,7 +271,7 @@ export function shouldShowTableToolbar(view: EditorView): boolean {
 }
 
 function syncTableToolbar(view: EditorView, toolbar: HTMLElement): void {
-  if (!shouldShowTableToolbar(view)) {
+  if (!shouldShowTableToolbar(view, toolbar)) {
     toolbar.style.display = 'none';
     return;
   }
@@ -286,17 +288,11 @@ function syncTableToolbar(view: EditorView, toolbar: HTMLElement): void {
     btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
   }
 
+  const bounds = writingBounds(view);
   toolbar.style.display = '';
+  toolbar.style.maxWidth = `${Math.max(0, bounds.width - 12)}px`;
   const tableRect = wrapper.getBoundingClientRect();
   const toolbarRect = toolbar.getBoundingClientRect();
-  const scroller =
-    view.dom.ownerDocument.getElementById('lightink-editor-area') ??
-    view.dom.parentElement;
-  const bounds: TableToolbarBox =
-    scroller !== null
-      ? scroller.getBoundingClientRect()
-      : { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight };
-
   const placement = placeTableToolbar(
     tableRect,
     { width: toolbarRect.width, height: toolbarRect.height },
@@ -307,7 +303,16 @@ function syncTableToolbar(view: EditorView, toolbar: HTMLElement): void {
     toolbar.style.display = 'none';
     return;
   }
-  toolbar.style.top = `${placement.top}px`;
+  let top = placement.top;
+  if (view.state.selection.empty) {
+    const caret = view.coordsAtPos(view.state.selection.from);
+    if (caret.bottom > top && caret.top < top + toolbarRect.height) {
+      // A table taller than the pane can pass behind the sticky controls.
+      // Leave the active line clear so editing the header remains possible.
+      top = Math.min(bounds.bottom - toolbarRect.height - 6, caret.bottom + 8);
+    }
+  }
+  toolbar.style.top = `${top}px`;
   toolbar.style.left = `${placement.left}px`;
 }
 
@@ -318,10 +323,6 @@ export const tableToolbarPlugin = $prose(() => {
       const toolbar = createTableToolbarElement();
       liveToolbars.add(toolbar);
 
-      const onPointerDown = (event: Event): void => {
-        event.preventDefault();
-        event.stopPropagation();
-      };
       const onClick = (event: Event): void => {
         const target = event.target;
         if (!(target instanceof Element)) return;
@@ -334,37 +335,14 @@ export const tableToolbarPlugin = $prose(() => {
         runTableOp(view, op);
         syncTableToolbar(view, toolbar);
       };
-      const onBlur = (): void => {
-        toolbar.style.display = 'none';
-      };
-      const onReposition = (): void => {
-        if (toolbar.style.display !== 'none' || shouldShowTableToolbar(view)) {
-          syncTableToolbar(view, toolbar);
-        }
-      };
-
-      toolbar.addEventListener('mousedown', onPointerDown, true);
-      toolbar.addEventListener('click', onClick);
-      view.dom.addEventListener('blur', onBlur, true);
-      view.dom.addEventListener('focus', onReposition, true);
-      window.addEventListener('scroll', onReposition, true);
-      window.addEventListener('resize', onReposition);
-      document.body.appendChild(toolbar);
-      syncTableToolbar(view, toolbar);
-
+      const unmount = mountFloatingToolbar(view, toolbar, onClick, syncTableToolbar);
       return {
         update(nextView) {
           syncTableToolbar(nextView, toolbar);
         },
         destroy() {
           liveToolbars.delete(toolbar);
-          toolbar.removeEventListener('mousedown', onPointerDown, true);
-          toolbar.removeEventListener('click', onClick);
-          view.dom.removeEventListener('blur', onBlur, true);
-          view.dom.removeEventListener('focus', onReposition, true);
-          window.removeEventListener('scroll', onReposition, true);
-          window.removeEventListener('resize', onReposition);
-          toolbar.remove();
+          unmount();
         },
       };
     },

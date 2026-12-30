@@ -1,3 +1,4 @@
+import { createIcon } from '../ui/icons.js';
 import { labelModal, mountModalFocus } from '../ui/modal-focus.js';
 import { adoptDialogSurfaceTheme, inferDialogThemeHost } from '../ui/confirm-dialog.js';
 import { friendlyError, type FriendlyErrorLabels } from '../ui/friendly-error.js';
@@ -87,13 +88,43 @@ type Labels = {
   authHintBearer: string;
   progressTitle: string;
   technicalDetails: string;
+  edit: string;
+  collapse: string;
+  keep: string;
+  testing: string;
+  connected: string;
+  saveHint: string;
+  changeHost: string;
+  forgot: string;
+  askForget: string;
+  confirmForget: string;
+  cancel: string;
+  upload: string;
+  download: string;
+  noMigration: string;
+  waiting: string;
 };
 
 const LABELS: Record<'en' | 'zh-CN', Labels> = {
   en: {
     title: 'WebDAV sync',
+    edit: 'Edit connection',
+    collapse: 'Collapse',
+    keep: 'Leave credentials blank to keep the saved sign-in.',
+    testing: 'Connecting…',
+    connected: 'Connected and saved',
+    saveHint: 'Testing saves these settings before connecting.',
+    changeHost: 'Enter the credentials for this new server.',
+    forgot: 'Connection removed',
+    askForget: 'Remove this connection and its saved credentials from this device?',
+    confirmForget: 'Remove connection',
+    cancel: 'Cancel',
+    upload: 'Uploads',
+    download: 'Downloads',
+    noMigration: 'No books to migrate',
+    waiting: 'Save your changes before syncing.',
     name: 'Name',
-    namePlaceholder: 'A name you will recognize, such as Home cloud',
+    namePlaceholder: 'e.g. Home cloud',
     url: 'WebDAV URL',
     urlPlaceholder: 'https://cloud.example/remote.php/dav/files/you',
     auth: 'Authentication',
@@ -102,7 +133,7 @@ const LABELS: Record<'en' | 'zh-CN', Labels> = {
     username: 'Username',
     usernamePlaceholder: 'Account on that server',
     password: 'App password',
-    passwordPlaceholder: 'Generated app password, not the website login',
+    passwordPlaceholder: 'App-specific password',
     token: 'Access token',
     tokenPlaceholder: 'Token only, without a Bearer prefix',
     allowHttp: 'Allow HTTP/LAN',
@@ -132,24 +163,39 @@ const LABELS: Record<'en' | 'zh-CN', Labels> = {
     missingCapabilities: 'Server is missing required WebDAV capabilities',
     connection: 'Connection',
     dangerZone: 'Danger zone',
-    authHintBasic: 'Use the username plus an app-specific password from your provider — not the web login password.',
-    authHintBearer: 'Paste the access token only. Username and password are not used.',
+    authHintBasic: 'Use your account name and an app password from your provider.',
+    authHintBearer: 'Paste the access token without the Bearer prefix.',
     progressTitle: 'Syncing',
     technicalDetails: 'Technical details',
   },
   'zh-CN': {
     title: 'WebDAV 同步',
+    edit: '修改连接',
+    collapse: '收起',
+    keep: '留空可沿用本机已保存的登录信息。',
+    testing: '正在连接…',
+    connected: '连接成功，配置已保存',
+    saveHint: '测试前会先保存本页配置。',
+    changeHost: '服务器已更改，请填写新服务器的登录信息。',
+    forgot: '已移除连接',
+    askForget: '从本机移除此连接和已保存的凭据吗？',
+    confirmForget: '确认移除',
+    cancel: '取消',
+    upload: '上传',
+    download: '下载',
+    noMigration: '没有需要迁移的旧书',
+    waiting: '配置有改动，保存后即可同步。',
     name: '名称',
     namePlaceholder: '好认的名字，例如家里的网盘',
     url: 'WebDAV 地址',
     urlPlaceholder: 'https://cloud.example/remote.php/dav/files/you',
-    auth: '鉴权',
+    auth: '登录方式',
     basic: 'Basic',
     bearer: 'Bearer',
     username: '用户名',
     usernamePlaceholder: '这台服务器上的账号',
     password: '应用密码',
-    passwordPlaceholder: '单独生成的应用密码，不是网页登录密码',
+    passwordPlaceholder: '输入应用专用密码',
     token: '访问令牌',
     tokenPlaceholder: '只粘贴令牌，不要带 Bearer 前缀',
     allowHttp: '允许 HTTP/LAN',
@@ -179,8 +225,8 @@ const LABELS: Record<'en' | 'zh-CN', Labels> = {
     missingCapabilities: '服务器缺少同步所需的 WebDAV 能力',
     connection: '连接',
     dangerZone: '危险操作',
-    authHintBasic: '填写网盘用户名，以及单独生成的应用密码，不是网页登录密码。',
-    authHintBearer: '只需粘贴访问令牌，不用填写用户名和密码。',
+    authHintBasic: '请使用网盘账号和单独生成的应用密码。',
+    authHintBearer: '请粘贴访问令牌，省略开头的 Bearer。',
     progressTitle: '正在同步',
     technicalDetails: '技术详情',
   },
@@ -275,10 +321,6 @@ function formatFinishedAt(value: number | undefined): string {
   return ` · ${date.toLocaleString()}`;
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function uploadCount(value: SyncStatus): number {
   return value.uploaded + (value.skipped ?? 0);
 }
@@ -371,7 +413,7 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
   const locale = deps.locale ?? 'zh-CN';
   const L = LABELS[locale];
   const overlay = doc.createElement('div');
-  overlay.className = 'lightink-modal-overlay';
+  overlay.className = 'lightink-modal-overlay lightink-sync-overlay';
   const dialog = doc.createElement('div');
   dialog.className = 'lightink-modal-dialog lightink-sync-dialog';
   dialog.setAttribute('role', 'dialog');
@@ -386,8 +428,8 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
   closeBtn.className = 'lightink-modal-dismiss';
   closeBtn.setAttribute('aria-label', L.close);
   closeBtn.title = L.close;
-  closeBtn.textContent = '×';
-  header.append(title, closeBtn);
+  closeBtn.append(createIcon(doc, 'close'));
+  header.append(createIcon(doc, 'cloud'), title, closeBtn);
   labelModal(dialog, title);
 
   const form = doc.createElement('form');
@@ -395,7 +437,10 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
   const name = field(doc, L.name, 'text', '', L.namePlaceholder);
   const url = field(doc, L.url, 'url', '', L.urlPlaceholder);
   const authLabel = doc.createElement('label');
-  authLabel.className = 'lightink-sync-field lightink-sync-field--span';
+  authLabel.className = 'lightink-sync-field lightink-sync-field--auth';
+  url.parentElement!.classList.add('lightink-sync-field--span');
+  url.spellcheck = false;
+  url.autocapitalize = 'off';
   const authCaption = doc.createElement('span');
   authCaption.textContent = L.auth;
   const auth = doc.createElement('select');
@@ -427,13 +472,23 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
   formActions.className = 'lightink-sync-form-actions';
   const test = button(doc, L.test);
   const save = button(doc, L.save, 'primary');
-  formActions.append(test, save);
+  save.type = 'submit';
+  for (const input of [name, url, username]) input.enterKeyHint = 'next';
+  for (const input of [password, token]) input.enterKeyHint = 'done';
+  for (const input of [name, url]) input.setAttribute('aria-required', 'true');
+  const saveHint = doc.createElement('span');
+  saveHint.className = 'lightink-sync-save-hint';
+  saveHint.textContent = L.saveHint;
+  saveHint.id = 'lightink-sync-test-hint';
+  test.setAttribute('aria-describedby', saveHint.id);
+  formActions.append(saveHint, test, save);
+  form.noValidate = true;
   form.append(
     name.parentElement!,
-    url.parentElement!,
     authLabel,
-    authHint,
+    url.parentElement!,
     credentialFields,
+    authHint,
     httpLabel,
     formActions,
   );
@@ -477,7 +532,10 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
   const cancelSync = button(doc, L.cancelSync, 'danger');
   cancelSync.hidden = true;
   statusActions.append(sync, cancelSync);
-  status.append(statusMain, statusDetail, metrics, statusActions);
+  statusUploaded.title = L.upload;
+  statusDownloaded.title = L.download;
+  statusConflicts.title = L.conflicts;
+  status.append(statusMain, metrics, statusActions, statusDetail);
 
   const conflicts = doc.createElement('div');
   conflicts.className = 'lightink-sync-conflicts';
@@ -486,6 +544,7 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
   const previewButton = button(doc, L.preview);
   const applyButton = button(doc, L.apply, 'primary');
   applyButton.disabled = true;
+  applyButton.hidden = true;
   migrationActions.append(previewButton, applyButton);
   const migrationList = doc.createElement('div');
   migrationList.className = 'lightink-sync-migration-list';
@@ -496,17 +555,41 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
   footer.append(close);
 
   const connectionSection = section(doc, L.connection);
-  connectionSection.append(form);
+  const profileCard = doc.createElement('div');
+  profileCard.className = 'lightink-sync-profile';
+  const profileText = doc.createElement('div');
+  const profileName = doc.createElement('strong');
+  const profileUrl = doc.createElement('span');
+  profileText.append(profileName, profileUrl);
+  const edit = button(doc, L.edit);
+  form.id = 'lightink-sync-form';
+  edit.setAttribute('aria-controls', form.id);
+  profileCard.append(profileText, edit);
+  profileCard.hidden = true;
+  connectionSection.append(profileCard, form);
   const statusSection = section(doc, L.status);
   statusSection.append(status);
   const conflictsSection = section(doc, L.conflicts);
   conflictsSection.append(conflicts);
   const dangerSection = section(doc, L.dangerZone, 'lightink-sync-section--danger');
-  dangerSection.append(forget);
+  const forgetText = doc.createElement('p');
+  forgetText.className = 'lightink-sync-forget-text';
+  forgetText.textContent = L.askForget;
+  const cancelForget = button(doc, L.cancel);
+  const confirmForget = button(doc, L.confirmForget, 'danger');
+  const forgetActions = doc.createElement('div');
+  forgetActions.className = 'lightink-sync-forget-actions';
+  forgetActions.append(cancelForget, confirmForget);
+  forgetText.hidden = true;
+  forgetActions.hidden = true;
+  dangerSection.hidden = true;
+  statusSection.hidden = true;
+  conflictsSection.hidden = true;
+  dangerSection.append(forget, forgetText, forgetActions);
 
   const body = doc.createElement('div');
   body.className = 'lightink-sync-body';
-  body.append(message, connectionSection, statusSection, conflictsSection);
+  body.append(connectionSection, statusSection, conflictsSection);
   if (deps.migration !== undefined) {
     const migrationSection = section(doc, L.migration);
     const migrationHead = doc.createElement('div');
@@ -518,7 +601,7 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
     body.append(migrationSection);
   }
   body.append(dangerSection);
-  dialog.append(header, body, footer);
+  dialog.append(header, message, body, footer);
   const progress = doc.createElement('div');
   progress.className = 'lightink-sync-progress lightink-open-progress';
   progress.hidden = true;
@@ -536,6 +619,8 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
   const progressTrack = doc.createElement('div');
   progressTrack.className = 'lightink-open-progress-track';
   progressTrack.setAttribute('role', 'progressbar');
+  progressTrack.setAttribute('aria-label', L.progressTitle);
+  progressLabel.setAttribute('aria-live', 'polite');
   progressTrack.setAttribute('aria-valuemin', '0');
   progressTrack.setAttribute('aria-valuemax', '100');
   const progressFill = doc.createElement('div');
@@ -547,17 +632,41 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
   progressCancel.classList.add('lightink-open-progress-cancel');
   progressDialog.append(progressTitle, progressLabel, progressTrack, progressPercent, progressCancel);
   progress.appendChild(progressDialog);
-  overlay.append(dialog, progress);
+  dialog.append(progress);
+  overlay.append(dialog);
   applySyncPanelSurfaceTheme(overlay, deps);
-  doc.body.appendChild(overlay);
 
   let profile: SyncProfile | null = null;
-  let timer: ReturnType<typeof setInterval> | null = null;
+  let closed = false;
+  let loadingProfile = true;
+  let profileBusy = false;
+  let profileEdited = false;
+  let running = false;
+  let starting = false;
+  let cancelling = false;
+  let lastState: SyncStatus['state'] = 'idle';
+  let credentialOrigin: string | null = null;
+  let statusRequest = 0;
+  let conflictsRequest = 0;
+  let previousFocus: HTMLElement | null = null;
+  let revealFields: ResizeObserver | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
   let releaseModal = (): void => overlay.remove();
   let migrationEntries: ManagedMigrationEntry[] = [];
 
+  const clearSecrets = (): void => {
+    credentialOrigin = null;
+    username.value = '';
+    password.value = '';
+    token.value = '';
+  };
+
   const closePanel = (): void => {
-    if (timer !== null) clearInterval(timer);
+    if (closed) return;
+    closed = true;
+    clearSecrets();
+    revealFields?.disconnect();
+    if (timer !== null) clearTimeout(timer);
     timer = null;
     releaseModal();
     deps.onClose?.();
@@ -572,10 +681,13 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
     username.parentElement!.hidden = !isBasic;
     password.parentElement!.hidden = !isBasic;
     token.parentElement!.hidden = isBasic;
-    authHint.textContent = isBasic ? L.authHintBasic : L.authHintBearer;
+    authHint.textContent = changedServer() ? L.changeHost
+      : !credentialStillNeeded() ? L.keep
+      : isBasic ? L.authHintBasic : L.authHintBearer;
+    username.placeholder = credentialStillNeeded() ? L.usernamePlaceholder : '••••••';
+    password.placeholder = credentialStillNeeded() ? L.passwordPlaceholder : '••••••';
+    token.placeholder = credentialStillNeeded() ? L.tokenPlaceholder : '••••••';
   };
-  auth.addEventListener('change', updateCredentialVisibility);
-  updateCredentialVisibility();
 
   const readInput = (): SyncProfileInput => {
     const authType = auth.value as SyncAuthType;
@@ -594,9 +706,17 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
       credential,
     };
   };
+  const changedServer = (): boolean => {
+    if (!profile || !url.value.trim()) return false;
+    try {
+      return new URL(url.value.trim()).origin !== new URL(profile.url).origin;
+    } catch {
+      return true;
+    }
+  };
   const credentialStillNeeded = (): boolean => {
     if (profile === null) return true;
-    if (profile.needsCredential) return true;
+    if (profile.needsCredential || changedServer()) return true;
     return profile.authType !== (auth.value as SyncAuthType);
   };
   const missingFieldNames = (): string[] => {
@@ -653,9 +773,113 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
     message.hidden = text === '' && (detail === undefined || detail === '');
     message.dataset.kind = kind;
   };
+  const updateAvailability = (): void => {
+    const locked = loadingProfile || profileBusy || running || starting;
+    dangerSection.hidden = !profile || profileEdited;
+    statusSection.hidden = !running && (profileEdited || (!profile && lastState === 'idle'));
+    save.disabled = test.disabled = edit.disabled = forget.disabled = locked;
+    for (const input of [name, url, auth, allowHttp, username, password, token]) input.disabled = profileBusy;
+    sync.disabled = locked || profileEdited || profile?.needsCredential === true;
+    sync.title = profileEdited ? L.waiting : '';
+    test.textContent = profileBusy && test.dataset.testing ? L.testing : L.test;
+  };
+
+  const renderProfile = (expanded: boolean): void => {
+    profileCard.hidden = profile === null;
+    profileName.textContent = profile?.name ?? '';
+    profileUrl.textContent = profile?.url ?? '';
+    profileUrl.title = profileUrl.textContent;
+    form.hidden = !expanded && profile !== null && !profile.needsCredential;
+    edit.hidden = profile?.needsCredential === true;
+    edit.textContent = form.hidden ? L.edit : profileEdited ? L.cancel : L.collapse;
+    edit.setAttribute('aria-expanded', String(!form.hidden));
+    updateCredentialVisibility();
+    updateAvailability();
+  };
+
+  const loadFields = (): void => {
+    name.value = profile?.name ?? '';
+    url.value = profile?.url ?? '';
+    auth.value = profile?.authType ?? 'basic';
+    allowHttp.checked = profile?.allowHttp ?? false;
+    clearSecrets();
+    markMissingFields([]);
+    profileEdited = false;
+  };
+
+  const showForget = (asking: boolean): void => {
+    forget.hidden = asking;
+    forgetText.hidden = !asking;
+    forgetActions.hidden = !asking;
+    if (asking) cancelForget.focus();
+    else if (profile && !dangerSection.hidden) forget.focus();
+  };
+
+  edit.addEventListener('click', () => {
+    if (!forgetActions.hidden) showForget(false);
+    const expand = form.hidden;
+    if (!expand && profileEdited) loadFields();
+    setMessage('');
+    renderProfile(expand);
+    (expand ? name : edit).focus();
+  });
+  const formOrigin = (): string | null => {
+    try {
+      return new URL(url.value.trim()).origin;
+    } catch {
+      return null;
+    }
+  };
+  form.addEventListener('input', (event) => {
+    const origin = formOrigin();
+    if (event.target === url && credentialOrigin && origin !== credentialOrigin) clearSecrets();
+    if (username.value || password.value || token.value) credentialOrigin = origin;
+    profileEdited = true;
+    setMessage('');
+    if (profile) edit.textContent = L.cancel;
+    updateCredentialVisibility();
+    updateAvailability();
+  });
+  form.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 ||
+        !(event.target instanceof HTMLInputElement) || event.target === allowHttp) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    if (event.target === name) url.focus();
+    else if (event.target === url) (auth.value === 'basic' ? username : token).focus();
+    else if (event.target === username) password.focus();
+    else save.click();
+  });
+  auth.addEventListener('change', () => {
+    markMissingFields([]);
+    updateCredentialVisibility();
+  });
+
+  const validate = (): boolean => {
+    const missing = missingFieldNames();
+    markMissingFields(missing);
+    if (missing.length === 0) return true;
+    const joiner = locale === 'zh-CN' ? '、' : ', ';
+    setMessage(L.missingFields.replace('{missing}', missing.join(joiner)), 'error');
+    form.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
+    return false;
+  };
+
   const renderProgress = (value: SyncStatus): void => {
     const running = value.state === 'running';
+    const wasRunning = !progress.hidden;
     progress.hidden = !running;
+    if (running !== wasRunning) {
+      if (running) previousFocus ??= doc.activeElement as HTMLElement | null;
+      for (const el of [header, body, message, footer]) el.inert = running;
+      if (running) progressCancel.focus();
+      else {
+        const target = previousFocus?.isConnected && previousFocus !== doc.body ? previousFocus : closeBtn;
+        target.focus({ preventScroll: true });
+        if (doc.activeElement === doc.body) closeBtn.focus();
+        previousFocus = null;
+      }
+    }
     const current = value.current ?? 0;
     const total = value.total ?? 0;
     progress.dataset.progressDeterminate = running && total > 0 ? 'true' : 'false';
@@ -679,20 +903,27 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
       progressTrack.removeAttribute('aria-valuenow');
     }
   };
-  const armStatusTimer = (running: boolean): void => {
-    if (timer !== null) clearInterval(timer);
-    timer = setInterval(() => {
-      void refreshStatus();
-    }, running ? 250 : 1000);
+  const armStatusTimer = (active: boolean): void => {
+    if (timer !== null) clearTimeout(timer);
+    if (closed) return;
+    // A slow status request should complete before another one is scheduled.
+    timer = setTimeout(() => {
+      if (!closed && overlay.isConnected) void refreshStatus();
+    }, active ? 250 : 1000);
   };
   const renderStatus = (rawValue: SyncStatus | null | undefined): void => {
+    if (closed) return;
+    statusRequest++;
     const value: SyncStatus = rawValue ?? {
       state: 'idle',
       uploaded: 0,
       downloaded: 0,
       conflicts: 0,
     };
-    const running = value.state === 'running';
+    const wasRunning = running;
+    lastState = value.state;
+    running = value.state === 'running';
+    if (wasRunning && !running) void renderConflicts();
     status.classList.toggle('is-running', running);
     status.classList.toggle('is-error', value.state === 'error');
     if (running) {
@@ -724,44 +955,59 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
     statusSkipped.textContent = `↷${skipped}`;
     statusSkipped.hidden = skipped === 0;
     statusSkipped.title = locale === 'zh-CN' ? '远程已存在，已跳过' : 'Already on remote, skipped';
-    sync.disabled = running;
-    cancelSync.disabled = !running;
+    updateAvailability();
+    cancelSync.disabled = !running || cancelling;
     cancelSync.hidden = !running;
-    progressCancel.disabled = !running;
+    progressCancel.disabled = !running || cancelling;
     renderProgress(value);
     armStatusTimer(running);
   };
   const refreshStatus = async (): Promise<void> => {
+    if (closed) return;
+    const request = ++statusRequest;
     try {
-      renderStatus(await deps.sync.status());
+      const value = await deps.sync.status();
+      if (!closed && request === statusRequest) renderStatus(value);
     } catch {
+      if (closed || request !== statusRequest) return;
       statusState.textContent = L.failed;
       status.classList.add('is-error');
       statusDetail.hidden = true;
-      progress.hidden = true;
+      lastState = 'error';
+      running = false;
+      updateAvailability();
+      renderProgress({ state: 'idle', uploaded: 0, downloaded: 0, conflicts: 0 });
+      armStatusTimer(false);
     }
-  };
-  const watchUntilSettled = async (): Promise<SyncStatus | null> => {
-    let value = await deps.sync.status().catch(() => null);
-    if (value !== null) renderStatus(value);
-    while (value?.state === 'running') {
-      await delay(250);
-      value = await deps.sync.status().catch(() => null);
-      if (value !== null) renderStatus(value);
-    }
-    return value;
   };
   const cancelRunning = (): void => {
-    cancelSync.disabled = true;
-    progressCancel.disabled = true;
-    void deps.sync
-      .cancel()
-      .then(() => refreshStatus())
-      .catch(() => refreshStatus());
+    if (cancelling || !running) return;
+    cancelling = true;
+    cancelSync.disabled = progressCancel.disabled = true;
+    void deps.sync.cancel()
+      .catch((error) => {
+        const friendly = syncFriendlyError(locale, error);
+        setMessage(friendly.title, 'error', friendly.detail);
+      })
+      .finally(() => {
+        cancelling = false;
+        void refreshStatus();
+      });
   };
   const renderConflicts = async (): Promise<void> => {
+    const request = ++conflictsRequest;
+    let values: readonly SyncConflict[];
+    try {
+      values = await deps.sync.listConflicts();
+    } catch (error) {
+      if (closed || request !== conflictsRequest) return;
+      const friendly = syncFriendlyError(locale, error);
+      setMessage(friendly.title, 'error', friendly.detail);
+      return;
+    }
+    if (closed || request !== conflictsRequest) return;
     conflicts.replaceChildren();
-    const values = await deps.sync.listConflicts().catch(() => []);
+    conflictsSection.hidden = values.length === 0;
     if (values.length === 0) {
       const empty = doc.createElement('p');
       empty.className = 'lightink-sync-empty';
@@ -782,8 +1028,16 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
       const resolve = button(doc, L.resolve);
       resolve.addEventListener('click', async () => {
         resolve.disabled = true;
-        await deps.sync.resolveConflict(conflict.id).catch(() => undefined);
-        await renderConflicts();
+        try {
+          await deps.sync.resolveConflict(conflict.id);
+          await renderConflicts();
+          if (!closed) (conflicts.querySelector('button') ?? closeBtn).focus();
+        } catch (error) {
+          const friendly = syncFriendlyError(locale, error);
+          setMessage(friendly.title, 'error', friendly.detail);
+          resolve.disabled = false;
+          resolve.focus();
+        }
       });
       head.append(label, resolve);
       const compare = doc.createElement('div');
@@ -816,6 +1070,14 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
   const renderMigration = (preview: ManagedMigrationPreview): void => {
     migrationEntries = [...preview.entries];
     migrationList.replaceChildren();
+    applyButton.disabled = true;
+    applyButton.hidden = migrationEntries.length === 0;
+    if (migrationEntries.length === 0) {
+      const empty = doc.createElement('p');
+      empty.className = 'lightink-sync-empty';
+      empty.textContent = L.noMigration;
+      migrationList.appendChild(empty);
+    }
     for (const entry of migrationEntries) {
       const row = doc.createElement('label');
       row.className = 'lightink-sync-migration-row';
@@ -835,59 +1097,72 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
     }
   };
 
-  form.addEventListener('submit', (event) => event.preventDefault());
-  save.addEventListener('click', async () => {
-    const missing = missingFieldNames();
-    if (missing.length > 0) {
-      const joiner = locale === 'zh-CN' ? '、' : ', ';
-      setMessage(L.missingFields.replace('{missing}', missing.join(joiner)), 'error');
-      markMissingFields(missing);
-      return;
-    }
-    markMissingFields([]);
-    save.disabled = true;
+  const persist = async (check: boolean): Promise<void> => {
+    if (loadingProfile || profileBusy || running || !validate()) return;
+    const input = readInput();
+    profileBusy = true;
+    if (check) test.dataset.testing = 'true';
+    updateAvailability();
+    setMessage(check ? L.testing : '');
+    let completed = false;
     try {
-      profile = await deps.webdav.saveProfile(readInput());
-      setMessage(profile.needsCredential ? L.needsCredential : L.saved, profile.needsCredential ? 'info' : 'success');
-      await refreshStatus();
+      if (check) {
+        // sync_test_profile persists the supplied values before it tests capabilities.
+        const result: WebDavCapability = await deps.webdav.testProfile(input);
+        if (closed) return;
+        const missing = [
+          !result.supportsPropfind && 'PROPFIND',
+          !result.supportsMkcol && 'MKCOL',
+          !result.supportsMove && 'MOVE',
+          !result.supportsConditionalPut && 'If-None-Match',
+        ].filter((value): value is string => typeof value === 'string');
+        completed = result.reachable && missing.length === 0;
+        const reason = missing.length ? `${L.missingCapabilities} (${missing.join(', ')})` : L.failed;
+        setMessage(completed ? L.connected : reason, completed ? 'success' : 'error');
+      } else {
+        profile = await deps.webdav.saveProfile(input);
+        if (closed) return;
+        completed = !profile.needsCredential;
+        setMessage(completed ? L.saved : L.needsCredential, completed ? 'success' : 'info');
+      }
     } catch (error) {
+      if (closed) return;
       const friendly = syncFriendlyError(locale, error);
       setMessage(friendly.title, 'error', friendly.detail);
     } finally {
-      save.disabled = false;
+      // A connection error can happen after the profile write. Refresh even on failure.
+      if (check && !closed) profile = await deps.webdav.getProfile().catch(() => profile);
+      if (!closed) {
+        profileBusy = false;
+        delete test.dataset.testing;
+        if (completed && profile) loadFields();
+        renderProfile(!completed);
+        if (completed && profile) {
+          body.scrollTop = 0;
+          (form.hidden ? sync : name).focus({ preventScroll: true });
+          void refreshStatus();
+        } else {
+          (check ? test : save).focus({ preventScroll: true });
+        }
+      }
     }
+  };
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void persist(false);
   });
-  test.addEventListener('click', async () => {
-    test.disabled = true;
-    try {
-      const capability: WebDavCapability = await deps.webdav.testProfile(readInput());
-      const missing = [
-        !capability.supportsPropfind && 'PROPFIND',
-        !capability.supportsMkcol && 'MKCOL',
-        !capability.supportsMove && 'MOVE',
-        !capability.supportsConditionalPut && 'If-None-Match',
-      ].filter((value): value is string => typeof value === 'string');
-      setMessage(
-        missing.length === 0
-          ? `${L.saved}: ${capability.finalUrl}`
-          : `${L.failed}: ${L.missingCapabilities} (${missing.join(', ')})`,
-        missing.length === 0 ? 'success' : 'error',
-      );
-      profile = await deps.webdav.getProfile();
-    } catch (error) {
-      const friendly = syncFriendlyError(locale, error);
-      setMessage(friendly.title, 'error', friendly.detail);
-    } finally {
-      test.disabled = false;
-    }
-  });
+  test.addEventListener('click', () => void persist(true));
   sync.addEventListener('click', async () => {
-    sync.disabled = true;
+    if (starting || running) return;
+    starting = true;
+    previousFocus = sync;
+    updateAvailability();
     try {
       const current = await deps.sync.status().catch(() => null);
+      starting = false;
+      if (closed || running) return;
       if (current?.state === 'running') {
         renderStatus(current);
-        await watchUntilSettled();
       } else {
         renderStatus({
           state: 'running',
@@ -901,8 +1176,9 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
         if (result != null) renderStatus(result);
         else await refreshStatus();
       }
-      await renderConflicts();
     } catch (error) {
+      starting = false;
+      if (closed) return;
       const friendly = syncFriendlyError(locale, error);
       setMessage(friendly.title, 'error', friendly.detail);
       await refreshStatus();
@@ -914,19 +1190,32 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
     event.stopPropagation();
     cancelRunning();
   });
-  forget.addEventListener('click', async () => {
-    forget.disabled = true;
+  forget.addEventListener('click', () => showForget(true));
+  cancelForget.addEventListener('click', () => showForget(false));
+  confirmForget.addEventListener('click', async () => {
+    if (profileBusy || running || !profile) return;
+    profileBusy = true;
+    updateAvailability();
+    confirmForget.disabled = cancelForget.disabled = true;
     try {
       await deps.webdav.forgetProfile();
+      if (closed) return;
       profile = null;
-      name.value = '';
-      url.value = '';
-      setMessage(L.saved, 'success');
+      statusRequest++;
+      loadFields();
+      renderProfile(true);
+      setMessage(L.forgot, 'success');
     } catch (error) {
       const friendly = syncFriendlyError(locale, error);
       setMessage(friendly.title, 'error', friendly.detail);
     } finally {
-      forget.disabled = false;
+      profileBusy = false;
+      confirmForget.disabled = cancelForget.disabled = false;
+      updateAvailability();
+      if (!closed) {
+        showForget(false);
+        if (!profile) name.focus();
+      }
     }
   });
   previewButton.addEventListener('click', async () => {
@@ -960,32 +1249,43 @@ export function showSyncPanel(deps: SyncPanelDeps): void {
     }
   });
 
-  void deps.webdav
-    .getProfile()
-    .then((value) => {
-      profile = value;
-      if (value !== null) {
-        name.value = value.name;
-        url.value = value.url;
-        auth.value = value.authType;
-        allowHttp.checked = value.allowHttp;
-        setMessage(value.needsCredential ? L.needsCredential : '');
-      }
-      updateCredentialVisibility();
-      return Promise.all([refreshStatus(), renderConflicts()]);
-    })
-    .catch(() => {
-      updateCredentialVisibility();
-      void refreshStatus();
-    });
+  renderProfile(true);
+  const touch = doc.documentElement.matches('[data-android], [data-touch-primary]');
   releaseModal = mountModalFocus(doc, overlay, dialog, {
-    initialFocus: name,
+    initialFocus: touch ? dialog : name,
     onEscape: () => {
-      if (!progress.hidden) {
-        cancelRunning();
-        return;
-      }
-      closePanel();
+      if (!progress.hidden) cancelRunning();
+      else if (!forgetActions.hidden) showForget(false);
+      else closePanel();
     },
   });
+  if (typeof ResizeObserver !== 'undefined') {
+    revealFields = new ResizeObserver(() => {
+      const el = doc.activeElement;
+      if (el && form.contains(el)) el.scrollIntoView?.({ block: 'nearest' });
+    });
+    revealFields.observe(body);
+  }
+  void deps.webdav.getProfile()
+    .then((value) => {
+      if (closed) return;
+      profile = value;
+      if (!profileEdited) {
+        loadFields();
+        if (value?.needsCredential) setMessage(L.needsCredential);
+      }
+    })
+    .catch((error) => {
+      const friendly = syncFriendlyError(locale, error);
+      setMessage(friendly.title, 'error', friendly.detail);
+    })
+    .finally(() => {
+      if (closed) return;
+      loadingProfile = false;
+      const focusedName = doc.activeElement === name;
+      renderProfile(profileEdited);
+      if (focusedName && form.hidden) sync.focus({ preventScroll: true });
+      void refreshStatus();
+      void renderConflicts();
+    });
 }

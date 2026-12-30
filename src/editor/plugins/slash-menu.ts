@@ -31,6 +31,15 @@ import {
 } from '../insert-commands.js';
 import { replaceRangeWithMarkdown } from '../insert-markdown.js';
 import { getFormatToolbarLinkEditor } from './format-toolbar.js';
+import { createIcon } from '../../ui/icons.js';
+import { menuIcons } from '../../ui/menu-layout.js';
+import { isImeComposing } from '../../ui/shortcuts.js';
+import { mountCompletionMenu, nextIndex } from './completion-menu.js';
+
+export {
+  nextIndex, placeSlashMenu, scrollSlashItemIntoView, slashMenuHeightForItems,
+  SLASH_MENU_VISIBLE_ITEMS, SLASH_MENU_ITEM_HEIGHT, type SlashMenuPlacement,
+} from './completion-menu.js';
 
 const PLUGIN_KEY = new PluginKey<SlashState>('lightink-slash-menu');
 
@@ -78,76 +87,6 @@ export function parseSlashQuery(linePrefix: string): SlashQuery | null {
   return { query: match[1] };
 }
 
-/** 纯逻辑：菜单环形选择（上下），length<=0 时恒为 0。 */
-export function nextIndex(current: number, delta: number, length: number): number {
-  if (length <= 0) return 0;
-  const next = current + delta;
-  return ((next % length) + length) % length;
-}
-
-export interface SlashMenuPlacement {
-  readonly left: number;
-  readonly top: number;
-  /** Max height for the scrollable list (px). */
-  readonly maxHeight: number;
-  /** Whether the menu opens upward from the caret. */
-  readonly flipUp: boolean;
-}
-
-/** Visible rows before the slash menu scrolls (small-screen default). */
-export const SLASH_MENU_VISIBLE_ITEMS = 5;
-
-/** Item row height used for max-height (matches theme.css --lightink-slash-item-h). */
-export const SLASH_MENU_ITEM_HEIGHT = 36;
-
-const SLASH_MENU_GAP = 2;
-const SLASH_MENU_PAD_Y = 16; // 6 top + 10 bottom
-
-/** Height of a scroll window showing up to `count` items (default 5). */
-export function slashMenuHeightForItems(count = SLASH_MENU_VISIBLE_ITEMS): number {
-  const n = Math.max(1, count);
-  return n * SLASH_MENU_ITEM_HEIGHT + (n - 1) * SLASH_MENU_GAP + SLASH_MENU_PAD_Y;
-}
-
-/**
- * Place the slash menu in viewport coordinates.
- * Prefers below the caret; flips above when needed. Caps height to ~5 items
- * so small screens get a scrollbar instead of an oversized popup.
- */
-export function placeSlashMenu(
-  caret: { left: number; top: number; bottom: number },
-  menu: { width: number; height: number },
-  viewport: { width: number; height: number },
-  margin = 8,
-): SlashMenuPlacement {
-  // Prefer a compact 5-row window even when the full list is taller.
-  const preferredH = Math.min(menu.height, slashMenuHeightForItems(SLASH_MENU_VISIBLE_ITEMS));
-  const spaceBelow = viewport.height - caret.bottom - margin;
-  const spaceAbove = caret.top - margin;
-  const flipUp = spaceBelow < preferredH && spaceAbove > spaceBelow;
-  let left = caret.left;
-  if (left + menu.width > viewport.width - margin) {
-    left = Math.max(margin, viewport.width - menu.width - margin);
-  }
-  if (left < margin) left = margin;
-
-  let top: number;
-  let maxHeight: number;
-  if (flipUp) {
-    maxHeight = Math.min(preferredH, Math.max(80, Math.floor(spaceAbove)));
-    top = Math.max(margin, caret.top - maxHeight);
-    maxHeight = Math.max(80, Math.min(maxHeight, caret.top - top));
-  } else {
-    top = caret.bottom + 4;
-    maxHeight = Math.min(preferredH, Math.max(80, Math.floor(viewport.height - top - margin)));
-    if (top + maxHeight > viewport.height - margin) {
-      top = Math.max(margin, viewport.height - maxHeight - margin);
-      maxHeight = Math.max(80, Math.min(preferredH, Math.floor(viewport.height - top - margin)));
-    }
-  }
-  return { left, top, maxHeight, flipUp };
-}
-
 interface SlashState {
   readonly open: boolean;
   readonly slashPos: number;
@@ -164,6 +103,7 @@ interface SelectMeta {
 /** apply 上下文：从 transaction（doc + selection + meta）派生斜杠菜单状态。 */
 function computeState(tr: Transaction, prev: SlashState): SlashState {
   const { $from } = tr.selection;
+  if (!tr.selection.empty || !$from.parent.isTextblock || $from.parent.type.spec.code) return CLOSED;
   const lineStart = $from.start();
   const linePrefix = tr.doc.textBetween(lineStart, $from.pos, '\n');
   const parsed = parseSlashQuery(linePrefix);
@@ -283,6 +223,7 @@ function buildMenuElement(
   const el = document.createElement('div');
   el.className = 'lightink-slash-menu';
   el.setAttribute('role', 'listbox');
+  el.setAttribute('aria-label', i18nSlashLabel('menu.insert', '插入'));
   el.setAttribute('data-lightink-slash-menu', '');
   if (list.length === 0) {
     const empty = document.createElement('div');
@@ -291,15 +232,11 @@ function buildMenuElement(
     el.appendChild(empty);
     return el;
   }
-  list.forEach((element, index) => {
+  list.forEach((element) => {
     const item = document.createElement('button');
     item.type = 'button';
     item.className = 'lightink-slash-menu__item';
     item.dataset.slashId = element.id;
-    if (index === state.selectedIndex) {
-      item.className += ' lightink-slash-menu__item--active';
-      item.setAttribute('aria-selected', 'true');
-    }
     item.setAttribute('role', 'option');
     const label = document.createElement('span');
     label.className = 'lightink-slash-menu__label';
@@ -307,140 +244,16 @@ function buildMenuElement(
     label.textContent = i18nSlashLabel(`insert.${element.id}`, element.label);
     const hint = document.createElement('span');
     hint.className = 'lightink-slash-menu__hint';
-    hint.textContent = element.id;
-    item.append(label, hint);
-    item.addEventListener('mouseenter', () => applySelectedIndex(el, index));
-    item.addEventListener('mousedown', (event) => event.preventDefault());
+    hint.textContent = `/${element.id}`;
+    hint.setAttribute('aria-hidden', 'true');
+    item.append(createIcon(document, menuIcons[`insert-${element.id}`] ?? 'plus'), label, hint);
     item.addEventListener('click', () => insertElement(view, ctx, element.id));
     el.appendChild(item);
   });
   return el;
 }
 
-/**
- * Keep the active row visible inside the menu only.
- * Avoid Element.scrollIntoView — it can scroll the editor/page and flash.
- */
-export function scrollSlashItemIntoView(menu: HTMLElement, item: HTMLElement): void {
-  const menuTop = menu.scrollTop;
-  const menuBottom = menuTop + menu.clientHeight;
-  const itemTop = item.offsetTop;
-  const itemBottom = itemTop + item.offsetHeight;
-  if (itemTop < menuTop) {
-    menu.scrollTop = itemTop;
-  } else if (itemBottom > menuBottom) {
-    menu.scrollTop = itemBottom - menu.clientHeight;
-  }
-}
-
-function applySelectedIndex(menu: HTMLElement, selectedIndex: number): void {
-  const items = menu.querySelectorAll<HTMLElement>('.lightink-slash-menu__item');
-  items.forEach((item, index) => {
-    const active = index === selectedIndex;
-    item.classList.toggle('lightink-slash-menu__item--active', active);
-    if (active) {
-      item.setAttribute('aria-selected', 'true');
-      scrollSlashItemIntoView(menu, item);
-    } else {
-      item.removeAttribute('aria-selected');
-    }
-  });
-}
-
 export const slashMenuPlugin = $prose((ctx: Ctx) => {
-  let editorView: EditorView | null = null;
-  let menuEl: HTMLElement | null = null;
-  /** Identity of the open list (not selection) — rebuild only when this changes. */
-  let listKey = '';
-  /** Last applied highlight index. */
-  let lastSelected = -1;
-  /** Last placed geometry so arrow keys do not re-layout. */
-  let lastPlacementKey = '';
-  /** Suppress recursive scroll sync while we adjust menu.scrollTop. */
-  let ignoreScroll = false;
-
-  const removeMenu = (): void => {
-    if (menuEl !== null) {
-      menuEl.remove();
-      menuEl = null;
-    }
-    listKey = '';
-    lastSelected = -1;
-    lastPlacementKey = '';
-  };
-
-  const positionMenu = (
-    view: EditorView,
-    slash: SlashState,
-    el: HTMLElement,
-    force = false,
-  ): void => {
-    let coords: { left: number; top: number; bottom: number };
-    try {
-      coords = view.coordsAtPos(slash.slashPos);
-    } catch {
-      coords = view.coordsAtPos(view.state.selection.from);
-    }
-    const placementKey = `${slash.slashPos}|${Math.round(coords.left)}|${Math.round(coords.bottom)}|${window.innerWidth}x${window.innerHeight}`;
-    if (!force && placementKey === lastPlacementKey) {
-      return;
-    }
-    // Natural content height from item count (no maxHeight:none thrash).
-    const itemCount = el.querySelectorAll('.lightink-slash-menu__item').length;
-    const naturalH =
-      itemCount > 0
-        ? slashMenuHeightForItems(itemCount)
-        : slashMenuHeightForItems(1);
-    const width = Math.max(el.offsetWidth || 0, 220);
-    const placement = placeSlashMenu(
-      { left: coords.left, top: coords.top, bottom: coords.bottom },
-      { width, height: naturalH },
-      { width: window.innerWidth, height: window.innerHeight },
-    );
-    el.style.position = 'fixed';
-    el.style.left = `${Math.round(placement.left)}px`;
-    el.style.top = `${Math.round(placement.top)}px`;
-    el.style.zIndex = '10050';
-    el.style.maxHeight = `${placement.maxHeight}px`;
-    el.style.overflowY = 'auto';
-    el.dataset.flip = placement.flipUp ? 'up' : 'down';
-    lastPlacementKey = placementKey;
-  };
-
-  const syncMenu = (view: EditorView, opts: { forcePlace?: boolean } = {}): void => {
-    const slash = PLUGIN_KEY.getState(view.state);
-    if (slash === undefined || !slash.open) {
-      removeMenu();
-      return;
-    }
-    // Rebuild only when the filtered list changes — never on selectedIndex alone.
-    const nextListKey = `${slash.slashPos}|${slash.query}`;
-    if (menuEl === null || nextListKey !== listKey) {
-      removeMenu();
-      menuEl = buildMenuElement(slash, view, ctx);
-      document.body.appendChild(menuEl);
-      listKey = nextListKey;
-      lastSelected = -1;
-      lastPlacementKey = '';
-      positionMenu(view, slash, menuEl, true);
-      applySelectedIndex(menuEl, slash.selectedIndex);
-      lastSelected = slash.selectedIndex;
-      return;
-    }
-    if (opts.forcePlace) {
-      positionMenu(view, slash, menuEl, true);
-    }
-    if (slash.selectedIndex !== lastSelected) {
-      ignoreScroll = true;
-      applySelectedIndex(menuEl, slash.selectedIndex);
-      lastSelected = slash.selectedIndex;
-      // Release on next frame so our own scrollTop write does not re-enter sync.
-      requestAnimationFrame(() => {
-        ignoreScroll = false;
-      });
-    }
-  };
-
   return new Plugin<SlashState>({
     key: PLUGIN_KEY,
     state: {
@@ -450,7 +263,7 @@ export const slashMenuPlugin = $prose((ctx: Ctx) => {
     props: {
       handleKeyDown(view: EditorView, event: KeyboardEvent): boolean {
         const slash = PLUGIN_KEY.getState(view.state);
-        if (slash === undefined || !slash.open) return false;
+        if (!slash?.open || view.editable === false || view.composing || isImeComposing(event)) return false;
         if (event.key === 'Escape') {
           view.dispatch(view.state.tr.deleteRange(slash.slashPos, view.state.selection.head));
           event.preventDefault();
@@ -458,9 +271,8 @@ export const slashMenuPlugin = $prose((ctx: Ctx) => {
         }
         if (event.key === 'Enter') {
           const element = filterInsertElements(slash.query)[slash.selectedIndex];
-          if (element !== undefined) {
-            insertElement(view, ctx, element.id);
-          }
+          if (!element) return false;
+          insertElement(view, ctx, element.id);
           event.preventDefault();
           return true;
         }
@@ -476,39 +288,13 @@ export const slashMenuPlugin = $prose((ctx: Ctx) => {
         return false;
       },
     },
-    view(view: EditorView) {
-      editorView = view;
-      const onScroll = (event: Event): void => {
-        if (ignoreScroll || editorView === null) return;
-        // Ignore scrolls that originate inside the menu itself.
-        if (menuEl !== null && event.target instanceof Node && menuEl.contains(event.target)) {
-          return;
-        }
-        // Editor/window scroll: only re-place, do not rebuild.
-        syncMenu(editorView, { forcePlace: true });
-      };
-      const onResize = (): void => {
-        if (editorView !== null) syncMenu(editorView, { forcePlace: true });
-      };
-      // Capture scroll from nested editor scroller (#lightink-editor-area).
-      window.addEventListener('scroll', onScroll, true);
-      window.addEventListener('resize', onResize);
-      // Initial sync in case the doc already has `/`.
-      queueMicrotask(() => {
-        if (editorView !== null) syncMenu(editorView);
+    view(view) {
+      return mountCompletionMenu(view, {
+        state: () => PLUGIN_KEY.getState(view.state),
+        anchor: (slash) => slash.slashPos,
+        render: (slash) => buildMenuElement(slash, view, ctx),
+        move: (delta) => view.dispatch(view.state.tr.setMeta(PLUGIN_KEY, { delta })),
       });
-      return {
-        update(v) {
-          editorView = v;
-          syncMenu(v);
-        },
-        destroy() {
-          window.removeEventListener('scroll', onScroll, true);
-          window.removeEventListener('resize', onResize);
-          removeMenu();
-          editorView = null;
-        },
-      };
     },
   });
 });

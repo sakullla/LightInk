@@ -216,10 +216,11 @@ describe('touch press feedback baseline (T1)', () => {
         `${TOUCH_GATE_RE}\\s*\\.lightink-library-item:not\\(\\.is-selected\\):hover:not\\(:active\\)\\s*\\.lightink-library-cover\\s*\\{[^}]*transform:\\s*none`,
       ),
     );
+    expect(readerCss).toContain(
+      ':where(html:not([data-android]):not([data-touch-primary])) .lightink-reader-chrome-bar',
+    );
     expect(readerCss).toMatch(
-      new RegExp(
-        `${TOUCH_GATE_RE}\\s*\\.lightink-reader-chrome-action:not\\(\\.is-open\\):hover:not\\(:active\\)\\s*\\{[^}]*background:\\s*transparent`,
-      ),
+      /:where\(html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\) \.lightink-reader-chrome-bar\s+:is\(\.lightink-reader-chrome-action,[^)]*\):hover\s*\{/,
     );
     expect(panelsCss).toMatch(
       new RegExp(
@@ -227,9 +228,7 @@ describe('touch press feedback baseline (T1)', () => {
       ),
     );
     expect(panelsCss).toMatch(
-      new RegExp(
-        `${TOUCH_GATE_RE}\\s*\\.lightink-reader-type-font:not\\(\\.is-active\\):hover:not\\(:active\\),[\\s\\S]*?\\{[^}]*color:\\s*var\\(--lightink-muted\\)`,
-      ),
+      /@media \(hover: hover\)\s*\{\s*\.lightink-reader-type-sheet :is\(\.lightink-reader-type-font,[^)]*\):not\(\.is-active\):hover/,
     );
   });
 
@@ -327,10 +326,10 @@ describe('touch press feedback baseline (T1)', () => {
         `${TOUCH_GATE_RE}\\s*\\.lightink-library-pane-heading:hover:not\\(:active\\)\\s*\\{[^}]*background:\\s*transparent`,
       ),
     );
-    // F4：标注面板列表项边框/阴影复位（当前命中项保持 is-current 高亮）。
+    // 触屏松手后移除列表的悬浮底色，保留当前命中项。
     expect(annotationCss).toMatch(
       new RegExp(
-        `${TOUCH_GATE_RE}\\s*\\.lightink-reader-sidebar-item:not\\(\\.is-current\\):hover:not\\(:active\\)\\s*\\{[^}]*border-color:\\s*color-mix\\(in srgb, var\\(--lightink-border\\) 70%, transparent\\)[^}]*box-shadow:\\s*0 1px 3px rgba\\(0, 0, 0, 0\\.06\\)`,
+        `${TOUCH_GATE_RE}\\s*\\.lightink-reader-sidebar-item:not\\(\\.is-current\\):hover:not\\(:active\\)\\s*\\{[^}]*background:\\s*transparent`,
       ),
     );
     // F4：头部按钮透明底 + muted 字色复位。
@@ -339,10 +338,10 @@ describe('touch press feedback baseline (T1)', () => {
         `${TOUCH_GATE_RE}\\s*\\.lightink-reader-sidebar-close:hover:not\\(:active\\),[\\s\\S]*?\\{[^}]*background:\\s*transparent[^}]*color:\\s*var\\(--lightink-muted\\)`,
       ),
     );
-    // F4：颜色圆点 hover 放大复位（激活圆点保持 accent 环）。
+    // 触屏松手后移除悬浮描边，选中圆点继续保留强调色外环。
     expect(annotationCss).toMatch(
       new RegExp(
-        `${TOUCH_GATE_RE}\\s*\\.lightink-reader-sidebar-color-filter:not\\(\\[data-color='all'\\]\\):not\\(\\s*\\.lightink-reader-sidebar-filter--active\\s*\\):hover:not\\(:active\\)\\s*\\{[^}]*transform:\\s*none`,
+        `${TOUCH_GATE_RE}\\s*\\.lightink-reader-sidebar-color-filter:not\\(\\[data-color='all'\\]\\):not\\(\\[aria-pressed='true'\\]\\):hover:not\\(:active\\)::before\\s*\\{[^}]*outline:\\s*none`,
       ),
     );
     // F4：划选工具条 action hover 底色复位。
@@ -351,11 +350,9 @@ describe('touch press feedback baseline (T1)', () => {
         `${TOUCH_GATE_RE}\\s*\\.lightink-reader-selection-action:not\\(:disabled\\):hover:not\\(:active\\)\\s*\\{[^}]*background:\\s*transparent`,
       ),
     );
-    // F4：阅读器主题卡 hover 抬升复位（激活卡保持 is-active 描边）。
+    // 阅读器的未选中色卡只在桌面悬浮时描边。
     expect(panelsCss).toMatch(
-      new RegExp(
-        `${TOUCH_GATE_RE}\\s*\\.lightink-reader-theme-swatch:not\\(\\.is-active\\):hover:not\\(:active\\)\\s*\\.lightink-reader-theme-page\\s*\\{[^}]*transform:\\s*none[^}]*box-shadow:`,
-      ),
+      /:where\(html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\)\s*\.lightink-reader-theme-swatch:not\(\.is-active\):hover \.lightink-reader-theme-page\s*\{[^}]*box-shadow:/,
     );
   });
 

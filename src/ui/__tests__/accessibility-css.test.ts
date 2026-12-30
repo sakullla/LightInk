@@ -90,9 +90,10 @@ describe('accessibility media preferences', () => {
     expect(themeCss).toMatch(
       /:is\(html\[data-android\], html\[data-touch-primary\]\) #app\.is-workspace-editor \.lightink-mobile-back-to-shelf\s*\{[^}]*display:\s*inline-flex/,
     );
-    expect(themeCss).toMatch(
-      /:is\(html\[data-android\], html\[data-touch-primary\]\) #app\.is-workspace-editor #lightink-editor-area\s*\{[^}]*padding-top:\s*calc\(var\(--lightink-safe-top,\s*0px\) \+ 56px\)/,
-    );
+    expect(themeCss).toMatch(/\.is-menu-revealed \.lightink-mobile-back-to-shelf,[^{]*\{[^}]*display:\s*none/);
+    expect(themeCss).toMatch(/\.lightink-mobile-back-to-shelf\s*\{[^}]*grid-area:\s*1 \/ 1/);
+    expect(themeCss).not.toMatch(/\.lightink-mobile-back-to-shelf\s*\{[^}]*position:\s*fixed/);
+    expect(themeCss).not.toMatch(/#app\.is-workspace-editor #lightink-editor-area\s*\{[^}]*padding-top:[^;]*56px/);
   });
 
   it('source/group/cache/membership/sheet/note overlays consume keyboard-inset', () => {
@@ -106,9 +107,6 @@ describe('accessibility media preferences', () => {
         name: 'membership',
         tokens: ['.lightink-library-membership-overlay'],
       },
-      // archive-password overlay 的 keyboard-inset 消费在 TS 内联样式
-      // （archive-password-dialog.ts 的 overlay.style.paddingBottom，
-      // 见下方 TS 断言）；CSS 侧死规则已删（T3 清理）。
       { name: 'groups-sheet', tokens: ['.lightink-library-groups-sheet'] },
       { name: 'note-dialog', tokens: ['.lightink-note-dialog'] },
       { name: 'link-dialog', tokens: ['.lightink-link-dialog'] },
@@ -129,10 +127,7 @@ describe('accessibility media preferences', () => {
 
   it('keeps mobile input overlays closable when keyboard-inset is 0', () => {
     expect(libraryCss).toMatch(
-      /\.lightink-modal-overlay\.lightink-library-source-modal\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0/,
-    );
-    expect(libraryCss).toMatch(
-      /\.lightink-modal-overlay\.lightink-library-group-modal\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0/,
+      /\.lightink-modal-overlay:is\(\.lightink-library-group-modal, \.lightink-library-source-modal\)\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/,
     );
     expect(libraryCss).toMatch(
       /\.lightink-modal-overlay\.lightink-library-cache-limit-modal\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0/,
@@ -141,10 +136,7 @@ describe('accessibility media preferences', () => {
       /\.lightink-library-membership-overlay\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0/,
     );
     expect(libraryCss).toMatch(
-      /\.lightink-library-source-modal\[hidden\]\s*\{[^}]*display:\s*none/,
-    );
-    expect(libraryCss).toMatch(
-      /\.lightink-library-group-modal\[hidden\]\s*\{[^}]*display:\s*none/,
+      /\.lightink-modal-overlay:is\(\.lightink-library-group-modal, \.lightink-library-source-modal\)\[hidden\][^{]*\{[^}]*display:\s*none/,
     );
     expect(libraryCss).toMatch(
       /\.lightink-library-cache-limit-modal\[hidden\]\s*\{[^}]*display:\s*none/,
@@ -271,8 +263,7 @@ describe('T4 modal touch form and keyboard-inset single deduction', () => {
       { name: 'source overlay', css: libraryCss, token: '.lightink-library-source-modal' },
       { name: 'group overlay', css: libraryCss, token: '.lightink-library-group-modal' },
       { name: 'cache-limit overlay', css: libraryCss, token: '.lightink-library-cache-limit-modal' },
-      // archive-password 的 bottom 通道由 TS 内联 paddingBottom 提供
-      // （下方 TS 断言）；CSS 侧死规则已删（T3 清理），不在此校验。
+      { name: 'link and archive forms', css: themeCss, token: '.lightink-link-dialog' },
       // 前缀 token 同时覆盖 membership-overlay（bottom 通道）与
       // membership-dialog（max-height 不得含 inset 项）两个双扣点。
       { name: 'membership overlay/dialog', css: libraryCss, token: '.lightink-library-membership' },
@@ -302,14 +293,8 @@ describe('T4 modal touch form and keyboard-inset single deduction', () => {
     }
   });
 
-  it('keeps the TS keyboard-inset appliers single-channel (padding only, no max-height term)', () => {
-    expect(archiveDialogSource, 'archive-password lifts via the overlay bottom offset').toContain(
-      "paddingBottom = 'var(--lightink-keyboard-inset, 0px)'",
-    );
-    expect(
-      archiveDialogSource,
-      'archive-password max-height must not consume keyboard-inset',
-    ).not.toMatch(/maxHeight\s*=\s*'[^']*--lightink-keyboard-inset/);
+  it('does not override keyboard and safe-area padding with inline styles', () => {
+    expect(archiveDialogSource).not.toContain('--lightink-keyboard-inset');
     // T4-A2：cache-limit overlay 的 bottom 通道完全交给 library.css 的
     // max(safe-bottom, keyboard-inset)——内联 paddingBottom 特异性更高，会把
     // sheet 的 safe-bottom 通道覆盖归零（键盘收起时贴屏幕底缘）。
@@ -395,10 +380,10 @@ describe('T4 modal touch form and keyboard-inset single deduction', () => {
     ).toBe(true);
     // 密码对话框（flex overlay）同样锚到键盘上缘、高度收敛可视区。
     expect(
-      cssDeclarationBlocks(libraryCss).some(
+      cssDeclarationBlocks(themeCss).some(
         (rule) =>
-          rule.selector.includes('html[data-keyboard]') &&
-          rule.selector.includes('#lightink-archive-password') &&
+          rule.selector.includes('.lightink-modal-overlay:has(.lightink-link-dialog)') &&
+          rule.body.includes('--lightink-safe-bottom') &&
           /align-items:\s*flex-end/.test(rule.body),
       ),
     ).toBe(true);
@@ -420,20 +405,24 @@ describe('T4 modal touch form and keyboard-inset single deduction', () => {
     );
   });
 
-  it('unifies confirm/password dialog radii on touch and keeps desktop cards untouched', () => {
+  it('unifies touch radii and caps the desktop source form within the viewport', () => {
     expect(themeCss).toMatch(
       /:is\(html\[data-android\], html\[data-touch-primary\]\)\s*\.lightink-confirm-dialog\s*\{[^}]*border-radius:\s*16px/,
     );
-    expect(archiveDialogSource).toContain("borderRadius = '16px'");
+    expect(themeCss).toMatch(
+      /\.lightink-modal-dialog\.lightink-link-dialog\s*\{[^}]*border-radius:\s*var\(--lightink-radius-dialog\)/,
+    );
     expect(themeCss).toMatch(
       /\.lightink-modal-dialog\s*\{[^}]*border-radius:\s*var\(--lightink-radius-dialog\)/,
     );
-    // 桌面居中卡片基线不变（无触屏旗标时不命中任何新规则）。
+    // Leave enough room for the username and password fields, including at 480px.
     const sourceDialog = libraryCss.match(
       /\.lightink-library-source-modal \.lightink-modal-dialog\s*\{[^}]*\}/,
     )?.[0];
-    expect(sourceDialog).toMatch(/width:\s*min\(22rem, calc\(100vw - 48px\)\)/);
-    expect(sourceDialog).toMatch(/border-radius:\s*var\(--lightink-radius-dialog\)/);
+    expect(sourceDialog).toMatch(/width:\s*min\(454px, calc\(100vw - 32px\)\)/);
+    expect(libraryCss).toMatch(
+      /:is\(\.lightink-library-group-modal, \.lightink-library-source-modal\) \.lightink-modal-dialog\s*\{[^}]*border-radius:\s*var\(--lightink-radius-dialog\)/,
+    );
   });
 
   it('keeps every keyboard-inset consumer touch-gated so desktop output is unchanged', () => {

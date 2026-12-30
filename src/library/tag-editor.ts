@@ -74,7 +74,6 @@ export function createTagEditor(doc: Document): TagEditor {
 
   const message = doc.createElement('p');
   message.className = 'lightink-library-tag-confirm';
-  message.hidden = true;
 
   const nameLabel = doc.createElement('label');
   nameLabel.className = 'lightink-library-field';
@@ -87,6 +86,7 @@ export function createTagEditor(doc: Document): TagEditor {
 
   const searchInput = doc.createElement('input');
   searchInput.name = 'tagSearch';
+  searchInput.type = 'search';
   searchInput.autocomplete = 'off';
   searchInput.className = 'lightink-library-tag-search';
 
@@ -101,6 +101,11 @@ export function createTagEditor(doc: Document): TagEditor {
   createInput.autocomplete = 'off';
   const createButton = button(doc, 'lightink-library-tag-create-add');
   createButton.dataset.tagEditorAction = 'create';
+  createInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing || createInput.value.trim() === '') return;
+    event.preventDefault();
+    createButton.click();
+  });
   createRow.append(createInput, createButton);
 
   const actions = doc.createElement('div');
@@ -161,7 +166,7 @@ export function createTagEditor(doc: Document): TagEditor {
   function focusField(focus: TagEditorFocus): void {
     const target =
       focus === 'assign'
-        ? options.querySelector<HTMLInputElement>('input')
+        ? options.querySelector<HTMLInputElement>('input') ?? createInput
         : focus === 'name'
           ? nameInput
           : focus === 'create'
@@ -180,11 +185,13 @@ export function createTagEditor(doc: Document): TagEditor {
       nameInput.value = view.name;
       nameInput.required = view.nameRequired;
       createInput.placeholder = view.createPlaceholder;
+      createInput.setAttribute('aria-label', view.createPlaceholder);
       createButton.textContent = view.createLabel;
       deleteButton.textContent = view.deleteLabel;
       saveButton.textContent = view.saveLabel;
       cancelButton.textContent = view.cancelLabel;
       searchInput.placeholder = view.searchPlaceholder ?? '';
+      searchInput.setAttribute('aria-label', searchInput.placeholder);
       searchInput.value = '';
       if (view.showOptions) setOptions(view.tags, view.checked, view.emptyLabel);
       else options.replaceChildren();

@@ -1,92 +1,289 @@
-/*
- * 大纲侧栏样式层（纸墨工作室 §3.12，docs/design/ui-redesign-2026-10.md）。
- *
- * 边界：面板 sunken 底色、搜索框骨架与 6px col-resize 拖拽区由地基 F3 在
- * src/ui/theme.css 交付（禁改）；本文件只补编辑工作台包自有的形态增量——
- * 当前项/键盘活动项的胶囊高亮（accent-soft 圆角内缩胶囊而非整行刷色）、
- * 凹面面板上抬起的搜索输入面。覆盖一律用 #lightink-outline-sidebar 前缀
- * 抬高特异性，不依赖加载顺序。
- */
-
-/* 常驻胶囊尺寸：默认即内缩 6px + 全圆角，消除悬停/激活时的 6px 横向跳动。 */
-#lightink-outline-sidebar .lightink-outline-item {
-  border-radius: 999px;
-  margin-inline: 6px;
-  width: calc(100% - 12px);
+/* The outline shares the tab strip's quiet surface, with a separate scroll area. */
+.lightink-outline {
+  --outline-heading: 50px;
+  --outline-field: 34px;
+  color: var(--lightink-fg);
+  font: 400 13px/1.55 var(--lightink-font-ui);
 }
 
-/* 当前项（阅读位置）与键盘活动项：accent-soft 胶囊。
-   内缩 6px + 全圆角，条目行仍是全宽命中区（margin 不改变点击目标高度）。 */
-#lightink-outline-sidebar .lightink-outline-item:hover,
-#lightink-outline-sidebar .lightink-outline-item.is-current,
-#lightink-outline-sidebar .lightink-outline-item.is-active {
-  border-radius: 999px;
-  margin-inline: 6px;
-  width: calc(100% - 12px);
+.lightink-outline-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-sizing: border-box;
+  height: var(--outline-heading);
+  flex: none;
+  padding: 4px 10px 2px 18px;
 }
 
-/* 当前项文字用强调前景，与胶囊底形成稳定对比（四主题成对调校）；
-   去掉 theme.css 在 999px 胶囊左端被裁成月牙的 2px 竖条，改用柔和内描边。 */
-#lightink-outline-sidebar .lightink-outline-item.is-current {
-  color: var(--lightink-fg-strong, var(--lightink-fg));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lightink-accent) 22%, transparent);
+.lightink-outline.is-rail .lightink-outline-header {
+  padding: 4px;
+  justify-content: center;
 }
 
-/* 一级标题微提字重，拉开章节树层级节奏。 */
-#lightink-outline-sidebar .lightink-outline-item.level-1 {
+.lightink-outline-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 9px;
+  font-size: 14px;
   font-weight: 600;
+}
+
+.lightink-outline-title[data-count]::after {
+  content: attr(data-count);
+  font-variant-numeric: tabular-nums;
+  color: var(--lightink-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.lightink-outline-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--lightink-radius-control);
+  background: transparent;
+  color: var(--lightink-muted);
+  padding: 0;
+  font-size: 0;
+  cursor: pointer;
+}
+
+.lightink-outline-toggle:hover {
+  background: color-mix(in srgb, var(--lightink-fg) 6%, transparent);
   color: var(--lightink-fg);
 }
 
-#lightink-outline-sidebar .lightink-outline-item:is(.level-4, .level-5, .level-6) {
-  color: color-mix(in srgb, var(--lightink-fg) 72%, var(--lightink-muted));
-  font-size: 12px;
+.lightink-outline-toggle::before {
+  content: '';
+  display: block;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 0 1.5px 1.5px;
+  transform: rotate(45deg);
 }
 
-#lightink-outline-sidebar .lightink-outline-body {
-  padding-inline: 2px;
+.lightink-outline.is-rail .lightink-outline-toggle::before {
+  transform: rotate(225deg);
 }
 
-#lightink-outline-sidebar .lightink-outline-fold.is-folded {
-  color: var(--lightink-accent);
-  opacity: 0.95;
-}
-
-#lightink-outline-sidebar .lightink-outline-fold:hover {
-  opacity: 1;
-  color: var(--lightink-fg-strong, var(--lightink-fg));
-}
-
-/* 常驻搜索框（§3.12）：凹面面板上的抬起输入面，替代默认纸面底。 */
 #lightink-outline-sidebar .lightink-outline-search {
+  box-sizing: border-box;
+  flex: none;
+  width: calc(100% - 24px);
+  height: var(--outline-field);
+  margin: 0 12px 10px;
+  border: 1px solid var(--lightink-border);
+  border-radius: var(--lightink-radius-control);
+  padding: 0 8px 0 32px;
   background: var(--lightink-bg-elevated);
+  color: var(--lightink-fg);
+  font: inherit;
 }
 
-/* rail 态 theme.css 已整块隐藏搜索框；此处无需再处理。 */
-
-/* ---- Paperlight v4：窄桌面把大纲收成更窄的索引栏，正文优先 ---- */
-@media (max-width: 760px) {
-  html:not([data-android]):not([data-touch-primary]) #lightink-outline-sidebar {
-    --lightink-outline-width: 148px;
-  }
-
-  html:not([data-android]):not([data-touch-primary]) .lightink-outline-title {
-    letter-spacing: 0.08em;
-  }
-
-  html:not([data-android]):not([data-touch-primary]) .lightink-outline-search {
-    margin-inline: 6px;
-    width: calc(100% - 12px);
-  }
+.lightink-outline-search[hidden] {
+  display: none;
 }
 
+.lightink-outline-search::placeholder {
+  color: var(--lightink-muted);
+}
 
-/* 窄桌面：大纲按视口比例收窄，正文仍可读；拖拽调宽在宽窗恢复。 */
-@media (max-width: 760px) {
-  html:not([data-android]):not([data-touch-primary])
-    #lightink-outline-sidebar
-    .lightink-outline:not(.is-hidden):not(.is-rail):not(.collapsed) {
-    width: clamp(132px, 26vw, 220px) !important;
+.lightink-outline:not(.is-rail)::before {
+  content: '';
+  position: absolute;
+  top: calc(var(--outline-heading) + var(--outline-field) / 2 - 8px);
+  left: 22px;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+  background: var(--lightink-muted);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m15.5 15.5 5 5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+#lightink-outline-sidebar .lightink-outline-search:focus {
+  outline: none;
+  border-color: var(--lightink-accent);
+  box-shadow: 0 0 0 3px var(--lightink-accent-soft);
+}
+
+.lightink-outline-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 2px 4px 18px;
+}
+
+#lightink-outline-sidebar .lightink-outline-item {
+  --indent: 0px;
+  display: flex;
+  position: relative;
+  align-items: center;
+  width: calc(100% - 12px);
+  min-height: 35px;
+  margin-block: 2px;
+  margin-inline: 6px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: color-mix(in srgb, var(--lightink-fg) 80%, var(--lightink-muted));
+  padding: 5px 10px 5px calc(26px + var(--indent));
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+#lightink-outline-sidebar .lightink-outline-item.level-1 {
+  font-weight: 550;
+  color: var(--lightink-fg);
+}
+
+#lightink-outline-sidebar .lightink-outline-item.level-2 {
+  --indent: 12px;
+}
+
+#lightink-outline-sidebar .lightink-outline-item.level-3 {
+  --indent: 24px;
+}
+
+#lightink-outline-sidebar .lightink-outline-item.level-4 {
+  --indent: 36px;
+}
+
+#lightink-outline-sidebar .lightink-outline-item.level-5 {
+  --indent: 48px;
+}
+
+#lightink-outline-sidebar .lightink-outline-item.level-6 {
+  --indent: 60px;
+}
+
+#lightink-outline-sidebar .lightink-outline-item:hover {
+  background: color-mix(in srgb, var(--lightink-fg) 5%, transparent);
+}
+
+#lightink-outline-sidebar .lightink-outline-item.is-context {
+  color: var(--lightink-muted);
+  font-weight: 400;
+}
+
+#lightink-outline-sidebar .lightink-outline:not(.is-filtering) .lightink-outline-item.is-current,
+#lightink-outline-sidebar .lightink-outline:has(.lightink-outline-search:focus) .lightink-outline-item.is-active,
+#lightink-outline-sidebar .is-filtering .lightink-outline-item.is-active {
+  color: var(--lightink-accent);
+  background: var(--lightink-accent-soft);
+  font-weight: 600;
+}
+
+#lightink-outline-sidebar .lightink-outline:not(.is-filtering) .lightink-outline-item.is-current::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 4px;
+  background: currentColor;
+}
+
+.lightink-outline-item-label {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lightink-outline-fold {
+  position: absolute;
+  inset-block: 4px;
+  left: calc(var(--indent) + 3px);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  border-radius: 5px;
+  color: inherit;
+  opacity: 0.75;
+  font-size: 0;
+  cursor: pointer;
+}
+
+.lightink-outline-fold::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.lightink-outline-fold.is-folded::before {
+  transform: rotate(-45deg);
+}
+
+.lightink-outline-fold:hover {
+  background: color-mix(in srgb, var(--lightink-fg) 8%, transparent);
+  opacity: 1;
+}
+
+.lightink-outline-empty {
+  padding: 1.4em 1.25em;
+  font-size: 13px;
+  color: var(--lightink-muted);
+  line-height: 1.75;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.lightink-outline-resize:focus-visible::after {
+  background: var(--lightink-accent);
+}
+
+.lightink-outline :is(.lightink-outline-toggle, .lightink-outline-item):focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: -2px;
+}
+
+/* A compact outline is transient. Its backdrop covers only the document. */
+#lightink-outline-sidebar.is-outline-drawer {
+  display: none;
+}
+
+#lightink-outline-sidebar.is-outline-drawer.is-drawer-open {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  z-index: 16;
+  background: rgb(13 24 22 / 24%);
+  border: none;
+}
+
+#lightink-outline-sidebar.is-outline-drawer .lightink-outline {
+  width: min(306px, calc(100% - 48px)) !important;
+  background: var(--lightink-surface-base);
+  box-shadow: 8px 0 32px #0a1d191c;
+}
+
+#lightink-outline-sidebar.is-outline-drawer .lightink-outline-resize {
+  display: none;
+}
+
+@media (max-height: 496px) {
+  .lightink-outline {
+    --outline-heading: 40px;
+    --outline-field: 31px;
+  }
+
+  #lightink-outline-sidebar .lightink-outline-search {
+    margin-bottom: 4px;
   }
 }
 

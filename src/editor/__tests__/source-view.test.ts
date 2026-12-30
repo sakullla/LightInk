@@ -19,6 +19,18 @@ function applyPatch(text: string, patch: SourceRangePatch): string {
 }
 
 describe('SourceModeController', () => {
+  it('publishes the snapshot before synchronous tab refreshes and retries a failed edit', () => {
+    const setMarkdown = vi.fn((value: string) => controller.syncSource(value));
+    const controller: SourceModeController = new SourceModeController({ getMarkdown: () => '', setMarkdown });
+    controller.enterSource();
+    controller.syncSource('笔记');
+    expect(setMarkdown).toHaveBeenCalledTimes(1);
+    setMarkdown.mockImplementationOnce(() => { throw new Error('interrupted'); });
+    expect(() => controller.syncSource('待重试')).toThrow('interrupted');
+    controller.syncSource('待重试');
+    expect(setMarkdown).toHaveBeenCalledTimes(3);
+  });
+
   it('does not replace the document on an unchanged toggle and remains editable after an error', () => {
     const setMarkdown = vi.fn().mockImplementationOnce(() => { throw new Error('parse'); });
     const controller = new SourceModeController({ getMarkdown: () => 'text', setMarkdown });

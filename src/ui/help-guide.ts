@@ -13,6 +13,7 @@
  */
 
 import { adoptDialogSurfaceTheme, inferDialogThemeHost } from './confirm-dialog.js';
+import { createIcon, type IconName } from './icons.js';
 import { labelModal, mountModalFocus } from './modal-focus.js';
 import type { MessageKey } from '../i18n/messages.js';
 
@@ -65,7 +66,21 @@ export function buildHelpGuideLabels(t: TranslateFn): HelpGuideLabels {
   };
 }
 
+const SECTION_ICON: Record<HelpGuideSectionId, IconName> = {
+  import: 'book',
+  sources: 'library',
+  ai: 'sparkles',
+  sync: 'cloud',
+  stealth: 'moon',
+  export: 'download',
+};
+
 export interface HelpGuideOptions {
+  readonly actions?: Partial<Record<HelpGuideSectionId, readonly {
+    readonly label: MessageKey;
+    readonly run: () => void;
+  }[]>>;
+  readonly translate?: TranslateFn;
   readonly labels: () => HelpGuideLabels;
   /** 复制主题令牌的宿主；缺省按当前 library/reader 表面推断。 */
   readonly themeHost?: HTMLElement | null;
@@ -102,7 +117,7 @@ export function openHelpGuide(doc: Document, options: HelpGuideOptions): HelpGui
   const dismiss = doc.createElement('button');
   dismiss.type = 'button';
   dismiss.className = 'lightink-modal-dismiss';
-  dismiss.textContent = '×';
+  dismiss.append(createIcon(doc, 'close'));
   dismiss.dataset.helpGuideAction = 'dismiss';
   head.append(title, dismiss);
 
@@ -112,21 +127,75 @@ export function openHelpGuide(doc: Document, options: HelpGuideOptions): HelpGui
   intro.className = 'lightink-help-guide-intro';
   body.appendChild(intro);
 
-  /** 章节 id → 标题/正文节点（章节集合固定，retranslate 只换文案）。 */
-  const sectionNodes = new Map<HelpGuideSectionId, { title: HTMLElement; body: HTMLElement }>(
-    HELP_GUIDE_SECTION_IDS.map((id) => {
-      const section = doc.createElement('section');
-      section.className = 'lightink-help-guide-section';
-      section.dataset.helpSection = id;
-      const sectionTitle = doc.createElement('h3');
-      sectionTitle.className = 'lightink-help-guide-section-title';
-      const sectionBody = doc.createElement('p');
-      sectionBody.className = 'lightink-help-guide-section-body';
-      section.append(sectionTitle, sectionBody);
-      body.appendChild(section);
-      return [id, { title: sectionTitle, body: sectionBody }];
-    }),
-  );
+  const sectionNodes = new Map<HelpGuideSectionId, {
+    title: HTMLElement;
+    body: HTMLElement;
+    links: HTMLButtonElement[];
+    trigger: HTMLButtonElement;
+    panel: HTMLElement;
+  }>();
+
+  const activate = (active: HelpGuideSectionId): void => {
+    for (const [id, item] of sectionNodes) {
+      item.trigger.setAttribute('aria-expanded', String(id === active));
+      item.panel.hidden = id !== active;
+    }
+  };
+  for (const id of HELP_GUIDE_SECTION_IDS) {
+    const section = doc.createElement('section');
+    section.className = 'lightink-help-guide-section';
+    section.dataset.helpSection = id;
+    const heading = doc.createElement('h3');
+    const trigger = doc.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'lightink-help-guide-section-title';
+    const name = doc.createElement('span');
+    trigger.append(createIcon(doc, SECTION_ICON[id]), name, createIcon(doc, 'chevronRight'));
+    heading.append(trigger);
+    const panel = doc.createElement('div');
+    panel.className = 'lightink-help-guide-details';
+    panel.id = 'lightink-guide-' + id;
+    trigger.setAttribute('aria-controls', panel.id);
+    const text = doc.createElement('p');
+    text.className = 'lightink-help-guide-section-body';
+    panel.append(text);
+    const links = (options.actions?.[id] ?? []).map((action) => {
+      const link = doc.createElement('button');
+      link.type = 'button';
+      link.className = 'lightink-help-guide-link';
+      link.dataset.helpLink = id;
+      link.addEventListener('click', () => {
+        close();
+        action.run();
+      });
+      panel.append(link);
+      return link;
+    });
+    section.append(heading, panel);
+    body.append(section);
+    sectionNodes.set(id, { title: name, body: text, links, trigger, panel });
+    trigger.addEventListener('click', () => {
+      if (panel.hidden) {
+        activate(id);
+        section.scrollIntoView?.({ block: 'nearest' });
+      } else {
+        panel.hidden = true;
+        trigger.setAttribute('aria-expanded', 'false');
+      }
+    });
+    trigger.addEventListener('keydown', (event) => {
+      if (event.isComposing) return;
+      const ids = HELP_GUIDE_SECTION_IDS;
+      const index = ids.indexOf(id);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? ids.length - 1
+        : event.key === 'ArrowUp' ? (index + ids.length - 1) % ids.length
+        : event.key === 'ArrowDown' ? (index + 1) % ids.length : -1;
+      if (next < 0) return;
+      event.preventDefault();
+      sectionNodes.get(ids[next]!)?.trigger.focus();
+    });
+  }
+  activate('import');
 
   const footer = doc.createElement('div');
   footer.className = 'lightink-modal-actions lightink-help-guide-footer';
@@ -168,6 +237,11 @@ export function openHelpGuide(doc: Document, options: HelpGuideOptions): HelpGui
       if (nodes !== undefined) {
         nodes.title.textContent = section.title;
         nodes.body.textContent = section.body;
+        nodes.links.forEach((link, index) => {
+          const action = options.actions?.[section.id]?.[index];
+          if (!action) return;
+          link.replaceChildren(options.translate?.(action.label) ?? section.title, createIcon(doc, 'arrowRight'));
+        });
       }
     }
     closeBtn.textContent = l.close;

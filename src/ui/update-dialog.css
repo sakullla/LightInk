@@ -2,11 +2,53 @@
    载体复用 theme.css 的 modal 基座（overlay / dialog / head / actions），
    配色全走表面语义令牌，支持书架/阅读器/编辑器浅深主题自动继承。 ========= */
 
-.lightink-update-dialog {
+.lightink-update-overlay {
+  box-sizing: border-box;
+  padding: var(--lightink-safe-top, 0px) var(--lightink-safe-right, 0px) var(--lightink-safe-bottom, 0px) var(--lightink-safe-left, 0px);
+}
+
+.lightink-modal-dialog.lightink-update-dialog {
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
-  width: min(32rem, calc(100vw - 2.5rem));
+  width: min(560px, 100% - 24px);
+  min-width: 0;
+  max-width: 100%;
+  max-height: min(680px, 100% - 24px);
+  padding: 0;
+  overflow: hidden;
+  container: update-view / inline-size;
+}
+
+.lightink-update-dialog [hidden] {
+  display: none;
+}
+
+.lightink-update-dialog .lightink-modal-head {
+  flex: none;
+  padding: 16px 16px 8px 22px;
+  align-items: center;
+}
+
+.lightink-update-dialog .lightink-modal-title {
+  margin: 0;
+}
+
+.lightink-update-dialog .lightink-modal-dismiss {
+  width: 34px;
+  height: 34px;
+  margin: 0;
+}
+
+.lightink-update-details {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 22px 16px;
+}
+
+.lightink-update-details:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: -2px;
 }
 
 .lightink-update-summary {
@@ -14,11 +56,10 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem 0.75rem;
-  padding: 0.65rem 0.85rem;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 72%, transparent);
-  border-radius: var(--lightink-radius-panel, 12px);
-  background: color-mix(in srgb, var(--lightink-bg-sunken) 45%, var(--lightink-bg-elevated));
+  gap: 8px 12px;
+  padding: 2px 0 16px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--lightink-border);
 }
 
 .lightink-update-versions {
@@ -53,34 +94,53 @@
 }
 
 .lightink-update-notes-label {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
   color: var(--lightink-muted);
-  margin: 0;
+  margin: 0 0 6px;
 }
 
 .lightink-update-notes {
-  max-height: min(40vh, 18rem);
-  overflow-y: auto;
-  padding: 0.75rem 0.9rem;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 68%, transparent);
-  border-radius: var(--lightink-radius-panel, 12px);
-  background: color-mix(in srgb, var(--lightink-bg-sunken) 35%, var(--lightink-bg-elevated));
   color: var(--lightink-fg);
-  font-size: 12.5px;
-  line-height: 1.65;
-  white-space: pre-wrap;
-  word-break: break-word;
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.lightink-update-notes h3 {
+  font-size: 15px;
+  font-weight: 620;
+  margin: 12px 0 6px;
+}
+
+.lightink-update-notes h3:first-child {
+  margin-top: 0;
+}
+
+.lightink-update-notes ul {
+  padding-inline-start: 1.35em;
+  margin: 5px 0 0;
+}
+
+.lightink-update-notes p {
+  margin: 5px 0 0;
+}
+
+.lightink-update-notes li + li {
+  margin-top: 5px;
+}
+
+.lightink-update-notes li::marker {
+  color: var(--lightink-accent);
 }
 
 .lightink-update-fallback-note {
-  margin: 0;
-  padding: 0.55rem 0.75rem;
-  border-radius: var(--lightink-radius-control, 8px);
-  background: color-mix(in srgb, var(--lightink-bg-sunken) 65%, transparent);
+  margin: 16px 0 0;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--lightink-bg-sunken);
   color: var(--lightink-muted);
-  font-size: 12px;
-  line-height: 1.55;
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 .lightink-update-progress-wrap {
@@ -131,20 +191,106 @@
   color: var(--lightink-danger);
 }
 
-.lightink-update-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
+.lightink-update-dialog .lightink-update-status, .lightink-update-dialog .lightink-update-progress-wrap {
+  flex: none;
+  margin: 4px 20px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
-.lightink-update-footer-secondary,
-.lightink-update-footer-primary {
-  display: inline-flex;
-  flex-wrap: wrap;
+.lightink-update-dialog .lightink-update-status {
+  flex-shrink: 1;
+  overflow: auto;
+  max-height: 25%;
+}
+
+.lightink-update-footer {
+  display: flex;
+  flex: none;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 14px 20px;
+  border-top: 1px solid var(--lightink-border);
+}
+
+.lightink-update-footer-secondary, .lightink-update-footer-primary {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.lightink-update-footer-primary {
+  margin-inline-start: auto;
+}
+
+.lightink-update-footer-primary:not(:has(button:not([hidden]))), .lightink-update-footer-secondary:not(:has(button:not([hidden]))) {
+  display: none;
+}
+
+.lightink-update-footer .lightink-modal-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 6px 12px;
+  min-height: 36px;
+  line-height: 1.35;
+}
+
+.lightink-update-footer [data-update-action='skip-version'] {
+  padding-inline: 6px;
+  color: var(--lightink-muted);
+  border-color: transparent;
+}
+
+@container update-view (max-width: 498px) {
+  .lightink-update-dialog .lightink-modal-head {
+    padding: 12px 12px 8px 16px;
+  }
+
+  .lightink-update-dialog .lightink-modal-title {
+    font-size: 17px;
+  }
+
+  .lightink-update-details {
+    padding: 0 16px 12px;
+  }
+
+  .lightink-update-footer {
+    padding: 10px 14px;
+    flex-wrap: nowrap;
+    flex-direction: column;
+  }
+
+  .lightink-update-footer-secondary, .lightink-update-footer-primary {
+    width: 100%;
+    min-height: 0;
+  }
+
+  .lightink-update-footer .lightink-modal-btn {
+    flex: 1;
+    padding: 6px;
+    font-size: 12.5px;
+  }
+}
+@media (max-height: 460px) {
+  .lightink-update-dialog .lightink-modal-head {
+    padding-block: 6px;
+  }
+
+  .lightink-update-footer {
+    padding-block: 8px;
+  }
+
+  .lightink-update-summary {
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+  }
+}
+:is(html[data-android], html[data-touch-primary]) .lightink-update-dialog :is(.lightink-modal-dismiss, .lightink-modal-btn) {
+  min-height: 44px;
+  min-width: 44px;
 }
 
 /* ── 非阻塞自动更新轻提示条 ───────────────────────────────────────── */
@@ -197,74 +343,6 @@
   align-items: center;
   gap: 0.35rem;
   flex-shrink: 0;
-}
-
-/* ── 关于对话框增强：项目主页双操作 + 内联更新检查 ───────────────── */
-
-.lightink-about-repo-actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem;
-}
-
-.lightink-about-inline-btn {
-  padding: 0.24rem 0.6rem;
-  border: 1px solid var(--lightink-border);
-  border-radius: var(--lightink-radius-control, 7px);
-  background: var(--lightink-bg-elevated, transparent);
-  color: var(--lightink-fg);
-  font-size: 12px;
-  line-height: 1.35;
-  cursor: pointer;
-}
-
-.lightink-about-inline-btn:hover:not(:disabled) {
-  border-color: var(--lightink-accent);
-  color: var(--lightink-accent-ink, var(--lightink-accent));
-}
-
-.lightink-about-inline-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.lightink-about-row--updates {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.5rem;
-  padding-top: 0.65rem;
-  padding-bottom: 0.65rem;
-}
-
-.lightink-about-updates-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.lightink-about-updates-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  font-size: 12.5px;
-  color: var(--lightink-fg);
-  cursor: pointer;
-}
-
-.lightink-about-updates-status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 12px;
-  color: var(--lightink-muted);
-  min-height: 1.3em;
-}
-
-.lightink-about-updates-status[data-update-status='error'] {
-  color: var(--lightink-danger);
 }
 
 @media (prefers-reduced-motion: reduce) {

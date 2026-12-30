@@ -17,17 +17,17 @@ interface ShelfPreflightPreset {
 }
 
 const SHELF_PREFLIGHT_PRESETS: Readonly<Record<string, ShelfPreflightPreset>> = {
-  gallery: { bg: '#f7f6f2', scheme: 'light', fallbackDataTheme: 'warm-light' },
+  gallery: { bg: '#fbfbf9', scheme: 'light', fallbackDataTheme: 'warm-light' },
   paper: { bg: '#faf7f0', scheme: 'light', fallbackDataTheme: 'warm-light' },
   moss: { bg: '#f3f6f3', scheme: 'light', fallbackDataTheme: 'warm-light' },
   walnut: { bg: '#161619', scheme: 'dark', fallbackDataTheme: 'dark' },
-  ink: { bg: '#11141b', scheme: 'dark', fallbackDataTheme: 'midnight' },
+  ink: { bg: '#161d1d', scheme: 'dark', fallbackDataTheme: 'midnight' },
 };
 
 const EDITOR_PREFLIGHT_BG: Readonly<Record<string, { readonly bg: string; readonly scheme: 'light' | 'dark' }>> = {
-  'warm-light': { bg: '#f7f6f2', scheme: 'light' },
+  'warm-light': { bg: '#fbfbf9', scheme: 'light' },
   'cool-light': { bg: '#f3f5f8', scheme: 'light' },
-  dark: { bg: '#161619', scheme: 'dark' },
+  dark: { bg: '#161d1d', scheme: 'dark' },
   midnight: { bg: '#11141b', scheme: 'dark' },
 };
 

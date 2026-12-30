@@ -37,6 +37,8 @@ import {
 } from '@milkdown/prose/state';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/prose/view';
 import { isImeComposing } from '../../ui/shortcuts.js';
+import { revealFindMatch } from '../find-visibility.js';
+export { showSourceMatch, clearSourceMatch } from '../find-visibility.js';
 
 export const FIND_REPLACE_PLUGIN_KEY = new PluginKey<FindReplaceState>('lightink-find-replace');
 
@@ -115,6 +117,23 @@ export function collectSourceMatches(
   return out;
 }
 
+/** One literal-text patch spanning only the first through last match. */
+export function sourceReplacement(
+  text: string,
+  matches: readonly SourceTextMatch[],
+  replacement: string,
+): (SourceTextMatch & { readonly text: string }) | null {
+  if (matches.length === 0) return null;
+  const start = matches[0].start;
+  let end = start;
+  const parts: string[] = [];
+  for (const match of matches) {
+    parts.push(text.slice(end, match.start), replacement);
+    end = match.end;
+  }
+  return { start, end, text: parts.join('') };
+}
+
 /** 环形步进：total 为 0 返回 -1；active 越界时按方向落到首/尾。 */
 export function nextMatchIndex(total: number, active: number, dir: 1 | -1): number {
   if (total <= 0) return -1;
@@ -134,7 +153,7 @@ function buildFindDecorations(
     return Decoration.inline(match.from, match.to, {
       class: current ? `${FIND_MATCH_CLASS} ${FIND_MATCH_CURRENT_CLASS}` : FIND_MATCH_CLASS,
       style: current
-        ? 'background-color: color-mix(in srgb, var(--lightink-accent) 55%, transparent); ' +
+        ? 'background-color: color-mix(in srgb, var(--lightink-accent) 23%, transparent); ' +
           'outline: 1px solid color-mix(in srgb, var(--lightink-accent) 75%, transparent); ' +
           'border-radius: 2px;'
         : 'background-color: color-mix(in srgb, var(--lightink-highlight) 42%, transparent); ' +
@@ -433,8 +452,11 @@ export function setFindQuery(
  * 不滚，点「上一处」回跳上方时尤其明显；这里按 match 的 viewport 坐标直接
  * 调整 `#lightink-editor-area`（或最近的可滚动祖先）的 scrollTop，并留边距。
  */
-function scrollActiveMatchIntoView(view: EditorView): void {
-  const { from, to } = view.state.selection;
+export function scrollActiveMatchIntoView(view: EditorView): void {
+  const state = pluginStateOf(view.state);
+  const match = state?.matches[state.active];
+  if (!match) return;
+  const { from, to } = match;
   let start: { top: number; bottom: number };
   let end: { top: number; bottom: number };
   try {
@@ -464,16 +486,10 @@ function scrollActiveMatchIntoView(view: EditorView): void {
     return;
   }
 
-  const scRect = scroller.getBoundingClientRect();
-  const targetTop = Math.min(start.top, end.top);
-  const targetBottom = Math.max(start.bottom, end.bottom);
-  // 面板叠在右上角：上下各留边，避免命中被面板/边缘挡住。
-  const margin = 72;
-  if (targetTop < scRect.top + margin) {
-    scroller.scrollTop -= scRect.top + margin - targetTop;
-  } else if (targetBottom > scRect.bottom - margin) {
-    scroller.scrollTop += targetBottom - (scRect.bottom - margin);
-  }
+  revealFindMatch(scroller, {
+    top: Math.min(start.top, end.top),
+    bottom: Math.max(start.bottom, end.bottom),
+  });
 }
 
 /** 查找编辑区滚动容器：优先 #lightink-editor-area，否则最近 overflow 可滚祖先。 */
@@ -609,6 +625,7 @@ export interface FindReplacePanelHandlers {
   onPrev(): void;
   onReplace(replacement: string): void;
   onReplaceAll(replacement: string): void;
+  onResize?(): void;
   onClose(): void;
 }
 
@@ -730,6 +747,9 @@ export function createFindReplacePanel(
   const status = doc.createElement('span');
   status.className = 'lightink-find-status';
   status.setAttribute('aria-live', 'polite');
+  status.id = 'lightink-find-status';
+  findInput.setAttribute('aria-describedby', status.id);
+  caseBtn.setAttribute('aria-keyshortcuts', 'Alt+c');
 
   const findField = doc.createElement('div');
   findField.className = 'lightink-find-panel__field';
@@ -773,6 +793,7 @@ export function createFindReplacePanel(
   const replaceAllBtn = doc.createElement('button');
   replaceAllBtn.type = 'button';
   replaceAllBtn.className = 'lightink-find-text-btn lightink-replace-all';
+  replaceAllBtn.setAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
   replaceAllBtn.textContent = labels.replaceAll;
   replaceAllBtn.title = labels.replaceAll;
 
@@ -895,11 +916,29 @@ export function createFindReplacePanel(
     toggleMatchCase();
   });
 
-  findInput.addEventListener('input', () => {
-    handlers.onQueryChange(findInput.value, matchCase);
+  let composing = false;
+  let submitted = '';
+  const submitQuery = (): void => {
+    if (composing || findInput.value === submitted) return;
+    submitted = findInput.value;
+    handlers.onQueryChange(submitted, matchCase);
+  };
+  findInput.addEventListener('compositionstart', () => { composing = true; });
+  findInput.addEventListener('compositionend', () => {
+    composing = false;
+    if (open) submitQuery();
+  });
+  findInput.addEventListener('input', submitQuery);
+  root.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || isImeComposing(event) || composing) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      panel.close();
+    }
   });
   findInput.addEventListener('keydown', (event) => {
-    if (isImeComposing(event)) return;
+    if (isImeComposing(event) || composing) return;
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'c') {
       event.preventDefault();
       toggleMatchCase();
@@ -912,13 +951,10 @@ export function createFindReplacePanel(
       } else {
         handlers.onNext();
       }
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      panel.close();
     }
   });
   replaceInput.addEventListener('keydown', (event) => {
-    if (isImeComposing(event)) return;
+    if (isImeComposing(event) || composing) return;
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'c') {
       event.preventDefault();
       toggleMatchCase();
@@ -931,9 +967,6 @@ export function createFindReplacePanel(
       } else {
         handlers.onReplace(replaceInput.value);
       }
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      panel.close();
     }
   });
   prevBtn.addEventListener('click', () => handlers.onPrev());
@@ -946,6 +979,7 @@ export function createFindReplacePanel(
     event.stopPropagation();
     const next = !replaceOpen;
     setReplaceOpen(next);
+    handlers.onResize?.();
     if (next) {
       // 展开后把焦点放进替换框，便于直接输入。
       queueMicrotask(() => replaceInput.focus());
@@ -959,9 +993,7 @@ export function createFindReplacePanel(
     open(options?: { readonly replace?: boolean }): void {
       open = true;
       root.classList.add('is-open');
-      if (options?.replace === true) {
-        setReplaceOpen(true);
-      }
+      setReplaceOpen(options?.replace === true);
       startPinning();
       if (options?.replace === true && findInput.value !== '' && replaceOpen) {
         replaceInput.focus();
@@ -976,6 +1008,7 @@ export function createFindReplacePanel(
     close(): void {
       if (!open) return;
       open = false;
+      composing = false;
       root.classList.remove('is-open');
       stopPinning();
       lastPinKey = '';
@@ -1043,7 +1076,7 @@ export function createFindReplacePanel(
       return findInput.value;
     },
     setQuery(query: string): void {
-      findInput.value = query;
+      findInput.value = submitted = query;
     },
     focusFind(): void {
       findInput.focus();

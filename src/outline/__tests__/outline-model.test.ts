@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildOutline,
+  headingSourceOffset,
   filterOutlineItems,
   hideFoldedOutlineItems,
   lastCurrentOutlineIndex,
@@ -21,6 +22,14 @@ import {
 } from '../outline-model.js';
 
 describe('buildOutline', () => {
+  it('maps source jumps by ordinal through repeated titles, Unicode and fenced examples', () => {
+    const markdown = '# 日记 🌿\n\n~~~md\n# 日记\n~~~\n\n## 日记\n\n最后一节\n---';
+    expect(headingSourceOffset(markdown, 0)).toBe(0);
+    expect(headingSourceOffset(markdown, 1)).toBe(markdown.indexOf('## 日记'));
+    expect(headingSourceOffset(markdown, 2)).toBe(markdown.indexOf('最后一节'));
+    expect(headingSourceOffset(markdown, 3)).toBeUndefined();
+  });
+
   it('无标题时返回空数组', () => {
     expect(buildOutline('')).toEqual([]);
     expect(buildOutline('   \n\n  ')).toEqual([]);

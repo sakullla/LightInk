@@ -71,18 +71,23 @@ function collectHeadings(children: readonly RootContent[], out: Heading[]): void
   }
 }
 
-/**
- * 从 markdown 文本构建大纲。无标题时返回空数组。
- * 纯函数，不依赖 DOM/编辑器实例，node 环境可直接测试。
- */
-export function buildOutline(markdown: string): OutlineItem[] {
+function markdownHeadings(markdown: string): Heading[] {
   if (typeof markdown !== 'string' || markdown.trim() === '') {
     return [];
   }
   const root: Root = parseMarkdownToMdast(markdown);
   const headings: Heading[] = [];
   collectHeadings(root.children, headings);
-  return headings.map((heading, index) => ({
+  return headings;
+}
+
+/** Use the same parser and ordinals in the outline and the source textarea. */
+export function headingSourceOffset(markdown: string, anchor: number): number | undefined {
+  return markdownHeadings(markdown)[anchor]?.position?.start.offset;
+}
+
+export function buildOutline(markdown: string): OutlineItem[] {
+  return markdownHeadings(markdown).map((heading, index) => ({
     level: heading.depth,
     text: phrasingText(heading.children),
     anchor: index,
@@ -246,12 +251,7 @@ export function resolveActiveHeadingAnchorByLine(
   markdown: string,
   cursorLine: number,
 ): number | undefined {
-  if (typeof markdown !== 'string' || markdown.trim() === '') {
-    return undefined;
-  }
-  const root: Root = parseMarkdownToMdast(markdown);
-  const headings: Heading[] = [];
-  collectHeadings(root.children, headings);
+  const headings = markdownHeadings(markdown);
   if (headings.length === 0) {
     return undefined;
   }

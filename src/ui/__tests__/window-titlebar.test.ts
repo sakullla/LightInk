@@ -151,11 +151,11 @@ describe('window titlebar', () => {
     );
     const theme = readFileSync(resolve(process.cwd(), 'src/ui/theme.css'), 'utf-8');
     expect(theme).toMatch(
-      /#app\.is-workspace-editor #lightink-toolbar,\s*#app\.is-workspace-editor #lightink-tabbar\s*\{[^}]*padding-right:\s*calc\(\s*var\(--lightink-titlebar-caption/,
+      /#app\.is-workspace-editor #lightink-toolbar\s*\{[^}]*padding-right:\s*calc\(\s*var\(--lightink-titlebar-caption/,
     );
     expect(theme).toMatch(/\.lightink-chrome-drag\s*\{[^}]*-webkit-app-region:\s*drag/);
     expect(theme).toMatch(
-      /html\[data-platform='mac'\] #app\.is-workspace-editor #lightink-tabbar\s*\{[^}]*padding-left:\s*4px/,
+      /\.lightink-tabs-host\.is-tabs-revealed\s*\{[^}]*padding:\s*0 10px 5px/,
     );
   });
 
@@ -165,12 +165,12 @@ describe('window titlebar', () => {
     expect(css).toMatch(/\.lightink-titlebar-brand\s*\{[^}]*min-width:\s*48px/);
     expect(css).toMatch(/\.lightink-titlebar-brand\s*\{[^}]*-webkit-app-region:\s*drag/);
     // 28×28 按钮；品牌在前、按钮 no-drag。
-    expect(css).toMatch(/\.lightink-titlebar-anchor-btn\s*\{[^}]*width:\s*28px/);
-    expect(css).toMatch(/\.lightink-titlebar-anchor-btn\s*\{[^}]*height:\s*28px/);
+    expect(css).toMatch(/\.lightink-titlebar-anchor-btn\s*\{[^}]*width:\s*32px/);
+    expect(css).toMatch(/\.lightink-titlebar-anchor-btn\s*\{[^}]*height:\s*32px/);
     expect(css).toMatch(/\.lightink-titlebar-anchor-btn\s*\{[^}]*-webkit-app-region:\s*no-drag/);
     // 编辑器表面为锚点预留左端 gutter（菜单/标签不被遮挡）。
     expect(css).toMatch(
-      /#app\.is-workspace-editor\s*\{[^}]*--lightink-titlebar-leading:\s*1\d+px/,
+      /#app\.is-workspace-editor\s*\{[^}]*--lightink-titlebar-leading:\s*calc\(var\(--editor-leading\) \+ var\(--editor-mac\)\)/,
     );
     // 书架/阅读器无菜单 chrome 可恢复：锚点随标题栏隐藏规则同源门控。
     expect(css).toMatch(

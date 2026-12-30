@@ -21,6 +21,7 @@ import {
   ASSISTANT_AI_CONFIGURED_EVENT,
   invokeAiTranslateConfig,
 } from '../../assistant/assistant-error.js';
+import { containTabKey } from '../../ui/modal-focus.js';
 import { syncReaderTitlebarReveal } from '../../ui/window-titlebar.js';
 import { syncSystemBarsVisible } from '../system-bars.js';
 import {
@@ -455,9 +456,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       kind === 'page' && total > 0 && current > 0
         ? ctx.t('reader.progress.pageOf', { current: String(current), total: String(total) })
         : kind === 'chapter' && total > 0 && current > 0
-          ? (ctx.t('annotation.highlight') === '高亮'
-              ? `目录第 ${current} / ${total} 项`
-              : `Contents ${current} / ${total}`)
+          ? ctx.t('reader.progress.chapterOf', { current: String(current), total: String(total) })
           : formatReaderLocation(current, total);
     const ticks = readerProgressTickFractions(ctx.readerOutline, total, kind, ctx.annotations);
     const bookmarkTickItems = readerBookmarkTickItems(
@@ -778,6 +777,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
           unpinFixedOverlay(panel);
         },
         touchMode: readerChromeTouchMode,
+        requestClose: () => closeAssistantPanel(),
       },
       chapterContext: assistantChapterContext,
       showPermissionMode: true,
@@ -971,11 +971,15 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     ctx.zoom.refreshViewport();
   };
 
+  let panelAnchor: HTMLElement | null = null;
   const closeChromePanel = (): boolean => {
     if (ctx.chromePanel === null) {
       return false;
     }
     const closing = ctx.chromePanel === 'toc' ? ctx.tocPanel : ctx.typePanel;
+    const returnFocus = closing.contains(document.activeElement) && !readerChromeTouchMode();
+    const anchor = panelAnchor;
+    panelAnchor = null;
     const other = ctx.chromePanel === 'toc' ? ctx.typePanel : ctx.tocPanel;
     ctx.chromePanel = null;
     // 触屏 sheet 经 pinFixedOverlay 进入模块级 touchSheetPins（强引用 Map +
@@ -998,6 +1002,7 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     }
     syncChromeActionState();
     releaseImmersiveChrome();
+    if (returnFocus && anchor?.isConnected) anchor.focus({ preventScroll: true });
     return true;
   };
 
@@ -1074,6 +1079,8 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     if (hasActiveModalOverlay(activeDoc()) || isApplicationModalTarget(target)) {
       return;
     }
+    // Search fields clear the query first. A second Escape closes the panel.
+    if (target instanceof Element && target.closest('.lightink-reader-toc-search, .lightink-reader-annotation-panel')) return;
     // 漫画跳页弹窗自带 IME 安全 Escape 分层（输入框非空先清空、再关闭）；
     // 目标在弹窗内时放行给弹窗自身处理，不抢先调 hideChrome 或关闭底层面板。
     if (isInsideComicPageJump(target)) {
@@ -1230,6 +1237,8 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     tocPage: ctx.t('reader.toc.page'),
     tocPages: ctx.t('reader.toc.pages'),
     typeTitle: ctx.t('reader.type.title'),
+    close: ctx.t('dialog.close'),
+    moreLayout: ctx.t('reader.type.moreLayout'),
     theme: ctx.t('reader.type.theme'),
     size: ctx.t('reader.type.size'),
     font: ctx.t('reader.type.font'),
@@ -1416,10 +1425,9 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
   };
 
   const syncTypographySummary = (): void => {
-    const summary = ctx.typePanel.querySelector('.lightink-reader-type-actions [role="status"]');
+    const summary = ctx.typePanel.querySelector<HTMLElement>('.lightink-reader-measure-hint');
     if (!summary || readerFormatKind() !== 'flow') return;
     const current = loadReaderTypography(ctx.preferenceStorage);
-    const size = ctx.typePanel.querySelector('.lightink-reader-type-step-mark')?.textContent ?? '';
     const frame = ctx.dom.chapterFrame(ctx.dom.firstVisibleChapter());
     const body = frame?.contentDocument?.body;
     const box = body?.querySelector<HTMLElement>('.lightink-reader-spread');
@@ -1431,15 +1439,15 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       : 0;
     const constrained = width && width < readerTextMeasurePx(current.measureRem, fontPx) - 1;
     const fit = ctx.t('annotation.highlight') === '高亮' ? '已适应窗口' : 'Fit to window';
-    summary.textContent = constrained ? `${size} · ${fit}` : size;
+    summary.textContent = constrained ? fit : '';
+    summary.hidden = !constrained;
   };
 
   const renderTypographyPanel = (): void => {
     const current = loadReaderTypography(ctx.preferenceStorage);
     const panel = ctx.typePanel;
-    const focusIndex = Array.from(panel.querySelectorAll('button')).findIndex(
-      (button) => button === document.activeElement,
-    );
+    const focused = document.activeElement;
+    const focusIndex = Array.from(panel.querySelectorAll('button, input')).indexOf(focused as HTMLElement);
     const scrollTop = panel.scrollTop;
     const layout = loadReaderLayout(ctx.preferenceStorage);
     fillReaderTypographyPanel(
@@ -1458,19 +1466,21 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
       readerFormatKind(),
       comicTypographyControls(),
       pdfTypographyControls(),
+      closeChromePanel,
     );
     if (readerFormatKind() === 'flow') {
       const zh = ctx.t('annotation.highlight') === '高亮';
-      const actions = document.createElement('div');
-      actions.className = 'lightink-reader-type-actions';
+      const heading = panel.querySelector('.lightink-reader-type-head');
       const summary = document.createElement('span');
       summary.setAttribute('role', 'status');
+      summary.className = 'lightink-reader-measure-hint';
       const reset = document.createElement('button');
       reset.type = 'button';
       reset.dataset.typeAction = 'reset';
       reset.textContent = undoTypography
         ? (zh ? '撤销重置' : 'Undo reset')
-        : (zh ? '恢复默认排版' : 'Reset typography');
+        : (zh ? '恢复默认' : 'Reset');
+      reset.title = undoTypography ? reset.textContent : (zh ? '恢复默认排版' : 'Reset typography');
       reset.addEventListener('click', () => {
         const previous = undoTypography;
         undoTypography = previous ? null : { typography: current, layout };
@@ -1481,16 +1491,15 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
         dispatchReaderTypographyPref(next);
         applyFlowLayout(previous?.layout ?? DEFAULT_READER_FLOW_LAYOUT, true);
       });
-      actions.append(summary, reset);
-      panel.appendChild(actions);
+      heading?.insertBefore(reset, heading.querySelector('.lightink-reader-panel-close'));
+      panel.querySelector('[data-type-section="measure"]')?.appendChild(summary);
       syncTypographySummary();
     }
     panel.scrollTop = scrollTop;
     if (focusIndex >= 0) {
-      const buttons = panel.querySelectorAll('button');
-      const target = buttons[focusIndex];
-      (target?.disabled ? panel.querySelector<HTMLButtonElement>('[aria-pressed="true"]') : target)
-        ?.focus();
+      const target = panel.querySelectorAll<HTMLInputElement | HTMLButtonElement>('button, input')[focusIndex];
+      const fallback = panel.querySelector<HTMLElement>('[data-type-action="size"], .lightink-reader-panel-close');
+      (target?.disabled || target?.closest('[hidden]') ? fallback : target)?.focus({ preventScroll: true });
     }
   };
 
@@ -1527,14 +1536,20 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
         ? (ctx.pageHost.querySelector<HTMLElement>('.lightink-reader-comic-typography') ??
           ctx.root.querySelector<HTMLElement>(`[data-reader-chrome-action="${action}"]`))
         : ctx.root.querySelector<HTMLElement>(`[data-reader-chrome-action="${action}"]`);
+    panelAnchor = anchor;
     mountReaderOverlay(panel, ctx.root);
     if (next === 'toc') {
       renderTocPanel();
       positionReaderChromePanel(panel, ctx.root, anchor);
       activateReaderTocPanel(ctx.tocPanel);
     } else {
+      panel.scrollTop = 0;
       renderTypographyPanel();
       positionReaderChromePanel(panel, ctx.root, anchor);
+      if (!readerChromeTouchMode()) {
+        panel.querySelector<HTMLElement>('[data-type-action="size"], [aria-pressed="true"], .lightink-reader-theme-swatch.is-active')
+          ?.focus({ preventScroll: true });
+      }
     }
     if (readerChromeTouchMode()) {
       // 进场过渡：pin（is-touch-sheet 几何）与内容渲染落地后再挂 data-open。
@@ -1650,6 +1665,9 @@ export function setupReaderChromeWiring(ctx: ReaderViewContext): ReaderChromeWir
     });
     syncChromeProgress();
     pinChromeDocks();
+    for (const panel of [ctx.tocPanel, ctx.typePanel]) {
+      panel.addEventListener('keydown', (event) => containTabKey(event, panel));
+    }
     ctx.root.append(ctx.tocPanel, ctx.typePanel);
     ctx.root.addEventListener('click', syncChromeRevealAttr);
     ctx.root.addEventListener('pointermove', syncChromeRevealAttr);

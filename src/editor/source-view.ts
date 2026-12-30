@@ -76,8 +76,16 @@ export class SourceModeController {
   /** 不退出模式下把当前源码文本同步回编辑器（供源码态保存/大纲读取）。 */
   syncSource(text: string): void {
     if (this.mode !== 'source' || text === this.snapshot) return;
-    this.roundtrip.setMarkdown(text);
+    // setMarkdown notifies tab and document listeners synchronously. A listener
+    // committing the same edit must see the new snapshot, even before it returns.
+    const previous = this.snapshot;
     this.snapshot = text;
+    try {
+      this.roundtrip.setMarkdown(text);
+    } catch (error) {
+      if (this.snapshot === text) this.snapshot = previous;
+      throw error;
+    }
   }
 
   /** 接受来自外部（如伴读编辑或磁盘重载）的新文本快照，避免退出源码模式时旧文本回写覆盖。 */
@@ -322,6 +330,7 @@ export class SourceView {
   private savedPmDisplay = '';
   /** 源码态视口尺寸跟随（enter 注册，exit 移除）。 */
   private onWindowResize: (() => void) | null = null;
+  private widthObserver: ResizeObserver | null = null;
 
   constructor(private readonly host: HTMLElement, roundtrip: SourceRoundtrip) {
     this.controller = new SourceModeController(roundtrip);
@@ -331,8 +340,8 @@ export class SourceView {
     return this.controller.isSourceMode();
   }
 
-  private currentText(): string {
-    return this.textarea?.value ?? '';
+  get sourceText(): string | undefined {
+    return this.textarea?.value;
   }
 
   /**
@@ -356,11 +365,16 @@ export class SourceView {
   private syncSurfaceHeight(): void {
     const ta = this.textarea;
     if (ta === null) return;
+    // Measuring an empty textarea briefly shrinks the document to one screen.
+    // Keep the outer scroll position through this synchronous measurement.
+    const scroller = this.scrollContainer();
+    const top = scroller?.scrollTop ?? 0;
     const minH = this.computeMinHeight();
     // 先塌到 0 再读 scrollHeight，避免沿用旧 height 时量不到真实内容高。
     ta.style.height = '0px';
     const next = Math.max(ta.scrollHeight, minH);
     ta.style.height = `${next}px`;
+    if (scroller && scroller.scrollTop !== top) scroller.scrollTop = top;
   }
 
   /** 编辑区滚动容器：优先 #lightink-editor-area，否则宿主父元素。 */
@@ -649,9 +663,20 @@ export class SourceView {
 
     const onResize = (): void => {
       this.syncSurfaceHeight();
+      if (doc.activeElement === textarea) this.ensureCaretVisible();
     };
     window.addEventListener('resize', onResize);
     this.onWindowResize = onResize;
+    // The outline can also change the available width without a window resize.
+    if (typeof ResizeObserver !== 'undefined') {
+      let width = textarea.clientWidth;
+      this.widthObserver = new ResizeObserver(() => {
+        if (textarea.clientWidth === width || this.textarea !== textarea) return;
+        width = textarea.clientWidth;
+        if (width > 0) onResize();
+      });
+      this.widthObserver.observe(textarea);
+    }
 
     this.syncSurfaceHeight();
     if (selection) {
@@ -719,6 +744,8 @@ export class SourceView {
     const view = findReplaceViewForHost(this.host);
     const restored = view && mapSourceSelection(view.state.doc, ta.value, selection, 'source');
     this.controller.exitSource(ta.value);
+    this.widthObserver?.disconnect();
+    this.widthObserver = null;
     if (this.onWindowResize !== null) {
       window.removeEventListener('resize', this.onWindowResize);
       this.onWindowResize = null;
@@ -753,7 +780,7 @@ export class SourceView {
 
   /** 源码态下把当前 textarea 文本同步回编辑器（不退出）。 */
   syncToEditor(): void {
-    this.controller.syncSource(this.currentText());
+    if (this.textarea) this.controller.syncSource(this.textarea.value);
   }
 
   /** 外部（伴读分屏 / 磁盘重载）改写底层编辑器后，同步刷新源码 textarea 与高亮层，不抢焦点。 */
@@ -778,6 +805,8 @@ export class SourceView {
    * （窗口 resize 监听器若残留会经闭包强引用已关闭文档的宿主/编辑器，构成泄漏）。
    */
   dispose(): void {
+    this.widthObserver?.disconnect();
+    this.widthObserver = null;
     if (this.onWindowResize !== null) {
       window.removeEventListener('resize', this.onWindowResize);
       this.onWindowResize = null;

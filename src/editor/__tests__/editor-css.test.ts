@@ -143,20 +143,14 @@ describe('editor.css 格式条（§3.10 行为联动样式面）', () => {
   });
 });
 
-describe('outline.css 胶囊高亮（§3.12）', () => {
-  it('当前项胶囊：全圆角 + 内缩（覆盖带 #lightink-outline-sidebar 前缀）', () => {
-    const rules = cssRules(outlineCss);
-    const capsule = rules.find(
-      (rule) =>
-        rule.selector.includes('.lightink-outline-item.is-current') &&
-        rule.body.includes('border-radius: 999px'),
-    );
-    expect(capsule).toBeDefined();
-    expect(capsule!.selector).toContain('#lightink-outline-sidebar');
-    expect(capsule!.body).toContain('margin-inline: 6px');
-    // 键盘活动项与 hover 同胶囊形态。
-    expect(capsule!.selector).toContain('.lightink-outline-item.is-active');
-    expect(capsule!.selector).toContain(':hover');
+describe('outline selection and compact layout', () => {
+  it('marks the current section independently from keyboard search and hover', () => {
+    const current = cssRules(outlineCss).find((rule) =>
+      rule.selector.includes('.lightink-outline-item.is-current') &&
+      rule.body.includes('background: var(--lightink-accent-soft)'));
+    expect(current?.selector).toContain('.lightink-outline-item.is-active');
+    expect(outlineCss).toContain('.lightink-outline-item.is-current::after');
+    expect(outlineCss).toMatch(/\.is-outline-drawer\.is-drawer-open\s*\{[^}]*position:\s*absolute/);
   });
 
   it('常驻搜索框在凹面面板上取抬起输入面', () => {
@@ -166,7 +160,7 @@ describe('outline.css 胶囊高亮（§3.12）', () => {
     expect(search![0]).toContain('background: var(--lightink-bg-elevated)');
   });
 
-  it('默认态即内缩胶囊，悬停/激活不触发横向跳动', () => {
+  it('悬停和激活不改变条目宽度', () => {
     const rest =
       /#lightink-outline-sidebar \.lightink-outline-item\s*\{[^}]*\}/.exec(outlineCss);
     expect(rest).not.toBeNull();

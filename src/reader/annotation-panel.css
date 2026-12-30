@@ -1,44 +1,44 @@
-/**
- * 统一融合标注搜索面板样式（annotation-panel，替代 annotation-sidebar.css；
- * 「搜索正文」分类与触屏底栏形态并入同一组件）。
- *
- * 与排版浮层（reader-chrome-panels.css）统一：书页纸色为底，elevated 只做
- * 凸起控件。桌面为右侧栏；触屏 portal 到 body，始终是独立的 is-touch-sheet
- * 全页窗口。搜正文时 CSS 藏起色点与高亮/笔记/书签 chips（DOM 仍在），
- * All | Text 收成两段控件。标注行保持卡片；正文命中是发丝扁平行。
- * `@media (forced-colors: active)` 块整体留在 reader.css。
- * 颜色圆点背景与搜索框等部分表现仍由 annotation-panel.ts 内联 style 驱动，
- * 本文件只承接尺寸/边框等结构性样式，不写死颜色。
- */
-
-/* ===== 面板容器（桌面覆盖阅读区右侧；触屏 is-touch-sheet 底栏，见下方） ===== */
-
+/* Search and annotations stay attached to the reading pane. */
 .lightink-reader-sidebar {
+  --panel-space: 18px;
+  --panel-target: 32px;
+  --panel-font: 14px;
+  container: notebook / inline-size;
   position: absolute;
-  inset: var(--lightink-titlebar-height, 36px) 0 0 auto;
-  box-sizing: border-box;
+  inset: var(--lightink-titlebar-height, 40px) 0 0 auto;
+  z-index: 14;
   display: flex;
   flex-direction: column;
-  width: min(20rem, calc(100% - 2.5rem));
-  max-width: 22rem;
+  box-sizing: border-box;
+  width: min(370px, calc(100% - 28px));
+  max-width: 100%;
+  min-height: 0;
   overflow: hidden;
   overscroll-behavior: contain;
   color: var(--lightink-fg);
-  /* 纸墨工作室 §3.8：标注侧栏统一 elevated 卡面 + radius-panel + shadow-pop；
-     列表内的标注条目退为纸面卡（bg）形成「桌上的纸卡」两层表面。 */
   background: var(--lightink-bg-elevated);
-  border: 1px solid var(--lightink-border);
-  border-top: 0;
-  border-bottom: 0;
-  border-right: 0;
-  border-radius: var(--lightink-radius-panel);
-  box-shadow: var(--lightink-shadow-pop, -4px 0 16px rgba(0, 0, 0, 0.12), -1px 0 3px rgba(0, 0, 0, 0.08));
+  border: 0;
+  border-left: 1px solid var(--lightink-border);
+  border-radius: 0;
+  box-shadow: -8px 0 35px rgb(0 0 0 / 9%);
   padding: 0;
-  font-size: var(--lightink-font-size-ui, 0.8rem);
-  z-index: 14;
+  font: 400 var(--panel-font)/1.5 var(--lightink-font-ui);
 }
 
-/* author display:flex 会压过 UA [hidden]；挂到 body 后父级 :not(--sidebar) 选择器也不再生效。 */
+.lightink-reader:has(.lightink-reader-chrome-bar:not([hidden])) > .lightink-reader-sidebar:not(.is-touch-sheet) {
+  top: 55px;
+}
+
+.lightink-reader-sidebar [hidden] {
+  display: none !important;
+}
+
+.lightink-reader-sidebar button:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 1px;
+}
+
+
 .lightink-reader-sidebar[hidden] {
   display: none;
 }
@@ -59,105 +59,82 @@
   display: none;
 }
 
-/* ===== 头部与关闭按钮 ===== */
-
 .lightink-reader-sidebar-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  flex: 0 0 auto;
-  padding: 0.7rem 1.1rem 0.1rem;
-  border-bottom: 0;
+  flex: none;
+  gap: 4px;
+  padding: 12px var(--panel-space) 6px;
   color: var(--lightink-fg);
 }
 
-/* 标题在两种模式下都是正常大小：汉字拉字距做 eyebrow 会很别扭。 */
 .lightink-reader-sidebar-title {
-  font-size: 1.1rem;
-  font-weight: 650;
-  letter-spacing: 0.01em;
-  line-height: 1.2;
+  flex: 1;
+  min-width: 0;
+  margin-right: 6px;
+  font-size: 17px;
+  font-weight: 620;
+  color: var(--lightink-fg-strong, var(--lightink-fg));
+  overflow-wrap: anywhere;
 }
 
-.lightink-reader-sidebar-header > span[hidden] {
+.lightink-reader-sidebar-close, .lightink-reader-sidebar-output-options, .lightink-reader-sidebar-search-clear, .lightink-reader-sidebar-actions button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  width: var(--panel-target, 34px);
+  height: var(--panel-target, 34px);
+  color: var(--lightink-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.lightink-reader-sidebar-close, .lightink-reader-sidebar-search-clear {
+  font: 400 21px/1 var(--lightink-font-ui);
+}
+
+.lightink-reader-sidebar-close svg {
   display: none;
 }
 
-.lightink-reader-sidebar-close {
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 1.9rem;
-  height: 1.9rem;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--lightink-radius-pill);
-  color: var(--lightink-muted);
-  background: color-mix(in srgb, var(--lightink-fg) 5%, transparent);
-  font-size: 1.15rem;
-  font-weight: 300;
-  line-height: 1;
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+.lightink-reader-sidebar-header .lightink-reader-sidebar-close {
+  margin-right: -8px;
 }
 
-.lightink-reader-sidebar-close:hover {
-  background: color-mix(in srgb, var(--lightink-fg) 9%, transparent);
-  color: var(--lightink-fg);
+.lightink-reader-sidebar-header .lightink-reader-sidebar-close:hover,
+.lightink-reader-sidebar-output-options:hover:not(:disabled),
+.lightink-reader-sidebar-search-clear:hover,
+.lightink-reader-sidebar-actions :is(.lightink-reader-sidebar-jump, .lightink-reader-sidebar-edit):hover {
+  background: var(--lightink-bg-sunken);
+  color: var(--lightink-accent-ink);
 }
 
-.lightink-reader-sidebar-close:focus-visible {
-  outline: 2px solid var(--lightink-accent);
-  outline-offset: 2px;
-}
-
-/* 头部导出按钮（R5）：标题居左，导出/关闭按钮簇靠右。 */
 .lightink-reader-sidebar-export {
+  flex: none;
+  font: 550 13px/1.35 var(--lightink-font-ui);
+  color: var(--lightink-accent-ink);
   cursor: pointer;
-  margin-left: auto;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--lightink-radius-control);
-  padding: 0.22rem 0.65rem;
-  font-size: 0.8em;
-  line-height: 1.4;
-  color: var(--lightink-muted);
-  transition: background-color 120ms ease, color 120ms ease;
+  padding: 0 10px;
+  min-height: var(--panel-target);
+  border: 0;
+  border-radius: 8px;
+  background: var(--lightink-accent-soft);
+  font-variant-numeric: tabular-nums;
 }
 
 .lightink-reader-sidebar-export:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--lightink-fg) 7%, transparent);
-  color: var(--lightink-fg);
+  background: color-mix(in srgb, var(--lightink-accent) 18%, transparent);
 }
 
-.lightink-reader-sidebar-export:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
-.lightink-reader-sidebar-export:focus-visible {
-  outline: 2px solid var(--lightink-accent);
-  outline-offset: 2px;
-}
-
-.lightink-reader-sidebar-output-options {
-  background: transparent;
-  border: 0;
-  color: var(--lightink-fg);
-  padding: 0.35rem 0.55rem;
-  border-radius: var(--lightink-radius-control);
-  cursor: pointer;
-}
-
-.lightink-reader-sidebar-output-options:hover:not(:disabled) {
-  background: var(--lightink-accent-soft);
-}
-
-.lightink-reader-sidebar-output-options:disabled {
-  opacity: 0.45;
+.lightink-reader-sidebar-header button:disabled {
+  opacity: .48;
   cursor: default;
 }
+
 
 .lightink-annotation-output {
   display: grid;
@@ -197,44 +174,64 @@
   cursor: default;
 }
 
-/* 导出按钮缺省（编辑器宿主）时关闭按钮仍靠右。 */
-.lightink-reader-sidebar-close:first-of-type,
-.lightink-reader-sidebar-header > span:last-of-type + .lightink-reader-sidebar-close {
-  margin-left: auto;
-}
-
-/* ===== 搜索行（同一查询框：标注分类下筛标注，正文分类下搜全书） ===== */
-
-.lightink-reader-sidebar-search {
+.lightink-reader-sidebar-search-stack {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  flex: 0 0 auto;
-  padding: 0.45rem 0.75rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 55%, transparent);
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px var(--panel-space) 10px;
+  border-bottom: 1px solid var(--lightink-border);
 }
 
-/* 搜索字段：图标 + 输入 + 命中计数 + 清空。圆角字段，聚焦环挂在整块上。 */
 .lightink-reader-sidebar-search-pill {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 2.35rem;
   display: flex;
   align-items: center;
-  gap: 0.45rem;
-  overflow: hidden;
-  padding: 0 0.4rem 0 0.9rem;
-  background: color-mix(in srgb, var(--lightink-fg) 5%, transparent);
-  border: 0;
-  border-radius: var(--lightink-radius-control);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lightink-fg) 5%, transparent);
-  transition: background-color 140ms ease, box-shadow 140ms ease;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 6px 0 12px;
+  color: var(--lightink-fg);
+  background: var(--lightink-bg-sunken);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
 }
 
 .lightink-reader-sidebar-search-pill:focus-within {
-  background: color-mix(in srgb, var(--lightink-fg) 6.5%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lightink-fg) 14%, transparent);
+  border-color: var(--lightink-focus-ring);
+  box-shadow: 0 0 0 3px var(--lightink-accent-soft);
+  background: var(--lightink-bg-elevated);
 }
+
+.lightink-reader-sidebar-note-search-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--lightink-fg);
+  font: 400 var(--panel-font)/1.5 var(--lightink-font-ui);
+}
+
+.lightink-reader-sidebar-note-search-input::placeholder {
+  color: var(--lightink-muted);
+}
+
+.lightink-reader-sidebar-search-status {
+  flex: none;
+  padding: 0 4px;
+  color: var(--lightink-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lightink-reader-sidebar-search-status:empty {
+  display: none;
+}
+
 
 /* 放大镜（装饰性）：mask 取色 currentColor 系，不随主题写死颜色。 */
 .lightink-reader-sidebar-search-icon {
@@ -244,69 +241,6 @@
   background: var(--lightink-muted);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6'/%3E%3Cpath d='M16 16 20.5 20.5'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6'/%3E%3Cpath d='M16 16 20.5 20.5'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-
-.lightink-reader-sidebar-note-search-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: 0;
-  padding: 0.5rem 0;
-  background: transparent;
-  color: var(--lightink-fg);
-  font: inherit;
-  font-size: 0.875rem;
-  line-height: 1.35;
-}
-
-.lightink-reader-sidebar-note-search-input:focus {
-  outline: 0;
-}
-
-.lightink-reader-sidebar-note-search-input::placeholder {
-  color: var(--lightink-muted);
-}
-
-/* 命中计数（1/160）：字段右端的一小段静默数字，不再做成第二个灰胶囊。 */
-.lightink-reader-sidebar-search-status {
-  flex: 0 0 auto;
-  padding: 0 0.15rem;
-  color: var(--lightink-muted);
-  font-size: 0.72rem;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  opacity: 0.85;
-}
-
-.lightink-reader-sidebar-search-status:empty {
-  display: none;
-}
-
-/* 查询清空：输入非空时出现在字段右端，只清词不清范围、不关面板。 */
-.lightink-reader-sidebar-search-clear {
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 1.75rem;
-  height: 1.75rem;
-  margin-right: 0.3rem;
-  padding: 0;
-  border: 0;
-  border-radius: var(--lightink-radius-pill);
-  background: color-mix(in srgb, var(--lightink-muted) 38%, transparent);
-  color: var(--lightink-bg);
-  font-size: 0.78rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.lightink-reader-sidebar-search-clear:hover {
-  background: color-mix(in srgb, var(--lightink-muted) 60%, transparent);
-  color: var(--lightink-bg);
-}
-
-.lightink-reader-sidebar-search-clear[hidden] {
-  display: none;
 }
 
 .lightink-reader-sidebar-backdrop {
@@ -388,31 +322,93 @@
 }
 
 .lightink-reader-sidebar-item {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.65rem 0.75rem;
-  margin: 0 0.7rem 0.5rem;
-  /* 侧栏升为 elevated 后，条目退为纸面卡（桌上的纸卡两层表面）。 */
-  background: var(--lightink-bg);
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 70%, transparent);
-  border-radius: var(--lightink-radius-panel);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  gap: 6px;
+  padding: 10px var(--panel-space) 16px;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--lightink-border);
+  border-radius: 0;
+  background: transparent;
   cursor: pointer;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  scroll-margin-top: 40px;
 }
 
 .lightink-reader-sidebar-item:hover {
-  border-color: color-mix(in srgb, var(--lightink-accent) 55%, transparent);
-  box-shadow:
-    0 2px 4px rgba(0, 0, 0, 0.07),
-    0 8px 18px rgba(0, 0, 0, 0.1);
+  background: color-mix(in srgb, var(--lightink-fg) 3%, transparent);
 }
 
-/*
- * 正文命中：一条连续的结果流，行与行之间只有一根缩进发丝，没有卡片壳、
- * 没有分组间隙。写在 .item 之后以免被盖住。
- */
+.lightink-reader-sidebar-item:has(.lightink-reader-sidebar-text:empty) {
+  gap: 0;
+  padding-block: 8px;
+}
+
+.lightink-reader-sidebar-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--lightink-muted);
+  font: 500 13px/1.45 var(--lightink-font-ui);
+}
+
+.lightink-reader-sidebar-kind {
+  color: var(--lightink-fg);
+}
+
+.lightink-reader-sidebar-actions {
+  margin-left: auto;
+  margin-right: -6px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.lightink-reader-sidebar-actions button:hover {
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink);
+}
+
+.lightink-reader-sidebar-actions .lightink-reader-sidebar-remove:hover {
+  background: color-mix(in srgb, var(--lightink-danger) 12%, transparent);
+  color: var(--lightink-danger);
+}
+
+.lightink-reader-sidebar-text {
+  color: var(--lightink-fg);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lightink-reader-sidebar-text:empty {
+  display: none;
+}
+
+.lightink-reader-sidebar-quote {
+  margin: 2px 0;
+  padding-left: 10px;
+  color: var(--lightink-muted);
+  border-left: 2px solid var(--lightink-border-strong);
+  font: 400 14px/1.55 var(--lightink-font-body);
+  overflow-wrap: anywhere;
+}
+
+.lightink-reader-sidebar-group {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 8px var(--panel-space);
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--lightink-muted);
+  background: var(--lightink-bg-sunken);
+}
+
+
 .lightink-reader-sidebar-item.lightink-reader-sidebar-hit {
   position: relative;
   margin: 0;
@@ -458,7 +454,7 @@
   bottom: 0.9rem;
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background: color-mix(in srgb, var(--lightink-fg) 55%, transparent);
+  background: var(--lightink-accent);
 }
 
 .lightink-reader-sidebar-item.lightink-reader-sidebar-hit.is-current:hover {
@@ -467,10 +463,10 @@
 }
 
 .lightink-reader-sidebar-hit .lightink-reader-sidebar-location {
-  font-size: 0.7rem;
+  font-size: 13px;
   font-weight: 500;
   letter-spacing: 0.02em;
-  color: color-mix(in srgb, var(--lightink-muted) 90%, transparent);
+  color: var(--lightink-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -520,68 +516,10 @@
   color: var(--lightink-highlight-ink, #f0e2ac);
 }
 
-.lightink-reader-sidebar-item-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-/* kind 徽章：小胶囊样式。 */
-.lightink-reader-sidebar-kind {
-  padding: 0.08rem 0.45rem;
-  border-radius: var(--lightink-radius-pill);
-  background: color-mix(in srgb, var(--lightink-fg) 7%, transparent);
-  font-size: 0.68em;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  line-height: 1.5;
-  color: var(--lightink-muted);
-}
-
-.lightink-reader-sidebar-kind--highlight {
-  background: color-mix(in srgb, var(--lightink-accent) 14%, transparent);
-  color: var(--lightink-accent);
-}
-
-.lightink-reader-sidebar-kind--note {
-  background: color-mix(in srgb, var(--lightink-accent) 14%, transparent);
-  color: var(--lightink-accent);
-}
-
-.lightink-reader-sidebar-text {
-  color: var(--lightink-fg);
-  word-break: break-word;
-  line-height: 1.5;
-}
-
-.lightink-reader-sidebar-quote {
-  color: var(--lightink-muted);
-  font-size: 0.9em;
-  line-height: 1.45;
-  word-break: break-word;
-  border-left: 2px solid color-mix(in srgb, var(--lightink-accent) 35%, var(--lightink-border));
-  padding-left: 0.45rem;
-}
-
-/* 定位信息（页码/章节）：muted 小字。 */
-.lightink-reader-sidebar-location {
-  font-size: 0.75em;
-  color: var(--lightink-muted);
-  white-space: nowrap;
-}
-
-/* ===== 范围 chips：搜索框下常显，一排点选 ===== */
-
 .lightink-reader-sidebar-search-scope {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
+  gap: 5px;
 }
 
 .lightink-reader-sidebar-search-scope[hidden],
@@ -589,222 +527,128 @@
   display: none;
 }
 
-/* 搜正文：色点与标注 chips 让位给 All | Text。节点仍在，hidden 属性也不改。 */
-.lightink-reader-sidebar.is-searching .lightink-reader-sidebar-search-scope-colors,
-.lightink-reader-sidebar.is-searching [data-kind-filter='highlight'],
-.lightink-reader-sidebar.is-searching [data-kind-filter='note'],
-.lightink-reader-sidebar.is-searching [data-kind-filter='bookmark'] {
-  display: none;
-}
-
 .lightink-reader-sidebar-search-scope-list {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.28rem;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.lightink-reader-sidebar.is-searching .lightink-reader-sidebar-search-scope-list {
-  flex-wrap: nowrap;
-  justify-content: flex-start;
-  gap: 1.15rem;
-  padding: 0.1rem 0.15rem 0.2rem;
-  border-radius: 0;
-  background: transparent;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--lightink-bg-sunken);
 }
 
 .lightink-reader-sidebar-search-scope-option {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
+  flex: 1 1 auto;
   min-width: 0;
-  min-height: 1.75rem;
-  padding: 0 0.65rem;
+  padding: 0 8px;
+  min-height: var(--panel-target);
   border: 0;
-  border-radius: var(--lightink-radius-pill);
-  background: transparent;
+  border-radius: 8px;
   color: var(--lightink-muted);
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.lightink-reader-sidebar.is-searching .lightink-reader-sidebar-search-scope-option {
-  position: relative;
-  flex: 0 0 auto;
-  min-height: 1.9rem;
-  padding: 0.15rem 0 0.35rem;
-  border-radius: 0;
-  font-size: 0.9rem;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  color: color-mix(in srgb, var(--lightink-muted) 90%, transparent);
-}
-
-/* 下划线：短、圆头、略透明，不是一根黑杠。 */
-.lightink-reader-sidebar.is-searching .lightink-reader-sidebar-search-scope-option::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  border-radius: 2px;
   background: transparent;
-  transition: background-color 140ms ease;
+  font: 500 13px/1.3 var(--lightink-font-ui);
+  text-align: center;
+  cursor: pointer;
 }
 
 .lightink-reader-sidebar-search-scope-option:hover {
   color: var(--lightink-fg);
-  background: color-mix(in srgb, var(--lightink-fg) 5%, transparent);
-}
-
-.lightink-reader-sidebar.is-searching .lightink-reader-sidebar-search-scope-option:hover {
-  background: transparent;
 }
 
 .lightink-reader-sidebar-search-scope-option--active {
-  color: var(--lightink-fg);
-  background: color-mix(in srgb, var(--lightink-fg) 8%, var(--lightink-bg));
+  color: var(--lightink-accent-ink);
+  background: var(--lightink-bg-elevated);
   font-weight: 600;
-  box-shadow: none;
-}
-
-.lightink-reader-sidebar.is-searching .lightink-reader-sidebar-search-scope-option--active {
-  background: transparent;
-  box-shadow: none;
-  color: var(--lightink-fg);
-  font-weight: 600;
-}
-
-.lightink-reader-sidebar.is-searching .lightink-reader-sidebar-search-scope-option--active::after {
-  background: color-mix(in srgb, var(--lightink-fg) 72%, transparent);
-}
-
-.lightink-reader-sidebar-search-scope-option:focus-visible {
-  outline: 2px solid var(--lightink-accent);
-  outline-offset: 2px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 9%);
 }
 
 .lightink-reader-sidebar-search-scope-colors {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  padding: 0 0.1rem;
+  gap: 4px;
 }
 
-/* 颜色圆点：尺寸/形状由本规则承接，background-color 仍由内联 style 设置。
-   「全部」色点（data-color='all'）是文字按钮，不适用圆点几何。 */
-.lightink-reader-sidebar-color,
+.lightink-reader-sidebar-color-filter {
+  cursor: pointer;
+  border: 0;
+  color: var(--lightink-muted);
+  min-height: var(--panel-target);
+  background: transparent;
+  border-radius: 8px;
+  padding: 0 10px;
+  font: 500 13px/1.4 var(--lightink-font-ui);
+}
+
+.lightink-reader-sidebar-color-filter[data-color='all'][aria-pressed='true'] {
+  background: var(--lightink-accent-soft);
+  color: var(--lightink-accent-ink);
+}
+
+.lightink-reader-sidebar-color {
+  width: 13px;
+  height: 13px;
+  border: 1px solid rgb(0 0 0 / 10%);
+  border-radius: 50%;
+}
+
 .lightink-reader-sidebar-color-filter:not([data-color='all']) {
   position: relative;
-  width: 1rem;
-  height: 1rem;
-  padding: 0;
-  border: 1px solid color-mix(in srgb, var(--lightink-fg) 14%, transparent);
-  border-radius: 50%;
-  flex: 0 0 auto;
   box-sizing: border-box;
-  transition: transform 120ms ease, box-shadow 120ms ease;
+  width: var(--panel-target);
+  height: var(--panel-target);
+  padding: calc((var(--panel-target) - 18px) / 2);
+  background-clip: content-box;
+  border-radius: 50%;
 }
 
-/* 视觉 16px，命中区撑到 ~28px（仅色点筛选按钮是可点的，列表行内色片是展示）。 */
-.lightink-reader-sidebar-color-filter:not([data-color='all'])::after {
-  content: "";
+.lightink-reader-sidebar-color-filter:not([data-color='all'])::before {
+  content: '';
   position: absolute;
-  inset: -6px;
+  inset: calc((var(--panel-target) - 18px) / 2);
+  border-radius: 50%;
+  border: 1px solid rgb(0 0 0 / 9%);
 }
 
-.lightink-reader-sidebar-search-scope-color[data-color='all'] {
-  cursor: pointer;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--lightink-radius-pill);
-  padding: 0.15rem 0.45rem;
-  font: inherit;
-  font-size: 0.78em;
-  color: var(--lightink-muted);
+.lightink-reader-sidebar-color-filter:not([data-color='all']):hover::before {
+  outline: 1px solid var(--lightink-border-strong);
+  outline-offset: 2px;
 }
 
-.lightink-reader-sidebar-search-scope-color[data-color='all'].lightink-reader-sidebar-search-scope-color--active {
-  color: var(--lightink-accent);
-  font-weight: 600;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--lightink-accent) 30%, transparent);
-}
-
-.lightink-reader-sidebar-color-filter:not([data-color='all']):hover {
-  transform: scale(1.15);
-}
-
-.lightink-reader-sidebar-color-filter:not([data-color='all']).lightink-reader-sidebar-search-scope-color--active {
-  border-color: color-mix(in srgb, var(--lightink-fg) 14%, transparent);
-  box-shadow:
-    0 0 0 2px var(--lightink-bg-elevated),
-    0 0 0 4px var(--lightink-accent);
-  transform: scale(1.1);
-}
-
-/* ===== 行操作按钮：统一文本按钮样式 ===== */
-
-.lightink-reader-sidebar-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.15rem;
-}
-
-.lightink-reader-sidebar-jump,
-.lightink-reader-sidebar-edit,
-.lightink-reader-sidebar-remove {
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: var(--lightink-radius-pill);
-  padding: 0.18rem 0.55rem;
-  font-size: 0.78em;
-  font-weight: 500;
-  line-height: 1.5;
-  color: var(--lightink-muted);
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-.lightink-reader-sidebar-jump:hover,
-.lightink-reader-sidebar-edit:hover {
-  background: var(--lightink-accent-soft);
-  color: var(--lightink-accent);
-}
-
-.lightink-reader-sidebar-remove {
-  margin-left: auto;
-  color: var(--lightink-danger);
-}
-
-.lightink-reader-sidebar-remove:hover {
-  background: color-mix(in srgb, var(--lightink-danger) 12%, transparent);
-}
-
-.lightink-reader-sidebar-jump:focus-visible,
-.lightink-reader-sidebar-edit:focus-visible,
-.lightink-reader-sidebar-remove:focus-visible {
+.lightink-reader-sidebar-color-filter:not([data-color='all'])[aria-pressed='true']::before {
   outline: 2px solid var(--lightink-accent);
   outline-offset: 2px;
 }
+
+@container notebook (max-width: 342px) {
+  .lightink-reader-sidebar-search-scope-option {
+    padding: 0 3px;
+    font-size: 12px;
+  }
+
+  .lightink-reader-sidebar-title {
+    font-size: 15px;
+  }
+
+  .lightink-reader-sidebar-header {
+    gap: 2px;
+  }
+
+  .lightink-reader-sidebar-export {
+    padding: 0 6px;
+  }
+
+  .lightink-reader-sidebar-actions {
+    gap: 0;
+  }
+}
+
 
 /* ===== 空态：居中 muted 引导文案（无标注/筛选无匹配/搜索无命中/正文搜索不支持） ===== */
 
 .lightink-reader-sidebar-empty {
   padding: 1.6rem 0.75rem;
   color: var(--lightink-muted);
-  font-size: 0.85em;
+  font-size: 14px;
   line-height: 1.6;
   text-align: center;
 }
@@ -813,7 +657,7 @@
 .lightink-reader-sidebar-empty-hint {
   padding: 0 0.75rem 1rem;
   color: var(--lightink-muted);
-  font-size: 0.78em;
+  font-size: 13px;
   line-height: 1.5;
   text-align: center;
 }
@@ -832,7 +676,7 @@
   background: var(--lightink-bg);
   color: var(--lightink-fg);
   font: inherit;
-  font-size: 0.78em;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1.4;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
@@ -849,43 +693,11 @@
   outline-offset: 2px;
 }
 
-/* 章节分组 sticky 组头：长清单滚动时组头常驻视口顶端，避免群组失联。
-   侧栏已是 elevated 卡面，组头改用 sunken 凹面把分组与条目分开。 */
-.lightink-reader-sidebar-group {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  background: var(--lightink-bg-sunken, var(--lightink-bg-elevated));
-  padding: 4px 12px;
-  font-size: 0.78em;
-  color: var(--lightink-muted);
-  border-bottom: 1px solid var(--lightink-border);
-}
-
-/* ===== 搜索区（单输入框：标注分类下筛选标注，正文分类下搜索全书） ===== */
-
-.lightink-reader-sidebar-search-stack {
-  position: relative;
-  z-index: 6;
-  display: flex;
-  flex-direction: column;
-  gap: 0.7rem;
-  padding: 0.4rem 1.1rem 0.55rem;
-  overflow: visible;
-  border-bottom: 0;
-}
-
-.lightink-reader-sidebar-search-stack .lightink-reader-sidebar-search,
-.lightink-reader-sidebar-search-stack .lightink-reader-sidebar-note-search {
-  padding: 0;
-  border: 0;
-}
-
 /* ===== 窄窗抽屉 ===== */
 
 @media (max-width: 700px) {
   .lightink-reader-sidebar {
-    width: min(20rem, calc(100% - 2.5rem));
+    width: min(364px, calc(100% - 2.5rem));
     max-width: calc(100% - 2.5rem);
   }
 
@@ -914,32 +726,6 @@
   }
 }
 
-/* 触屏（粗指针）：面板行项、按钮、查询框命中目标 ≥44px。范围 chips 保持紧凑行。 */
-@media (pointer: coarse) {
-  .lightink-reader-sidebar-item,
-  .lightink-reader-sidebar-close,
-  .lightink-reader-sidebar-note-search-input,
-  .lightink-reader-sidebar-jump,
-  .lightink-reader-sidebar-edit,
-  .lightink-reader-sidebar-remove {
-    min-height: 44px;
-  }
-
-  .lightink-reader-sidebar-close {
-    min-width: 44px;
-  }
-
-  /* 颜色圆点：保持小圆点，避免常显行被 44px 圆撑开。 */
-  .lightink-reader-sidebar-color-filter:not([data-color='all']) {
-    width: 1.25rem;
-    height: 1.25rem;
-  }
-}
-
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar:not(.is-touch-sheet) {
-  inset: var(--lightink-safe-top, 0px) 0 var(--lightink-safe-bottom, 0px) auto;
-}
-
 /* ===== 触屏全页窗口（同一组件；pinFixedOverlay 加 is-touch-sheet） ===== */
 
 /* 键盘弹起时几何由 pinFixedOverlay 内联双锚定接管。收起态铺满视口，盖住底栏。 */
@@ -954,7 +740,6 @@
   border: 0;
   border-radius: 0;
   box-shadow: none;
-  background: var(--lightink-bg);
   padding-top: calc(0.35rem + var(--lightink-safe-top, 0px));
   padding-bottom: calc(12px + var(--lightink-safe-bottom, 0px));
 }
@@ -977,193 +762,176 @@
   opacity: 0;
 }
 
-/* 触屏 sheet 列表仍是唯一滚动区；最小高度保障 ≥3 行条目不被固定 chrome 挤没。 */
+.lightink-reader-sidebar.is-touch-sheet {
+  --panel-space: clamp(12px, 4.6vw, 22px);
+  --panel-target: 44px;
+  --panel-font: 15px;
+  background: var(--lightink-bg-elevated);
+  overflow-y: auto;
+}
+
 .lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-list {
   min-height: 9.5rem;
 }
 
 .lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-header {
-  padding: 0.05rem 1.25rem 0.15rem;
-}
-
-.lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-title {
-  font-size: 1.125rem;
+  padding: 0 var(--panel-space) 4px;
 }
 
 .lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-search-stack {
-  gap: 0.75rem;
-  padding: 0.35rem 1.25rem 0.45rem;
+  padding: 4px var(--panel-space) 6px;
 }
 
-.lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-search-pill {
-  border-radius: 14px;
-  min-height: 46px;
+.lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-item {
+  padding-block: 6px 10px;
+  gap: 1px;
 }
 
-.lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-item.lightink-reader-sidebar-hit {
-  padding-left: 1.25rem;
-  padding-right: 1.25rem;
-}
-
-/* 触屏正文命中：片段最多两行省略，一屏能扫到多条结果。 */
 .lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-hit .lightink-reader-sidebar-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  font-size: 1.02rem;
-  line-height: 1.58;
 }
 
-/* 键盘弹起：收紧固定 chrome，把高度让给列表。色点行保持可见——它是筛选
- * 的一部分，键盘态藏掉会让用户以为颜色筛选消失了。 */
+/* 输入时将关闭按钮并入搜索行，横屏留出结果列表。 */
+html[data-keyboard] .lightink-reader-sidebar.is-touch-sheet {
+  padding-bottom: 0;
+}
+
 html[data-keyboard] .lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-header {
-  padding: 0.4rem 0.75rem 0.35rem;
+  position: absolute;
+  top: calc(0.35rem + var(--lightink-safe-top, 0px) + 3px);
+  left: calc(var(--panel-space) - 8px);
+  z-index: 1;
+  padding: 0;
+}
+
+html[data-keyboard] .lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-close {
+  margin: 0;
+  font-size: 0;
+}
+
+html[data-keyboard] .lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-close svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+html[data-keyboard] .lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-header > :not(.lightink-reader-sidebar-close),
+html[data-keyboard] .lightink-reader-sidebar.is-touch-sheet .lightink-reader-sheet-handle {
+  display: none;
 }
 
 html[data-keyboard] .lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-search-stack {
-  gap: 0.3rem;
-  padding: 0.3rem 0.65rem 0.35rem;
+  gap: 4px;
+  padding-block: 2px;
 }
 
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-close,
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-note-search-input,
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-item,
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-jump,
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-edit,
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-remove {
-  min-height: 44px;
+html[data-keyboard] .lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-search-pill {
+  margin-left: 46px;
+}
+
+html[data-keyboard] .lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-search-scope {
+  gap: 0;
+}
+
+html[data-keyboard] .lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-list {
+  min-height: 6rem;
+}
+
+@container notebook (min-width: 600px) {
+  html[data-keyboard] .lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-search-scope {
+    flex-direction: row;
+    gap: 8px;
+  }
+
+  html[data-keyboard] .lightink-reader-sidebar-search-scope-list {
+    flex: 1;
+  }
+
+  html[data-keyboard] .lightink-reader-sidebar-search-scope-option {
+    padding-inline: 3px;
+  }
+
+  html[data-keyboard] .lightink-reader-sidebar-search-scope-colors {
+    gap: 0;
+  }
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-item:active {
+  background: color-mix(in srgb, var(--lightink-accent) 14%, transparent);
+  transition: background-color 100ms ease;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-close:active,
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-output-options:active,
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-search-clear:active,
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-actions button:active {
+  background: color-mix(in srgb, var(--lightink-accent) 14%, transparent);
+  transition: background-color 100ms ease;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-item:not(.is-current):hover:not(:active) {
+  background: transparent;
+}
+
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-close:hover:not(:active),
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-output-options:hover:not(:active),
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-search-clear:hover:not(:active),
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-actions button:hover:not(:active) {
+  background: transparent;
+  color: var(--lightink-muted);
+}
+
+:is(html[data-android], html[data-touch-primary])
+  .lightink-reader-sidebar-color-filter:not([data-color='all']):not([aria-pressed='true']):hover:not(:active)::before {
+  outline: none;
+}
+
+@media (pointer: coarse) {
+  .lightink-reader-sidebar {
+    --panel-target: 44px;
+  }
+
+  .lightink-reader-sidebar-item,
+  .lightink-reader-sidebar-note-search-input,
+  .lightink-reader-sidebar-close {
+    min-height: 44px;
+  }
+
+  .lightink-reader-sidebar-close {
+    min-width: 44px;
+  }
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-close {
   min-width: 44px;
+  min-height: 44px;
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-note-search-input {
   font-size: 16px;
+  min-height: 44px;
+  box-sizing: border-box;
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-search-pill {
   min-height: 44px;
 }
 
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-color-filter:not([data-color='all']) {
-  width: 1.25rem;
-  height: 1.25rem;
+.lightink-reader-sidebar.is-touch-sheet .lightink-reader-sidebar-search-scope-option {
+  min-height: 44px;
 }
 
-/* ===== 触屏按压反馈（T1）：标注面板控件族洗色 ===== */
-
-/* 标注/命中列表项按压洗色（卡片圆角/阴影两态一致）。
-   命中行是连续结果流，按压只需更轻的墨色洗（后写覆盖，同权重）。 */
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-item:active {
-  background: color-mix(in srgb, var(--lightink-accent) 14%, transparent);
-  transition: background-color 100ms ease;
-}
-
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-hit:active {
-  background: color-mix(in srgb, var(--lightink-fg) 6%, transparent);
-}
-
-/* 头部/行操作按钮与筛选 chips 按压洗色。 */
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-close:active,
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-export:active,
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-search-scope-option:active,
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-jump:active,
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-edit:active,
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-remove:active {
-  background: color-mix(in srgb, var(--lightink-accent) 14%, transparent);
-  transition: background-color 100ms ease;
-}
-
-:is(html[data-android], html[data-touch-primary])
-  .lightink-reader-sidebar.is-searching
-  .lightink-reader-sidebar-search-scope-option:active {
-  background: transparent;
-}
-
-/* 颜色圆点筛选按压反馈：轻微缩放（圆点几何两态一致；底色仍由内联 style 提供）。 */
-:is(html[data-android], html[data-touch-primary])
-  .lightink-reader-sidebar-color-filter:not([data-color='all']):active {
-  transform: scale(0.9);
-}
-
-/* ===== 触屏 hover 驻留中和（T1-A2）：标注面板控件族 ===== */
-
-/* 列表项 hover 高亮（边框 + 阴影）中和：恢复基础边框/阴影（当前命中项保持 is-current 高亮）。 */
-:is(html[data-android], html[data-touch-primary])
-  .lightink-reader-sidebar-item:not(.is-current):hover:not(:active) {
-  border-color: color-mix(in srgb, var(--lightink-border) 70%, transparent);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
-}
-
-/* 命中行没有卡片壳：边框/阴影/底色全部回到透明（发丝分隔由 ::after 提供）。 */
-:is(html[data-android], html[data-touch-primary])
-  .lightink-reader-sidebar-hit:not(.is-current):hover:not(:active) {
-  border-color: transparent;
-  box-shadow: none;
-  background: transparent;
-}
-
-:is(html[data-android], html[data-touch-primary])
-  .lightink-reader-sidebar-hit.is-current:hover:not(:active) {
-  background: color-mix(in srgb, var(--lightink-fg) 4.5%, transparent);
-  box-shadow: none;
-}
-
-/* 头部按钮 hover 中和：恢复透明底与 muted 字色。 */
-:is(html[data-android], html[data-touch-primary])
-  .lightink-reader-sidebar-close:hover:not(:active),
-:is(html[data-android], html[data-touch-primary])
-  .lightink-reader-sidebar-export:hover:not(:active) {
-  background: transparent;
-  color: var(--lightink-muted);
-}
-
-/* 范围 chips hover 中和：未选回到 muted，当前项保持 accent 底。 */
-:is(html[data-android], html[data-touch-primary])
-  .lightink-reader-sidebar-search-scope-option:not(
-    .lightink-reader-sidebar-search-scope-option--active
-  ):hover:not(:active) {
-  color: var(--lightink-muted);
-  background: transparent;
-}
-
-/* 行操作按钮 hover 中和：恢复透明底与 muted 字色（remove 保持 danger 字色）。 */
-:is(html[data-android], html[data-touch-primary])
-  .lightink-reader-sidebar-jump:hover:not(:active),
-:is(html[data-android], html[data-touch-primary])
-  .lightink-reader-sidebar-edit:hover:not(:active) {
-  background: transparent;
-  color: var(--lightink-muted);
-}
-
-:is(html[data-android], html[data-touch-primary])
-  .lightink-reader-sidebar-remove:hover:not(:active) {
-  background: transparent;
-}
-
-/* 颜色圆点 hover 放大中和：恢复未缩放基础态（激活圆点保持 accent 环的 scale(1.1)）。 */
-:is(html[data-android], html[data-touch-primary])
-  .lightink-reader-sidebar-color-filter:not([data-color='all']):not(
-    .lightink-reader-sidebar-filter--active
-  ):hover:not(:active) {
-  transform: none;
-}
-
-/* 窄屏触控壳：查询字段 ≥44，范围 chips 紧凑一排，清空不撑破字段。 */
 @media (max-width: 760px) {
-  :is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-search-clear {
-    width: 1.75rem;
-    height: 1.75rem;
-    min-width: 1.75rem;
-    min-height: 1.75rem;
-  }
-
-  :is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar-search-scope-option {
+  .lightink-reader-sidebar-search-scope-option {
     min-height: 36px;
-    font-size: 0.75rem;
-    font-weight: 500;
-    padding: 0 0.2rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(html[data-android], html[data-touch-primary]) .lightink-reader-sidebar.is-touch-sheet {
+    transition: none;
   }
 }

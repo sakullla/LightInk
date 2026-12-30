@@ -206,6 +206,47 @@ describe('openAiConfigWizard preset step', () => {
     expect(field('wizardBaseUrl').value).toBe('https://relay.example/v1');
   });
 
+  it('uses the official base URL for an empty snapshot without overwriting early edits', async () => {
+    const commands = fakeCommands({ getConfig: { baseUrl: '', model: 'saved' } });
+    openWizard(commands);
+    expect(wizardButton('lightink-ai-wizard-next').disabled).toBe(true);
+    field('wizardModel').value = 'entered';
+    field('wizardModel').dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+    expect(field('wizardModel').value).toBe('entered');
+    expect(field('wizardBaseUrl').value).toBe('https://api.openai.com/v1');
+    expect(wizardButton('lightink-ai-wizard-next').disabled).toBe(false);
+  });
+
+  it('keeps IME input on the current step and remasks the key before going back', async () => {
+    openWizard(fakeCommands());
+    await flush();
+    const model = field('wizardModel');
+    model.value = 'example';
+    const send = (key: string, isComposing = false): void => {
+      model.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing, bubbles: true }));
+    };
+    send('Enter', true);
+    send('Escape', true);
+    expect(pane('preset').hidden).toBe(false);
+    send('Enter');
+    const key = field('wizardApiKey') as HTMLInputElement;
+    wizardButton('lightink-ai-wizard-next').click();
+    expect(document.activeElement).toBe(key);
+    expect(key.getAttribute('aria-invalid')).toBe('true');
+    key.value = 'temporary-key';
+    key.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(wizardStatus().hidden).toBe(true);
+    wizardButton('lightink-ai-wizard-key-reveal').click();
+    expect(key.type).toBe('text');
+    wizardButton('lightink-ai-wizard-next').click();
+    expect(document.activeElement).toBe(wizardButton('lightink-ai-wizard-test'));
+    expect(pane('test').textContent).not.toContain(key.value);
+    wizardButton('lightink-ai-wizard-back').click();
+    expect(key.type).toBe('password');
+    expect(key.value).toBe('temporary-key');
+  });
+
   it('blocks Next with a localized notice until base URL and model are filled', async () => {
     const commands = fakeCommands();
     openWizard(commands);
@@ -435,6 +476,26 @@ describe('openAiConfigWizard save and cancel', () => {
     expect(events).toEqual([]);
     expect(document.querySelector('.lightink-ai-wizard-overlay')).toBeNull();
     document.removeEventListener(READER_AI_CONFIGURED_EVENT, listener);
+  });
+
+  it('clears a temporary key even if Escape arrived before the keychain write completed', async () => {
+    let finish!: () => void;
+    const commands = fakeCommands();
+    commands.calls.storeKey.mockImplementationOnce(() => new Promise<void>((resolve) => {
+      finish = resolve;
+    }));
+    const wizard = openWizard(commands);
+    await flush();
+    await walkToTest('temporary');
+    wizardButton('lightink-ai-wizard-test').click();
+    expect(wizardButton('lightink-ai-wizard-back').disabled).toBe(true);
+    wizard.cancel();
+    finish();
+    await flush();
+    expect(commands.calls.forgetKey).toHaveBeenCalledTimes(1);
+    expect(commands.calls.testConnection).not.toHaveBeenCalled();
+    expect(commands.calls.saveConfig).not.toHaveBeenCalled();
+    expect(document.querySelector('.lightink-ai-wizard-overlay')).toBeNull();
   });
 
   it('cancel after a successful test restores the snapshot and forgets the test-only key', async () => {

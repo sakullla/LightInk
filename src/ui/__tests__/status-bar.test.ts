@@ -403,6 +403,7 @@ describe('Markdown 状态栏进阶反馈（选区统计 / 阅读时长 / 模式�
     }));
     expect(childByClass(root, 'lightink-status-mode').hidden).toBe(false);
     expect(childByClass(root, 'lightink-status-mode').textContent).toBe('所见');
+    expect(childByClass(root, 'lightink-status-brief').textContent).toBe('字数 5');
     expect(childByClass(root, 'lightink-status-counts').textContent).toBe(
       '字数 5 · 字符 9 · 约 1 分钟',
     );
@@ -416,6 +417,7 @@ describe('Markdown 状态栏进阶反馈（选区统计 / 阅读时长 / 模式�
       editorMode: 'source',
     }));
     expect(childByClass(root, 'lightink-status-mode').textContent).toBe('源码');
+    expect(childByClass(root, 'lightink-status-brief').textContent).toBe('已选 2 / 5');
     expect(childByClass(root, 'lightink-status-counts').textContent).toBe(
       '已选 2 / 5 · 字符 2 / 9',
     );

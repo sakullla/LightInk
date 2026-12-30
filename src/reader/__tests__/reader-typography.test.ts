@@ -11,10 +11,11 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_FONT_SCALE, FONT_SCALE_STORAGE_KEY, FONT_SCALE_STEPS } from '../../ui/font-scale.js';
+import { FONT_SCALE_STORAGE_KEY, FONT_SCALE_STEPS } from '../../ui/font-scale.js';
 import { readerFlowColumnLayout } from '../reader-layout.js';
 import {
   DEFAULT_READER_TYPOGRAPHY,
+  DEFAULT_READER_FONT_SCALE,
   READER_FONT_FAMILY_PRESETS,
   READER_QUICK_SIZE_STEPS,
   READER_TYPOGRAPHY_STORAGE_KEY,
@@ -22,6 +23,9 @@ import {
   loadReaderTypography,
   nextReaderFontScaleStep,
   parseReaderTypography,
+  readerFontScaleSteps,
+  readerFontSizeLabel,
+  readerTypographyFontSizePx,
   readerQuickSizeLabelPx,
   resolveReaderFontFamily,
   saveReaderTypography,
@@ -48,7 +52,8 @@ function memoryStorage(initial: Record<string, string> = {}): {
 describe('DEFAULT_READER_TYPOGRAPHY', () => {
   it('keeps the current flow font, a font-scale step, readable line-height, and 22rem measure', () => {
     expect(DEFAULT_READER_TYPOGRAPHY.fontFamily).toBe('var(--lightink-font-body)');
-    expect(DEFAULT_READER_TYPOGRAPHY.fontScaleStep).toBe(DEFAULT_FONT_SCALE);
+    expect(DEFAULT_READER_TYPOGRAPHY.fontScaleStep).toBe(DEFAULT_READER_FONT_SCALE);
+    expect(readerTypographyFontSizePx(DEFAULT_READER_TYPOGRAPHY)).toBe(18);
     expect(FONT_SCALE_STEPS).toContain(DEFAULT_READER_TYPOGRAPHY.fontScaleStep);
     expect(DEFAULT_READER_TYPOGRAPHY.lineHeight).toBe(1.8);
     expect(DEFAULT_READER_TYPOGRAPHY.lineHeight).toBeGreaterThanOrEqual(1.5);
@@ -162,13 +167,16 @@ describe('resolveReaderFontFamily', () => {
 });
 
 describe('stepReaderFontScale', () => {
-  it('steps along FONT_SCALE_STEPS and clamps at the ends without writing the editor key', () => {
+  it('steps in whole pixels through common sizes and clamps at the ends without writing the editor key', () => {
     const { store, storage } = memoryStorage();
-    expect(stepReaderFontScale(1, 1)).toBe(1.125);
-    expect(stepReaderFontScale(1.1, -1)).toBe(1);
-    expect(nextReaderFontScaleStep(1, 'in')).toBe(1.125);
-    expect(nextReaderFontScaleStep(1.25, 'out')).toBe(1.125);
-    expect(nextReaderFontScaleStep(1.25, 'reset')).toBe(DEFAULT_FONT_SCALE);
+    expect(readerFontScaleSteps().slice(0, 7).map(readerFontSizeLabel))
+      .toEqual(['14px', '15px', '16px', '17px', '18px', '19px', '20px']);
+    expect(stepReaderFontScale(0.925, 1)).toBe(1);
+    expect(stepReaderFontScale(1, 1)).toBe(1.0625);
+    expect(stepReaderFontScale(1.1, -1)).toBe(1.0625);
+    expect(nextReaderFontScaleStep(1, 'in')).toBe(1.0625);
+    expect(nextReaderFontScaleStep(1.25, 'out')).toBe(1.1875);
+    expect(nextReaderFontScaleStep(1.25, 'reset')).toBe(DEFAULT_READER_FONT_SCALE);
     expect(stepReaderFontScale(FONT_SCALE_STEPS[0]!, -1)).toBe(FONT_SCALE_STEPS[0]);
     expect(stepReaderFontScale(FONT_SCALE_STEPS[FONT_SCALE_STEPS.length - 1]!, 1)).toBe(
       FONT_SCALE_STEPS[FONT_SCALE_STEPS.length - 1],
@@ -192,7 +200,7 @@ describe('quick size tiers (ui-redesign §3.5)', () => {
     expect(snapReaderFontScale(1.0625)).toBe(1.0625);
     expect(snapReaderFontScale(1.1)).toBe(1.125);
     expect(snapReaderFontScale(0.95)).toBe(0.9375);
-    expect(snapReaderFontScale(Number.NaN)).toBe(DEFAULT_FONT_SCALE);
+    expect(snapReaderFontScale(Number.NaN)).toBe(DEFAULT_READER_FONT_SCALE);
     const { storage } = memoryStorage();
     const next = saveReaderTypography(storage, { fontScaleStep: 1.0625 });
     expect(next.fontScaleStep).toBe(1.0625);

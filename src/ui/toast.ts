@@ -3,7 +3,7 @@
  *
  * 首次调用懒挂载单例容器：`role=status` + `aria-live=polite`，屏幕角落
  * 堆叠，不 inert、不抢焦点、z-index 低于模态。自动消失（纸墨工作室 §3.20：
- * error 12s / 其它 5s）+ 手动关闭；悬停或键盘聚焦（读「技术详情」）时暂停
+ * error 12s / 其它 5s）+ 手动关闭；悬停、键盘聚焦或展开「技术详情」时暂停
  * 计时，离开按剩余时长恢复；消失先播出场淡出动画再移除节点。同屏最多
  * {@link TOAST_MAX_VISIBLE} 条，超出丢弃最旧。可选 detail 渲染为 `<details>`
  * 「技术详情」+ 一键复制按钮，原始错误信息永不作主文案。
@@ -43,12 +43,11 @@ export interface ToastOptions {
   readonly action?: ToastAction;
 }
 
-let region: HTMLElement | null = null;
 /** toast 元素 → 定时清理句柄；丢弃最旧条目时同步清掉它的计时器。 */
 const dismissers = new WeakMap<HTMLElement, () => void>();
 
 function connectedRegion(doc: Document): HTMLElement | null {
-  return region !== null && region.isConnected && region.ownerDocument === doc ? region : null;
+  return doc.querySelector<HTMLElement>('.lightink-toast-region');
 }
 
 function syncRegionSurfaceTheme(node: HTMLElement, doc: Document): void {
@@ -68,14 +67,25 @@ function ensureRegion(doc: Document): HTMLElement {
     syncRegionSurfaceTheme(existing, doc);
     return existing;
   }
-  region = null;
   const node = doc.createElement('div');
   node.className = 'lightink-toast-region';
   node.setAttribute('role', 'status');
   node.setAttribute('aria-live', 'polite');
   syncRegionSurfaceTheme(node, doc);
   doc.body.appendChild(node);
-  region = node;
+  if (typeof ResizeObserver !== 'undefined') {
+    const resize = new ResizeObserver(() => {
+      if (!node.isConnected) {
+        resize.disconnect();
+        return;
+      }
+      if (node.scrollHeight <= node.clientHeight) return;
+      const active = node.contains(doc.activeElement) ? doc.activeElement : null;
+      const current = (active ?? node.querySelector('details[open]'))?.closest('.lightink-toast');
+      (current ?? node.lastElementChild)?.scrollIntoView({ block: 'nearest' });
+    });
+    resize.observe(node);
+  }
   return node;
 }
 
@@ -137,7 +147,12 @@ export function showToast(
     summary.textContent = translate(locale, 'toast.details');
     const body = doc.createElement('pre');
     body.textContent = detail;
+    body.tabIndex = 0;
     details.append(summary, body);
+    details.addEventListener('toggle', () => {
+      hold('details', details.open);
+      if (details.open) toast.scrollIntoView?.({ block: 'nearest' });
+    });
     toast.append(details);
     // §3.20：一键复制技术详情（8s 内读不完长堆栈，拷出来看）。
     const copy = doc.createElement('button');
@@ -151,6 +166,7 @@ export function showToast(
         const label = translate(locale, ok ? 'toast.copied' : 'toast.copyFailed');
         copy.dataset.copyState = ok ? 'done' : 'failed';
         copy.textContent = label;
+        copy.setAttribute('aria-label', label);
       });
     });
     toast.append(copy);
@@ -180,15 +196,20 @@ export function showToast(
   let startedAt = Date.now();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let exiting = false;
+  let returnFocus: HTMLElement | null = null;
+  const held = new Set<'hover' | 'focus' | 'details'>();
   let exitTimer: ReturnType<typeof setTimeout> | null = null;
 
   const finishRemoval = (): void => {
+    if (timer !== null) clearTimeout(timer);
     if (exitTimer !== null) {
       clearTimeout(exitTimer);
       exitTimer = null;
     }
+    const focused = toast.contains(doc.activeElement);
     toast.remove();
     dismissers.delete(toast);
+    if (focused && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
   };
 
   const dismiss = (): void => {
@@ -196,11 +217,7 @@ export function showToast(
       clearTimeout(timer);
       timer = null;
     }
-    if (exiting) {
-      // 二次 dismiss（超量丢弃命中正在淡出的条目）：立即让位，不再等动画。
-      finishRemoval();
-      return;
-    }
+    if (exiting) return;
     exiting = true;
     // 对称出场：先播淡出动画，animationend 后再移除节点。
     toast.classList.add('lightink-toast-out');
@@ -210,21 +227,24 @@ export function showToast(
     exitTimer = setTimeout(finishRemoval, TOAST_EXIT_MS);
   };
 
-  const pause = (): void => {
-    if (timer === null || exiting) return;
-    clearTimeout(timer);
-    timer = null;
-    remaining = Math.max(0, remaining - (Date.now() - startedAt));
-  };
-  const resume = (): void => {
-    if (timer !== null || exiting) return;
-    startedAt = Date.now();
-    timer = setTimeout(dismiss, remaining);
-  };
+  // Hover, focus and an expanded disclosure can overlap. Resume only when
+  // the last reason ends, preserving the time that was left on entry.
+  function hold(reason: 'hover' | 'focus' | 'details', active: boolean): void {
+    if (exiting) return;
+    if (active) held.add(reason);
+    else held.delete(reason);
+    if (held.size && timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+      remaining = Math.max(0, remaining - (Date.now() - startedAt));
+    } else if (!held.size && timer === null) {
+      startedAt = Date.now();
+      timer = setTimeout(dismiss, remaining);
+    }
+  }
 
-  startedAt = Date.now();
   timer = setTimeout(dismiss, remaining);
-  dismissers.set(toast, dismiss);
+  dismissers.set(toast, finishRemoval);
   if (actionBtn !== null && actionSpec !== null) {
     let actionTriggered = false;
     actionBtn.addEventListener('click', () => {
@@ -239,16 +259,41 @@ export function showToast(
     });
   }
   close.addEventListener('click', dismiss);
-  toast.addEventListener('pointerenter', pause);
-  toast.addEventListener('pointerleave', resume);
-  toast.addEventListener('focusin', pause);
-  toast.addEventListener('focusout', resume);
+  toast.addEventListener('pointerenter', (event) => {
+    if (event.pointerType !== 'touch') hold('hover', true);
+  });
+  toast.addEventListener('pointerleave', () => hold('hover', false));
+  toast.addEventListener('pointercancel', () => hold('hover', false));
+  toast.addEventListener('focusin', (event) => {
+    const previous = event.relatedTarget;
+    if (previous instanceof HTMLElement && !toast.contains(previous)) returnFocus = previous;
+    hold('focus', true);
+  });
+  toast.addEventListener('focusout', (event) => {
+    if (event.relatedTarget instanceof Node && toast.contains(event.relatedTarget)) return;
+    hold('focus', false);
+  });
+  toast.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const expanded = toast.querySelector<HTMLDetailsElement>('details[open]');
+    if (expanded) {
+      expanded.open = false;
+      expanded.querySelector('summary')?.focus();
+    } else {
+      dismiss();
+    }
+  });
 
   while (container.childElementCount > TOAST_MAX_VISIBLE) {
-    const oldest = container.firstElementChild;
+    const oldest = Array.from(container.children).find((child) =>
+      child !== toast && !child.contains(doc.activeElement) && !child.querySelector('details[open]'),
+    ) ?? container.firstElementChild;
     if (oldest === null) break;
     const dismissOldest = dismissers.get(oldest as HTMLElement);
     if (dismissOldest !== undefined) dismissOldest();
     else oldest.remove();
   }
+  if (!container.contains(doc.activeElement)) container.scrollTop = container.scrollHeight;
 }

@@ -19,7 +19,11 @@
   border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-panel, 12px);
   box-shadow: var(--lightink-shadow);
-  margin-block: var(--lightink-space-5, 24px) var(--lightink-space-6, 32px);
+  margin-block: 24px 32px;
+}
+
+.is-workspace-editor .lightink-tab-host.is-paper-card:not(.lightink-tab-host--reader) {
+  min-height: calc(100% - 56px);
 }
 
 /*
@@ -87,31 +91,37 @@
   background: color-mix(in srgb, var(--lightink-code-bg) 42%, var(--lightink-bg-sunken));
 }
 
-/* ---------------------------------------------------------------------------
- * 3. 查找面板钉版心右上、不压正文首行（§3.10）。
- * 面板挂在 #lightink-main（非滚动），左右位置由 find-replace.ts 按活动版心
- * 实测钉到版心右上（inline right/top）；这里的 :has() 在面板打开时给版心
- * 让出头部空间，首行永不被浮层盖住（VS Code 式「占一行」语义）。
- * ------------------------------------------------------------------------- */
+/* The first line must clear the panel before the match is measured. */
 #lightink-main:has(.lightink-find-panel.is-open)
   #lightink-editor-area
   .lightink-tab-host:not(.lightink-tab-host--reader) {
-  /* 版心原 page-pad-y 顶部留白 + 面板占位（单行面板 ~44px + 呼吸）。 */
-  padding-top: calc(var(--lightink-page-pad-y, 24px) + 58px);
-  transition: padding-top var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard);
-}
+    padding-top: calc(var(--lightink-page-pad-y, 24px) + 58px);
+  }
 
-#lightink-main:has(.lightink-find-panel.is-open.is-replace-open)
+#lightink-main:has(.lightink-find-panel.is-replace-open.is-open)
   #lightink-editor-area
   .lightink-tab-host:not(.lightink-tab-host--reader) {
-  /* 展开替换行时再让出一行高度，避免双行面板遮挡正文首行。 */
-  padding-top: calc(var(--lightink-page-pad-y, 24px) + 92px);
+    padding-top: calc(var(--lightink-page-pad-y, 24px) + 100px);
+  }
+
+.lightink-source-highlight ::highlight(lightink-source-match) {
+  background-color: var(--lightink-accent);
+  color: var(--lightink-accent-contrast);
 }
 
-/* 面板自身：贴纸卡语言（find-replace.ts 钉位后仍是 elevated 浮层，仅补令牌细节）。 */
-#lightink-main .lightink-find-panel {
-  border-radius: var(--lightink-radius-panel, 12px);
+/* Reveal only the hit inside a collapsed section or rendered diagram. The
+   user's folding and preview preferences stay intact when the query clears. */
+.lightink-tab-host .lightink-folded-region:has(.lightink-find-match-current) {
+  display: revert !important;
 }
+
+.lightink-tab-host .lightink-code-block:is([data-mermaid='rendered'], [data-math-fence='rendered'], .lightink-mermaid-source, .lightink-math-source) > pre:has(.lightink-find-match-current) {
+  display: block !important;
+  border: 1px solid var(--lightink-border);
+  border-radius: 8px;
+  background: var(--lightink-code-bg);
+}
+
 
 /* ---------------------------------------------------------------------------
  * 4. 划选格式条（§3.10 行为联动）：active 态 accent-soft 底（data-active 由
@@ -136,38 +146,111 @@ body .lightink-keyboard-format-bar .lightink-keyboard-format-bar__btn[data-activ
   color: var(--lightink-fg-strong, var(--lightink-fg));
 }
 
-/* ---------------------------------------------------------------------------
- * 动效豁免（§1.6）：本文件新增的过渡全部在 prefers-reduced-motion 下降级。
- * ------------------------------------------------------------------------- */
-@media (prefers-reduced-motion: reduce) {
-  #lightink-main:has(.lightink-find-panel.is-open)
-    #lightink-editor-area
-    .lightink-tab-host:not(.lightink-tab-host--reader) {
-    transition: none;
+/* A full-height writing column. Keep the user's type scale and theme above the compact floor. */
+.is-workspace-editor #lightink-editor-area[data-surface='markdown'] {
+  container: writing / inline-size;
+  min-width: 0;
+  scroll-padding-block: 20px 36px;
+}
+
+.is-workspace-editor .lightink-tab-host:not(.lightink-tab-host--reader) {
+  --lightink-line-height-body: 1.82;
+  --lightink-gap-paragraph: 0.47;
+  --lightink-gap-heading-major: 1.25;
+  --lightink-gap-block: 0.65;
+  --lightink-heading-line-height: 1.4;
+  --lightink-heading-line-height-tight: 1.34;
+  --lightink-letter-spacing-body: 0.012em;
+  max-width: min(94%, max(52rem, var(--lightink-measure)));
+  min-height: 100%;
+  padding: 44px clamp(28px, 6cqi, 56px) clamp(64px, 12vh, 128px);
+}
+
+html[data-display='compact'] .is-workspace-editor .lightink-tab-host:not(.lightink-tab-host--reader) {
+  --lightink-font-size: 16px;
+  --lightink-font-size-code: 14px;
+}
+
+.is-workspace-editor .lightink-tab-host .ProseMirror {
+  min-height: clamp(64px, 100dvh - 290px, 75dvh);
+}
+
+.is-workspace-editor .lightink-tab-host .ProseMirror :is(h1, h2, h3, h4, h5, h6) {
+  scroll-margin-top: 12px;
+  text-wrap: pretty;
+}
+
+.is-workspace-editor .lightink-tab-host .ProseMirror h1 {
+  font-size: 1.95em;
+  letter-spacing: -0.024em;
+  margin-bottom: 0.72em;
+}
+
+.is-workspace-editor .lightink-tab-host .ProseMirror h2 {
+  font-size: 1.45em;
+  letter-spacing: -0.012em;
+  line-height: 1.45;
+  margin-bottom: 0.5em;
+}
+
+.is-workspace-editor .lightink-tab-host .ProseMirror h3 {
+  font-size: 1.25em;
+}
+
+.is-workspace-editor .lightink-tab-host .ProseMirror h4 {
+  font-size: 1.13em;
+}
+
+.is-workspace-editor .lightink-tab-host .ProseMirror h5 {
+  font-size: 1.06em;
+}
+
+.is-workspace-editor .lightink-tab-host .ProseMirror ul:has(> li[data-item-type='task']):not(:has(> li:not([data-item-type='task']))) {
+  padding-inline-start: 0.4em;
+}
+
+.is-workspace-editor .lightink-tab-host .ProseMirror th {
+  background: color-mix(in srgb, var(--lightink-accent) 5%, var(--lightink-bg));
+  color: var(--lightink-accent);
+  font-weight: 600;
+}
+
+.is-workspace-editor .lightink-tab-host .ProseMirror td {
+  background: transparent;
+}
+
+.is-workspace-editor .lightink-tab-host .ProseMirror .tableWrapper {
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+@container writing (max-width: 720px) {
+  .is-workspace-editor .lightink-tab-host:not(.lightink-tab-host--reader) {
+    padding: 28px max(24px, 6cqi) 64px;
+    max-width: 100%;
+  }
+
+  .is-workspace-editor .lightink-tab-host .ProseMirror h1 {
+    font-size: 1.7em;
+  }
+
+  .is-workspace-editor .lightink-tab-host .ProseMirror h2 {
+    font-size: 1.32em;
+  }
+
+  .is-workspace-editor .lightink-tab-host .ProseMirror h3 {
+    font-size: 1.18em;
+  }
+
+  .is-workspace-editor .lightink-tab-host .ProseMirror :is(th, td) {
+    padding: 7px 10px;
   }
 }
-
-/* ---------------------------------------------------------------------------
- * Paperlight v4（2026-10 UI/UX 重做）：编辑工作台
- * 纸页更明确地浮在桌面上：更柔的圆角、更大的呼吸、极轻的纸纹；
- * 顶栏/标签/状态栏由 theme.css 的同批覆盖负责。
- * ------------------------------------------------------------------------- */
-.lightink-tab-host.is-paper-card {
-  position: relative;
-  border-color: color-mix(in srgb, var(--lightink-border) 82%, transparent);
-  border-radius: 18px;
-  margin-block: 28px 40px;
-  padding: 42px 48px 64px;
-  background-color: var(--lightink-bg-elevated);
-  background-image: none;
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--lightink-fg) 5%, transparent),
-    0 18px 40px -28px color-mix(in srgb, var(--lightink-fg) 28%, transparent);
-}
-
-/* 版心正文与页面左缘保持舒适距离；纸卡本身已提供边距。 */
-.lightink-tab-host.is-paper-card > :first-child {
-  margin-top: 0;
+@media (max-height: 490px) {
+  .is-workspace-editor .lightink-tab-host:not(.lightink-tab-host--reader) {
+    padding-block: 20px 42px;
+    --lightink-gap-heading-major: 0.9;
+  }
 }
 
 /* 代码块：纸上贴着一张更深的纸，顶栏留出语言与复制。 */
@@ -186,71 +269,6 @@ body .lightink-keyboard-format-bar .lightink-keyboard-format-bar__btn[data-activ
   scrollbar-width: thin;
 }
 
-/* 查找面板：浮在版心右上的玻璃纸片。 */
-#lightink-main .lightink-find-panel {
-  border-color: color-mix(in srgb, var(--lightink-border) 82%, transparent);
-  background: color-mix(in srgb, var(--lightink-bg-elevated) 94%, transparent);
-  box-shadow: var(--lightink-shadow-pop);
-  backdrop-filter: blur(20px) saturate(1.1);
-}
-
-/* 纸卡模式下，查找面板随纸卡上边距（28px）自然下移落入纸面右上角，避免跨压纸卡顶边。 */
-#lightink-main:has(#lightink-editor-area .lightink-tab-host.is-paper-card:not(.lightink-tab-host--reader))
-  .lightink-find-panel {
-  margin-top: 24px;
-}
-
-#lightink-main .lightink-find-input {
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--lightink-bg-sunken) 40%, transparent);
-}
-
-/* 斜杠菜单与格式条同纸片语言。 */
-.lightink-slash-menu {
-  min-width: 224px;
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--lightink-bg-elevated) 96%, transparent);
-  box-shadow: var(--lightink-shadow-pop);
-  backdrop-filter: blur(20px);
-}
-
-.lightink-slash-menu__item {
-  border-radius: 8px;
-}
-
-/* 斜杠菜单项左侧语义徽标：纯 CSS 伪元素，不改变 textContent 或行高契约。 */
-.lightink-slash-menu__item[data-slash-id]::before {
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 20px;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--lightink-bg-sunken) 75%, var(--lightink-bg-elevated));
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 72%, transparent);
-  color: var(--lightink-muted);
-  font-family: var(--lightink-font-mono);
-  font-size: 10.5px;
-  font-weight: 650;
-  line-height: 1;
-}
-
-.lightink-slash-menu__item--active[data-slash-id]::before,
-.lightink-slash-menu__item[data-slash-id]:hover::before {
-  background: color-mix(in srgb, var(--lightink-accent) 14%, var(--lightink-bg-elevated));
-  border-color: color-mix(in srgb, var(--lightink-accent) 32%, transparent);
-  color: var(--lightink-accent);
-}
-
-.lightink-slash-menu__item[data-slash-id='heading']::before { content: 'H'; }
-.lightink-slash-menu__item[data-slash-id='list']::before { content: '•'; font-size: 13px; }
-.lightink-slash-menu__item[data-slash-id='task-list']::before { content: '✓'; }
-.lightink-slash-menu__item[data-slash-id='table']::before { content: '⊞'; font-size: 12px; }
-.lightink-slash-menu__item[data-slash-id='code']::before { content: '<>'; font-size: 9.5px; letter-spacing: -0.04em; }
-.lightink-slash-menu__item[data-slash-id='formula']::before { content: '∑'; }
-.lightink-slash-menu__item[data-slash-id='flowchart']::before { content: '◇'; }
-.lightink-slash-menu__item[data-slash-id='image']::before { content: '▣'; }
-.lightink-slash-menu__item[data-slash-id='link']::before { content: '↗'; }
 .lightink-tab-host .ProseMirror :is(h1, h2, h3, h4) {
   scroll-margin-top: 72px;
   text-wrap: balance;
@@ -259,11 +277,6 @@ body .lightink-keyboard-format-bar .lightink-keyboard-format-bar__btn[data-activ
 .lightink-tab-host .ProseMirror p,
 .lightink-tab-host .ProseMirror li {
   text-wrap: pretty;
-}
-
-.lightink-tab-host .ProseMirror h1 {
-  padding-bottom: 0.32em;
-  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 62%, transparent);
 }
 
 .lightink-tab-host .ProseMirror[contenteditable='false'] {
@@ -452,10 +465,11 @@ body .lightink-keyboard-format-bar .lightink-keyboard-format-bar__btn[data-activ
 }
 
 .lightink-tab-host[role='tabpanel'] blockquote {
-  padding: 0.5em 1.1em;
-  border-left: 3px solid color-mix(in srgb, var(--lightink-accent) 62%, var(--lightink-border));
-  border-radius: 0 10px 10px 0;
-  background: color-mix(in srgb, var(--lightink-accent-soft) 36%, var(--lightink-bg-sunken));
+  padding: 0.38em 1em;
+  color: color-mix(in srgb, var(--lightink-fg) 73%, var(--lightink-muted));
+  border-left: 3px solid var(--lightink-accent);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--lightink-accent) 4%, transparent);
 }
 
 .lightink-tab-host[role='tabpanel'] .lightink-frontmatter > summary {
@@ -489,402 +503,6 @@ body .lightink-keyboard-format-bar .lightink-keyboard-format-bar__btn[data-activ
   line-height: 1.35;
 }
 
-/* 上下文浮动表格操作条：与格式工具条同一玻璃纸片浮层语言。 */
-body .lightink-table-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px 4px;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 86%, transparent);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--lightink-bg-elevated) 96%, transparent);
-  box-shadow: var(--lightink-shadow-pop);
-  backdrop-filter: blur(18px);
-}
-
-body .lightink-table-toolbar__sep {
-  width: 1px;
-  height: 16px;
-  margin-inline: 2px;
-  background: color-mix(in srgb, var(--lightink-border) 82%, transparent);
-}
-
-body .lightink-table-tool {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--lightink-muted);
-  cursor: pointer;
-  transition:
-    background-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
-    color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard);
-}
-
-body .lightink-table-tool:hover {
-  background: var(--lightink-accent-soft);
-  color: var(--lightink-fg);
-}
-
-body .lightink-table-tool[data-active] {
-  background: var(--lightink-accent-soft);
-  color: var(--lightink-accent);
-}
-
-body .lightink-table-tool--danger:hover {
-  background: color-mix(in srgb, var(--lightink-danger) 14%, transparent);
-  color: var(--lightink-danger);
-}
-
-/* 查找面板内嵌「Aa」区分大小写开关。 */
-#lightink-main .lightink-find-case-btn {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 22px;
-  min-width: 24px;
-  margin-left: 4px;
-  padding: 0 5px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--lightink-muted);
-  font-family: var(--lightink-font-ui);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    background-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
-    border-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
-    color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard);
-}
-
-#lightink-main .lightink-find-case-btn:hover {
-  background: color-mix(in srgb, var(--lightink-fg) 7%, transparent);
-  color: var(--lightink-fg);
-}
-
-#lightink-main .lightink-find-case-btn.is-active {
-  background: var(--lightink-accent-soft);
-  border-color: color-mix(in srgb, var(--lightink-accent) 36%, transparent);
-  color: var(--lightink-accent);
-}
-
-/* 状态栏交互：脏态单击保存 + 所见/源码模式一键切换胶囊。 */
-.lightink-status-save[data-clickable='true'] {
-  padding: 1px 7px;
-  margin-left: -7px;
-  border-radius: var(--lightink-radius-pill, 999px);
-  cursor: pointer;
-  transition: background-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard);
-}
-
-.lightink-status-save[data-clickable='true']:hover {
-  background: color-mix(in srgb, var(--lightink-warning) 14%, transparent);
-}
-
-.lightink-status-details > .lightink-status-mode[hidden] {
-  display: none !important;
-}
-
-.lightink-status-details > .lightink-status-mode[hidden] + span::before {
-  content: none;
-  margin-right: 0;
-}
-
-.lightink-status-mode {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  height: 19px;
-  padding: 0 8px;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 78%, transparent);
-  border-radius: var(--lightink-radius-pill, 999px);
-  background: color-mix(in srgb, var(--lightink-bg-elevated) 65%, transparent);
-  color: var(--lightink-muted);
-  font-family: var(--lightink-font-ui);
-  font-size: 10.5px;
-  font-weight: 550;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    background-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
-    border-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
-    color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard);
-}
-
-.lightink-status-mode:hover {
-  border-color: var(--lightink-border-strong, var(--lightink-border));
-  background: var(--lightink-bg-elevated);
-  color: var(--lightink-fg);
-}
-
-.lightink-status-mode[data-editor-mode='source'] {
-  border-color: color-mix(in srgb, var(--lightink-accent) 38%, transparent);
-  background: var(--lightink-accent-soft);
-  color: var(--lightink-accent-ink, var(--lightink-accent));
-  font-weight: 650;
-}
-
-.lightink-status-counts[data-has-selection='true'] {
-  color: var(--lightink-accent-ink, var(--lightink-accent));
-  font-weight: 550;
-}
-
-/* 零标签编辑器空态引导卡。 */
-.lightink-editor-empty {
-  display: grid;
-  place-items: center;
-  min-height: 100%;
-  padding: 32px 20px;
-}
-
-.lightink-editor-empty[hidden] {
-  display: none !important;
-}
-
-.lightink-editor-empty__card {
-  width: min(420px, 100%);
-  padding: 28px 30px;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 82%, transparent);
-  border-radius: 16px;
-  background: var(--lightink-bg-elevated);
-  box-shadow: var(--lightink-shadow);
-  text-align: left;
-}
-
-.lightink-editor-empty__title {
-  margin: 0 0 6px;
-  color: var(--lightink-fg-strong, var(--lightink-fg));
-  font-size: 17px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-
-.lightink-editor-empty__hint {
-  margin: 0 0 18px;
-  color: var(--lightink-muted);
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-.lightink-editor-empty__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.lightink-editor-empty__btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 34px;
-  padding: 5px 14px;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 92%, transparent);
-  border-radius: 9px;
-  background: var(--lightink-bg);
-  color: var(--lightink-fg);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 550;
-  cursor: pointer;
-  transition:
-    background-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
-    border-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard);
-}
-
-.lightink-editor-empty__btn:hover {
-  border-color: var(--lightink-border-strong, var(--lightink-border));
-  background: var(--lightink-accent-soft);
-}
-
-.lightink-editor-empty__btn--primary {
-  border-color: transparent;
-  background: var(--lightink-accent);
-  color: var(--lightink-accent-contrast);
-}
-
-.lightink-editor-empty__btn--primary:hover {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--lightink-accent) 88%, var(--lightink-fg));
-  color: var(--lightink-accent-contrast);
-}
-
-.lightink-editor-empty__kbd {
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: color-mix(in srgb, currentColor 14%, transparent);
-  font-family: var(--lightink-font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  opacity: 0.88;
-}
-
-.lightink-editor-empty__recents {
-  margin-top: 20px;
-  padding-top: 14px;
-  border-top: 1px solid color-mix(in srgb, var(--lightink-border) 62%, transparent);
-}
-
-.lightink-editor-empty__recents[hidden] {
-  display: none !important;
-}
-
-.lightink-editor-empty__recents-title {
-  margin-bottom: 6px;
-  color: var(--lightink-muted);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.lightink-editor-empty__recents-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.lightink-editor-empty__recent-item {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  min-height: 30px;
-  padding: 5px 8px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--lightink-fg);
-  font: inherit;
-  font-size: 12.5px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.lightink-editor-empty__recent-item:hover {
-  background: var(--lightink-accent-soft);
-}
-
-.lightink-editor-empty__recent-name {
-  min-width: 0;
-  font-weight: 550;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.lightink-editor-empty__recent-dir {
-  flex: 0 1 auto;
-  min-width: 0;
-  color: var(--lightink-muted);
-  font-size: 11.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 版本历史右侧预览栏：差异统计 + 完整/对比切换 + 行级红绿着色。 */
-.lightink-versions-preview-pane {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.lightink-versions-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 28px;
-}
-
-.lightink-versions-toolbar[hidden] {
-  display: none !important;
-}
-
-.lightink-versions-diff-meta {
-  color: var(--lightink-muted);
-  font-family: var(--lightink-font-mono);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.lightink-versions-diff-meta[data-identical='true'] {
-  font-family: var(--lightink-font-ui);
-}
-
-.lightink-versions-mode-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 80%, transparent);
-  border-radius: 8px;
-  background: var(--lightink-bg-sunken);
-}
-
-.lightink-versions-mode-btn {
-  height: 24px;
-  padding: 0 10px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--lightink-muted);
-  font-family: var(--lightink-font-ui);
-  font-size: 12px;
-  font-weight: 550;
-  cursor: pointer;
-}
-
-.lightink-versions-mode-btn:hover {
-  color: var(--lightink-fg);
-}
-
-.lightink-versions-mode-btn.is-active {
-  background: var(--lightink-bg-elevated);
-  color: var(--lightink-fg-strong, var(--lightink-fg));
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--lightink-fg) 8%, transparent);
-}
-
-.lightink-versions-preview.is-diff {
-  padding: 8px 0;
-}
-
-.lightink-diff-line {
-  padding: 1px 14px;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.lightink-diff-line--add {
-  background: color-mix(in srgb, var(--lightink-success) 15%, transparent);
-  color: var(--lightink-fg);
-}
-
-.lightink-diff-line--del {
-  background: color-mix(in srgb, var(--lightink-danger) 14%, transparent);
-  color: color-mix(in srgb, var(--lightink-fg) 82%, var(--lightink-danger));
-}
-
-.lightink-versions-diff-identical {
-  padding: 18px 14px;
-  color: var(--lightink-muted);
-  font-family: var(--lightink-font-ui);
-  font-size: 12.5px;
-  text-align: center;
-}
-
 @media print {
   .lightink-table-toolbar,
   .lightink-tab-host .ProseMirror .lightink-heading-folded::after,
@@ -893,15 +511,11 @@ body .lightink-table-tool--danger:hover {
   }
 }
 
-@media (max-width: 760px) {
-  .lightink-tab-host.is-paper-card {
+@container writing (max-width: 720px) {
+  .is-workspace-editor .lightink-tab-host.is-paper-card:not(.lightink-tab-host--reader) {
+    max-width: calc(100% - 24px);
     margin-block: 12px 20px;
-    padding: 26px 20px 42px;
-    border-radius: var(--lightink-radius-panel);
-  }
-
-  .lightink-tab-host .ProseMirror h1 {
-    padding-bottom: 0.24em;
+    min-height: calc(100% - 32px);
   }
 }
 
@@ -916,9 +530,6 @@ body .lightink-table-tool--danger:hover {
   .lightink-tab-host .lightink-toc-link,
   .lightink-tab-host[role='tabpanel'] .lightink-math-preview .lightink-preview-edit,
   body .lightink-table-tool,
-  #lightink-main .lightink-find-case-btn,
-  .lightink-status-save[data-clickable='true'],
-  .lightink-status-mode,
   .lightink-editor-empty__btn {
     transition: none;
   }

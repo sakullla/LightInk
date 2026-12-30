@@ -795,6 +795,41 @@ describe('createReaderChrome immersive explicit toggle (R8)', () => {
 });
 
 describe('createReaderChrome touch mode', () => {
+  it('lets a compact reader open, navigate and dismiss the additional tools without hiding the page controls', () => {
+    const { chrome, deps } = mount({ touchMode: true, onOpenSettings: vi.fn() });
+    const more = chrome.bar.querySelector<HTMLButtonElement>('.lightink-reader-chrome-more')!;
+    const group = chrome.bar.querySelector<HTMLElement>('.lightink-reader-chrome-extra')!;
+    const press = (key: string) => document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+    );
+    const current = () => (document.activeElement as HTMLElement).dataset.readerChromeAction;
+    expect(more.getAttribute('aria-controls')).toBe(group.id);
+    more.click();
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(current()).toBe('bookmark');
+    press('End');
+    expect(current()).toBe('immersive');
+    press('ArrowDown');
+    expect(current()).toBe('bookmark');
+    press('ArrowDown');
+    expect(current()).toBe('search');
+    press('Escape');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(more);
+    expect(chrome.isRevealed()).toBe(true);
+    more.click();
+    expect(chrome.handleEscape()).toBe(true);
+    expect(chrome.isRevealed()).toBe(true);
+    more.click();
+    group.querySelector<HTMLButtonElement>('[data-reader-chrome-action=search]')!.click();
+    expect(deps.openSearch).toHaveBeenCalledTimes(1);
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    more.click();
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    chrome.destroy();
+  });
+
   it('opens with the touch top bar expanded and does not depend on edge hover', () => {
     const { host, chrome } = mount({ touchMode: true });
 
@@ -1629,11 +1664,11 @@ describe('reader conceal bar', () => {
   it('keeps the shelf conceal copy and adds the reader-bar labels in both locales', () => {
     expect(translate('zh-CN', 'conceal.group')).toBe('摸鱼');
     expect(translate('en', 'conceal.group')).toBe('Stealth reading');
-    expect(translate('zh-CN', 'conceal.groupDodge')).toBe('躲开');
-    expect(translate('en', 'conceal.groupDodge')).toBe('Duck away');
-    expect(translate('zh-CN', 'conceal.groupDisguise')).toBe('看起来不像在看书');
-    expect(translate('zh-CN', 'conceal.groupFloat')).toBe('浮在工作上');
-    expect(translate('en', 'conceal.groupFloat')).toBe('Float over work');
+    expect(translate('zh-CN', 'conceal.groupDodge')).toBe('隐藏与恢复');
+    expect(translate('en', 'conceal.groupDodge')).toBe('Window shortcut');
+    expect(translate('zh-CN', 'conceal.groupDisguise')).toBe('背景与透明度');
+    expect(translate('zh-CN', 'conceal.groupFloat')).toBe('窗口行为');
+    expect(translate('en', 'conceal.groupFloat')).toBe('Window behavior');
     expect(translate('zh-CN', 'conceal.sceneNormal')).toBe('普通阅读');
     expect(translate('zh-CN', 'conceal.sceneHideOnLeave')).toBe('离开即隐');
     expect(translate('zh-CN', 'conceal.sceneFloating')).toBe('悬浮看文');
@@ -1647,10 +1682,10 @@ describe('reader conceal bar', () => {
     expect(translate('zh-CN', 'conceal.contentOpacity')).toBe('不透明度（0–100%）');
     expect(translate('en', 'conceal.contentOpacity')).toBe('Content opacity (0–100%)');
     expect(translate('zh-CN', 'conceal.sceneNormalResult')).toBe(
-      '页面回到主题背景；窗口不透明；正文完全不透明；鼠标离开时不隐藏顶栏、正文或底栏；不置顶；不是迷你窗口；点击不穿透。',
+      '恢复主题背景和普通窗口，正文完全可见。窗口不置顶，点击不穿透。',
     );
     expect(translate('en', 'conceal.sceneFloatingResult')).toBe(
-      'Keeps the chosen page background; the window is transparent; text opacity is 60; leaving does not hide the top bar, text, or bottom bar; pinned; mini window; clicks do not pass through.',
+      'Pin a small transparent window with 60% text opacity. It stays visible and responds to clicks.',
     );
     expect(translate('zh-CN', 'conceal.readerBar')).toBe('摸鱼');
     expect(translate('en', 'conceal.readerBar')).toBe('Stealth');
@@ -1730,6 +1765,31 @@ describe('reader conceal bar', () => {
     expect(bar.panel.hidden).toBe(true);
     expect(bar.onLayout).toHaveBeenCalledTimes(3);
     expect(bar.panel.hidden).toBe(true);
+  });
+
+  it('moves between presets, reports live opacity and closes adjustments before leaving the book', () => {
+    const { chrome } = mount();
+    chrome.reveal();
+    const bar = attachConceal(chrome, {});
+    bar.toggle.click();
+    const normal = bar.panel.querySelector<HTMLButtonElement>('[data-conceal-scene="normal"]')!;
+    normal.focus();
+    normal.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    expect(document.activeElement).toBe(bar.panel.querySelector('[data-conceal-scene="floating"]'));
+    expect(bar.panel.querySelector('[data-conceal-scene-result]:not([hidden])')?.textContent)
+      .toBe(READER_CONCEAL_LABELS.sceneFloatingResult);
+    bar.slider.value = '37';
+    bar.slider.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(bar.panel.querySelector('.lightink-reader-conceal-value')?.textContent).toBe('37%');
+    expect(chrome.handleEscape()).toBe(true);
+    expect(bar.commitOpacity).toHaveBeenCalledExactlyOnceWith(37);
+    expect(bar.panel.hidden).toBe(true);
+    expect(document.activeElement).toBe(bar.toggle);
+
+    bar.toggle.click();
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(bar.panel.hidden).toBe(true);
+    chrome.destroy();
   });
 
   it('applies the same scene prefs as the shelf and shows a refusal beside the switch', () => {

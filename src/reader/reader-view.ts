@@ -638,6 +638,9 @@ export function createReaderView(host: HTMLElement, deps: ReaderViewDeps = {}): 
   });
 
   return {
+    get loadedTitle() {
+      return ctx.loadedTitle;
+    },
     get state() {
       return ctx.readerState;
     },

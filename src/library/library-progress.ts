@@ -217,17 +217,20 @@ export function libraryProgressReadingMs(progress: LibraryProgress): number {
  * Compact accumulated-reading-time label such as "3h12m" / "45m" / "3h".
  * Returns '' when there is nothing worth showing (< 1 minute or invalid).
  */
-export function formatLibraryReadingDuration(readingMs: number): string {
+export function formatLibraryReadingDuration(readingMs: number, locale?: string): string {
   if (!Number.isFinite(readingMs) || readingMs < 60_000) {
     return '';
   }
   const totalMinutes = Math.floor(readingMs / 60_000);
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
+  if (locale?.startsWith('zh')) {
+    return [hours && `${hours} 小时`, minutes && `${minutes} 分钟`].filter(Boolean).join(' ');
+  }
   if (hours === 0) {
     return `${minutes}m`;
   }
-  return minutes === 0 ? `${hours}h` : `${hours}h${minutes}m`;
+  return minutes === 0 ? `${hours}h` : `${hours}h${locale ? ' ' : ''}${minutes}m`;
 }
 
 function readingProgressUpdatedAt(value: unknown): number {

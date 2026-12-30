@@ -382,7 +382,7 @@ describe('annotation-panel 融合搜索', () => {
     const input = panel.element.querySelector<HTMLInputElement>(
       '.lightink-reader-sidebar-note-search-input',
     )!;
-    expect(input.placeholder).toBe('annotation.search.placeholder');
+    expect(input.placeholder).toBe('reader.search.all');
     expect(panel.element.querySelector('.lightink-reader-sidebar-filters')).toBeNull();
     openScope(panel.element);
     expect(panel.element.querySelector('[data-kind-filter="document"]')).not.toBeNull();
@@ -490,7 +490,7 @@ describe('annotation-panel 融合搜索', () => {
     scopeOption(panel.element, 'all').click();
     expect(cleared).toBe(2);
     expect(panel.element.querySelectorAll('.lightink-reader-sidebar-item')).toHaveLength(3);
-    expect(input.placeholder).toBe('annotation.search.placeholder');
+    expect(input.placeholder).toBe('reader.search.all');
 
     panel.render(annotations);
     panel.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -745,7 +745,7 @@ describe('annotation-panel 融合搜索', () => {
     openScope(panel.element);
     scopeOption(panel.element, 'all').click();
     expect(title.textContent).toBe('annotation.sidebar');
-    expect(input.placeholder).toBe('annotation.search.placeholder');
+    expect(input.placeholder).toBe('reader.search.all');
     expect(panel.element.dataset.searchPage).toBeUndefined();
     expect(panel.element.querySelector('.lightink-reader-sidebar-close')?.textContent).toBe('×');
   });
@@ -1722,6 +1722,44 @@ describe('annotation-panel 搜索 scan 文案与 30s 超时（T4）', () => {
     ).toBe('reader.search.scanning');
     panel.destroy();
     vi.useRealTimers();
+  });
+
+  it('navigates scopes by keyboard and keeps typed text intact during composition', () => {
+    const onClose = vi.fn();
+    const onNext = vi.fn();
+    const panel = createAnnotationPanel({
+      t: t as never, onClose, onExport: vi.fn(), onJump: vi.fn(),
+      search: { onQuery: vi.fn(), onClear: vi.fn(), onJump: vi.fn(), onNext, onPrev: vi.fn() },
+    });
+    document.body.append(panel.element);
+    panel.render(annotations);
+    const tab = (kind: string) => panel.element.querySelector<HTMLButtonElement>('[data-kind-filter="' + kind + '"]')!;
+    const input = panel.element.querySelector<HTMLInputElement>('input')!;
+    const output = panel.element.querySelector<HTMLButtonElement>('.lightink-reader-sidebar-export')!;
+    const press = (el: HTMLElement, key: string, isComposing = false) =>
+      el.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing, cancelable: true, bubbles: true }));
+    expect(input.placeholder).toBe('reader.search.all');
+    tab('all').focus();
+    press(tab('all'), 'ArrowRight');
+    expect(document.activeElement).toBe(tab('document'));
+    expect(tab('all').tabIndex).toBe(-1);
+    expect(tab('document').tabIndex).toBe(0);
+    expect(input.placeholder).toBe('reader.search.document');
+    expect(output.hidden).toBe(true);
+    input.value = '海';
+    press(input, 'Escape', true);
+    press(input, 'Enter', true);
+    expect(input.value).toBe('海');
+    expect(onNext).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    press(input, 'Escape');
+    expect(input.value).toBe('');
+    press(tab('document'), 'End');
+    expect(document.activeElement).toBe(tab('bookmark'));
+    expect(output.hidden).toBe(false);
+    press(tab('bookmark'), 'Home');
+    expect(document.activeElement).toBe(tab('all'));
+    panel.destroy();
   });
 
   it('renders optional export button only when onExport is provided and disables it when empty', () => {

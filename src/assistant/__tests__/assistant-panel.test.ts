@@ -2099,7 +2099,7 @@ describe('createAssistantPanel composer redesign (R4/R5)', () => {
     const menu = panel.element.querySelector<HTMLElement>(
       '.lightink-reader-assistant-mode-menu',
     );
-    expect(menu?.getAttribute('role')).toBe('radiogroup');
+    expect(menu?.getAttribute('role')).toBe('menu');
     expect(menu?.hidden).toBe(true);
     const options = [
       ...panel.element.querySelectorAll<HTMLButtonElement>('[data-assistant-mode]'),
@@ -2110,9 +2110,9 @@ describe('createAssistantPanel composer redesign (R4/R5)', () => {
       'yolo',
     ]);
     expect(options.map((option) => option.getAttribute('role'))).toEqual([
-      'radio',
-      'radio',
-      'radio',
+      'menuitemradio',
+      'menuitemradio',
+      'menuitemradio',
     ]);
     expect(options[0]?.getAttribute('aria-checked')).toBe('true');
 
@@ -2138,7 +2138,7 @@ describe('createAssistantPanel composer redesign (R4/R5)', () => {
     panel.destroy();
   });
 
-  it('navigates the permission menu with arrow keys, wrapping and selecting', async () => {
+  it('browses permission modes without applying changes before explicit activation', async () => {
     const storage = memoryStorage();
     const { panel } = mountPanel({ showPermissionMode: true, permissionStorage: storage });
     panel.open();
@@ -2160,15 +2160,15 @@ describe('createAssistantPanel composer redesign (R4/R5)', () => {
     expect(document.activeElement).toBe(options[0]);
     press('ArrowDown');
     expect(document.activeElement).toBe(options[1]);
-    expect(storage.getItem(ASSISTANT_PERMISSION_MODE_KEY)).toBe('auto');
-    expect(options[1]?.getAttribute('aria-checked')).toBe('true');
+    expect(storage.getItem(ASSISTANT_PERMISSION_MODE_KEY)).toBeNull();
+    expect(options[1]?.getAttribute('aria-checked')).toBe('false');
     press('ArrowDown');
     press('ArrowDown');
     expect(document.activeElement).toBe(options[0]);
-    expect(storage.getItem(ASSISTANT_PERMISSION_MODE_KEY)).toBe('review');
+    expect(options[0]?.getAttribute('aria-checked')).toBe('true');
     press('ArrowUp');
     expect(document.activeElement).toBe(options[2]);
-    expect(storage.getItem(ASSISTANT_PERMISSION_MODE_KEY)).toBe('yolo');
+    expect(storage.getItem(ASSISTANT_PERMISSION_MODE_KEY)).toBeNull();
     press('Home');
     expect(document.activeElement).toBe(options[0]);
     press('End');
@@ -2176,6 +2176,11 @@ describe('createAssistantPanel composer redesign (R4/R5)', () => {
     press('Escape');
     expect(menu.hidden).toBe(true);
     expect(document.activeElement).toBe(trigger);
+    expect(storage.getItem(ASSISTANT_PERMISSION_MODE_KEY)).toBeNull();
+    trigger.click();
+    options[1]?.click();
+    expect(document.activeElement).toBe(trigger);
+    expect(storage.getItem(ASSISTANT_PERMISSION_MODE_KEY)).toBe('auto');
     panel.destroy();
   });
 });
@@ -2906,6 +2911,7 @@ describe('createAssistantPanel history lifecycle', () => {
     await flush();
     expect(bubbleTexts(panel, 'user')).toEqual(['第一段问题']);
 
+    panel.element.querySelector<HTMLButtonElement>('.lightink-reader-assistant-history-toggle')?.click();
     const activeId = panel.element
       .querySelector<HTMLElement>('.lightink-reader-assistant-history-item.is-active')
       ?.getAttribute('data-assistant-history-id');
@@ -2913,6 +2919,9 @@ describe('createAssistantPanel history lifecycle', () => {
     panel.element
       .querySelector<HTMLButtonElement>(`[data-assistant-history-delete="${activeId}"]`)
       ?.click();
+    expect(document.activeElement?.classList.contains('lightink-reader-assistant-history-cancel')).toBe(true);
+    expect(bubbleTexts(panel, 'user')).toEqual(['第一段问题']);
+    panel.element.querySelector<HTMLButtonElement>('.lightink-reader-assistant-history-confirm')?.click();
     await flush();
     expect(bubbleTexts(panel, 'user')).toEqual(['第二段问题']);
     const writes = deps.writeHistory.mock.calls;
@@ -2921,6 +2930,54 @@ describe('createAssistantPanel history lifecycle', () => {
     expect(store.conversations).toHaveLength(1);
     expect(store.conversations[0]?.title).toContain('第二段问题');
     panel.destroy();
+  });
+
+  it('filters history, cancels deletion and returns to the composer without losing the draft', async () => {
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    const { panel } = mountPanel({ historyKey: '0123456789abcdef' });
+    panel.open();
+    await flush();
+    const find = <T extends HTMLElement>(part: string) =>
+      panel.element.querySelector<T>('.lightink-reader-assistant-' + part)!;
+    const input = find<HTMLTextAreaElement>('input');
+    expect(document.activeElement).toBe(input);
+    submitQuestion(panel, '初夏计划');
+    await flush();
+    input.value = '下次提问';
+    find('history-toggle').click();
+    const search = find<HTMLInputElement>('history-search input');
+    expect(document.activeElement).toBe(search);
+    const escape = (isComposing = false) => document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, isComposing }),
+    );
+    search.value = '冬季';
+    search.dispatchEvent(new Event('input'));
+    expect(find('history-empty').hidden).toBe(false);
+    escape(true);
+    expect(search.value).toBe('冬季');
+    escape();
+    expect(search.value).toBe('');
+    find('history-delete').click();
+    expect(document.activeElement).toBe(find('history-cancel'));
+    escape();
+    expect(document.activeElement).toBe(find('history-delete'));
+    escape();
+    expect(input.value).toBe('下次提问');
+    expect(document.activeElement).toBe(input);
+    find('history-toggle').click();
+    find('close').click();
+    expect(document.activeElement).toBe(opener);
+    panel.open();
+    await flush();
+    expect(panel.element.classList.contains('is-history')).toBe(false);
+    expect(find('main').hidden).toBe(false);
+    expect(input.value).toBe('下次提问');
+    escape();
+    expect(panel.isVisible()).toBe(false);
+    panel.destroy();
+    opener.remove();
   });
 
   it('does not persist a new ask over sibling conversations while history is still loading', async () => {
@@ -4139,11 +4196,20 @@ describe('createAssistantPanel pending confirmations', () => {
     const second = panel.element.querySelector<HTMLInputElement>(
       '[data-assistant-pending-check="p2"]',
     );
-    second!.checked = false;
-    second!.dispatchEvent(new Event('change', { bubbles: true }));
-    panel.element
-      .querySelector<HTMLButtonElement>('[data-assistant-pending-confirm-all]')
-      ?.click();
+    const first = panel.element.querySelector<HTMLInputElement>('[data-assistant-pending-check="p1"]')!;
+    const confirm = panel.element.querySelector<HTMLButtonElement>('[data-assistant-pending-confirm-all]')!;
+    const title = panel.element.querySelector('.lightink-reader-assistant-pending-title')!;
+    expect(title.textContent).toBe(t('reader.assistant.pendingCount', { n: '2' }));
+    second!.click();
+    expect(title.textContent).toBe(t('reader.assistant.pendingSelection', { n: '1', rest: '1' }));
+    expect(confirm.textContent).toBe(t('reader.assistant.pendingConfirmSelected'));
+    first.click();
+    expect(confirm.disabled).toBe(true);
+    confirm.click();
+    expect(confirmPending).not.toHaveBeenCalled();
+    first.click();
+    expect(confirm.disabled).toBe(false);
+    confirm.click();
     await flushUntil(
       () =>
         panel.element.querySelector<HTMLElement>('.lightink-reader-assistant-pending')?.hidden ===

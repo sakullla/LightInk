@@ -1,21 +1,9 @@
-/*
- * `tabbar.css` — 标签栏视觉换装增补层（纸墨工作室 §3.11，外壳与系统集成包）。
- * 基础标签样式（圆角芯片、active 底边 accent 指示条、关闭钮 24px 热区）在
- * 共享层 theme.css；本文件只补三件事：
- *   1. 标签控件对齐 ≥32px 密度（§1.7 与菜单行/命令按钮同一标准）；
- *   2. 脏标双态圆点（未保存=warning 实心点，替代旧「● 」文字前缀）；
- *   3. active 标签字重节奏（层次不只靠颜色）。
- * main.ts 中 import 顺序在 theme.css 之后。
- */
-
-/* 标签栏横向滚动溢出边缘渐隐提示（纯 CSS local/scroll 阴影，未溢出时自动隐去）。 */
+/* Tab overflow shadows scroll away when the entire strip fits. */
 #lightink-tabbar {
   --lightink-tabbar-bg: var(--lightink-surface-base, var(--lightink-bg-sunken));
   height: 36px;
   min-height: 36px;
-  padding: 3px 10px;
-  gap: 5px;
-  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 78%, transparent);
+  box-sizing: border-box;
   background-color: var(--lightink-tabbar-bg);
   background-image:
     linear-gradient(to right, var(--lightink-tabbar-bg) 35%, transparent),
@@ -30,108 +18,132 @@
 
 .lightink-tab {
   position: relative;
-  height: 30px;
+  height: 32px;
   border: 1px solid transparent;
-  border-radius: var(--lightink-radius-control, 8px);
   background: transparent;
   color: var(--lightink-muted);
+  box-sizing: border-box;
 }
 
 .lightink-tab:hover {
-  border-color: color-mix(in srgb, var(--lightink-border) 55%, transparent);
-  background: color-mix(in srgb, var(--lightink-bg-elevated) 55%, transparent);
+  background: color-mix(in srgb, var(--lightink-fg) 5%, transparent);
   color: var(--lightink-fg);
 }
 
-/* 优雅纸卡激活态：纯洁纸面 + 1px 细边 + 微浮阴影 + 细腻底缘强调线，绝不画粗蓝外框。 */
-.lightink-tab.active,
-.lightink-tab.is-active {
-  border: 1px solid color-mix(in srgb, var(--lightink-border) 92%, transparent);
+.lightink-tab.active {
+  border-color: var(--lightink-border);
   background: var(--lightink-surface-paper, var(--lightink-bg-elevated));
-  box-shadow:
-    0 1px 3px rgba(20, 18, 15, 0.06),
-    inset 0 -2px 0 color-mix(in srgb, var(--lightink-accent) 72%, transparent);
-  color: var(--lightink-fg-strong, var(--lightink-fg));
+  box-shadow: 0 1px 2px #0b211811;
+  color: var(--lightink-fg);
 }
 
 .lightink-tab-button {
-  min-height: 28px;
-  padding: 4px 0 4px 11px;
-  gap: 6px;
-  border-radius: var(--lightink-radius-control, 8px);
+  min-height: 30px;
+  padding: 4px 5px 4px 10px;
+  gap: 7px;
+  border-radius: var(--lightink-radius-control);
 }
 
-/* 克制圆角键盘聚焦环：避免点击/切页后出现刺眼粗蓝矩形框。 */
-.lightink-tab-button:focus-visible,
-.lightink-tab-close:focus-visible {
-  outline: 1.5px solid color-mix(in srgb, var(--lightink-accent) 55%, transparent);
-  outline-offset: -2px;
+.lightink-tab-button .lightink-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
 }
 
-/* 桌面端收窄关闭按钮外扩热区，防止跨入相邻标签引起误关；触屏保留 44px 热区。 */
+.lightink-tab.active .lightink-tab-button .lightink-icon {
+  color: var(--lightink-accent);
+}
+
+.lightink-tab-close .lightink-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.lightink-tab:not(.active, :hover, :focus-within) .lightink-tab-close {
+  opacity: 0;
+}
+
 html:not([data-android]):not([data-touch-primary]) .lightink-tab-close::after {
   inset: -3px -2px;
 }
 
-.lightink-tab.active .lightink-tab-label,
-.lightink-tab.is-active .lightink-tab-label {
+.lightink-tab.active .lightink-tab-label {
   font-weight: 600;
 }
 
-/* 脏标双态：未保存实心 warning 点；已存不渲染（app-shell.renderTabBar）。 */
 .lightink-tab-dirty {
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  margin-left: 0;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline: 4px;
   border-radius: 50%;
   background: var(--lightink-warning, var(--lightink-accent));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lightink-warning, var(--lightink-accent)) 18%, transparent);
 }
 
-.lightink-tab.active .lightink-tab-dirty {
-  background: var(--lightink-warning, var(--lightink-accent));
-}
-
-/* 标签栏末端「+」快速新建按钮：32px 命中高度对齐标签密度。 */
+.lightink-tab-action,
 .lightink-tab-new {
-  flex: 0 0 auto;
+  flex: none;
   display: inline-grid;
   place-items: center;
+  box-sizing: border-box;
   width: 32px;
-  min-width: 32px;
   height: 32px;
-  min-height: 32px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--lightink-radius-control, 8px);
+  border: 0;
+  border-radius: var(--lightink-radius-control);
   background: transparent;
   color: var(--lightink-muted);
-  font-family: var(--lightink-font-ui);
-  font-size: 16px;
-  font-weight: 450;
-  line-height: 1;
   cursor: pointer;
   -webkit-app-region: no-drag;
-  transition:
-    background-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
-    border-color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard),
-    color var(--lightink-duration-fast, 100ms) var(--lightink-easing-standard);
 }
 
-.lightink-tab-new:hover {
-  background: color-mix(in srgb, var(--lightink-bg-elevated) 72%, var(--lightink-accent-soft));
-  border-color: color-mix(in srgb, var(--lightink-border) 70%, transparent);
+.lightink-tab-action .lightink-icon, .lightink-tab-new .lightink-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.lightink-tab-action[hidden] {
+  display: none;
+}
+
+.lightink-tab-new {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--lightink-tabbar-bg);
+}
+
+.lightink-tab-new::before {
+  content: '';
+  position: absolute;
+  inset: -2px -3px;
+  z-index: -1;
+  background: var(--lightink-tabbar-bg);
+  pointer-events: none;
+}
+
+.lightink-tab-action:hover, .lightink-tab-new:hover {
+  background: color-mix(in srgb, var(--lightink-fg) 7%, var(--lightink-surface-base));
   color: var(--lightink-fg);
 }
 
-.lightink-tab-new:focus-visible {
-  outline: 2px solid var(--lightink-accent);
-  outline-offset: 1px;
+.lightink-tab-new:hover::before {
+  background: inherit;
+  inset: 0;
+  border-radius: inherit;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .lightink-tab-new {
-    transition: none;
+.lightink-tab-action[aria-expanded='true'] {
+  color: var(--lightink-accent);
+}
+
+.lightink-tab-button:focus-visible, .lightink-tab-close:focus-visible, .lightink-tab-action:focus-visible, .lightink-tab-new:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .lightink-tab:not(.active, :hover, :focus-within) .lightink-tab-close {
+    opacity: 1;
   }
 }

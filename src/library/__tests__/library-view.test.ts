@@ -26,6 +26,7 @@ import {
   extractCoverInitial,
   jacketHue,
   jacketMotif,
+  jacketPaletteIndex,
   placeJacketFaces,
   type LibraryViewDependencies,
 } from '../library-view.js';
@@ -1075,21 +1076,19 @@ describe('LibraryView my-books home', () => {
     expect(jacketHue('围城')).toBe(jacketHue('围城'));
     expect(jacketHue('围城')).not.toBe(jacketHue('围城2'));
 
-    // The jacket is a real gradient keyed to that hue, and the continue strip
-    // only shows the initial (title collapses, author hidden).
+    // All eight palettes have offline art, legible ink and a paper fallback.
     const css = readFileSync(resolve(process.cwd(), 'src/library/library.css'), 'utf-8');
-    expect(css).toMatch(
-      /\.lightink-library-cover--jacket\s*\{[^}]*hsl\(var\(--lightink-library-jacket-h\)/,
-    );
-    expect(css).toMatch(/data-jacket-motif='bands'[\s\S]*?repeating-linear-gradient/);
-    expect(css).toMatch(/data-jacket-motif='diamond'/);
-    expect(css).toMatch(/\.lightink-library-cover-motif[\s\S]*?repeating-radial-gradient/);
-    expect(css).toMatch(
-      /\.lightink-library-continue \.lightink-library-cover-jacket-title::after[^{]*\{[^}]*content:\s*attr\(data-cover-initial\)/,
-    );
-    expect(css).toMatch(
-      /\.lightink-library-continue \.lightink-library-cover-jacket-author[^{]*\{[^}]*display:\s*none/,
-    );
+    const jackets = Array.from(css.matchAll(
+      /data-jacket-palette='([0-7])'\]\s*\{[^}]*?--jacket-art: url\('\.\/art\/(jacket-[a-z]+\.webp)'\);[^}]*?--jacket-paper: #[a-f0-9]+;[^}]*?--jacket-ink: #[a-f0-9]+;/g,
+    ));
+    expect(new Set(jackets.map((entry) => entry[1])).size).toBe(8);
+    expect(new Set(jackets.map((entry) => entry[2])).size).toBe(8);
+    for (const jacket of jackets) {
+      const art = readFileSync(resolve(process.cwd(), 'src/library/art', jacket[2]!));
+      expect(art.toString('ascii', 8, 12)).toBe('WEBP');
+    }
+    expect(css).toContain('content: attr(data-cover-label)');
+    expect(css).toMatch(/@container jacket \(max-width: 100px\)/);
     // Continue-strip thumbnail must not inherit the wall's min-width (it used to stretch to 160px).
     expect(css).toMatch(
       /\.lightink-library-continue \.lightink-library-cover\s*\{[^}]*min-width:\s*0/,
@@ -1135,6 +1134,44 @@ describe('LibraryView my-books home', () => {
     expect(itemRow(host, book.id).textContent).toContain('第 27 章');
     expect(document.activeElement).toBe(itemRow(host, book.id));
     view.destroy();
+  });
+
+  it('keeps search behind a modal detail sheet until it closes or returns to a side pane', async () => {
+    vi.stubGlobal('innerWidth', 1280);
+    const book = localItem();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = createLibraryView(host, dependencies({
+      library: { ...dependencies().library, listItems: async () => [book] },
+    }));
+    try {
+      await view.show();
+      await openItemMenu(host, book.id);
+      contextMenuItem('作品详情').click();
+      await settle();
+      expect(view.focusSearch()).toBe(true);
+      const home = host.querySelector<HTMLElement>('.lightink-library-home')!;
+      const close = host.querySelector<HTMLButtonElement>('.lightink-library-detail-close')!;
+      const resize = (width: number): void => {
+        vi.stubGlobal('innerWidth', width);
+        window.dispatchEvent(new Event('resize'));
+      };
+      resize(640);
+      expect(home.inert).toBe(true);
+      expect(view.focusSearch()).toBe(false);
+      close.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
+      expect(document.activeElement).toBe(close);
+      resize(1280);
+      expect(home.inert).toBe(false);
+      expect(view.focusSearch()).toBe(true);
+      resize(640);
+      close.click();
+      expect(home.inert).toBe(false);
+      expect(document.activeElement).toBe(itemRow(host, book.id));
+      expect(view.focusSearch()).toBe(true);
+    } finally {
+      view.destroy();
+    }
   });
 
   it('prefers a real page over title for a comic and ignores duplicate opens', async () => {
@@ -2146,6 +2183,18 @@ describe('LibraryView my-books home', () => {
     expect(failed.dataset.jacketMotif).toBe(jacketMotif('河山记'));
     expect(failed.querySelector('.lightink-library-cover-jacket-title')?.textContent).toBe('河山记');
     view.destroy();
+  });
+
+  it('uses all eight jacket illustrations and avoids repeats across a shelf row', () => {
+    const titles = ['风从海上来', '小王子', '星图与潮汐', '迷雾中的旅人', '人类简史', '春日花园'];
+    const books = [...titles, ...Array.from({ length: 26 }, (_, i) => '文集' + (i % 9))];
+    const art = placeJacketFaces(books).map((face) => jacketPaletteIndex(face.hue));
+    for (let i = 0; i < art.length; i += 8) {
+      expect(new Set(art.slice(i, i + 8)).size).toBe(8);
+    }
+    for (let i = 5; i < art.length; i++) {
+      expect(new Set(art.slice(i - 5, i + 1)).size).toBe(6);
+    }
   });
 
   it('splits adjacent coverless jackets by hue and uses at least two motifs', async () => {
@@ -4148,7 +4197,7 @@ describe('LibraryView reading management (R4)', () => {
     expect(pane!.textContent).toContain('已读 79%');
     expect(pane!.textContent).toContain('最近阅读');
     expect(pane!.textContent).toContain('累计阅读');
-    expect(pane!.textContent).toContain('2h5m');
+    expect(pane!.textContent).toContain('2 小时 5 分钟');
 
     shownButtonWithText(pane!, '标为读完').click();
     await settle();
@@ -4723,10 +4772,19 @@ describe('LibraryView sources, manage, and catalog', () => {
     const form = sourceFormOf(host);
     const kind = form.elements.namedItem('kind') as HTMLSelectElement;
     expect(kind).toBeInstanceOf(HTMLSelectElement);
+    (form.elements.namedItem('title') as HTMLInputElement).value = 'Shared reading';
+    (form.elements.namedItem('url') as HTMLInputElement).value = 'https://dav.example/books/';
+    (form.elements.namedItem('token') as HTMLInputElement).value = 'old-token';
+    (form.elements.namedItem('allowHttp') as HTMLInputElement).checked = true;
     kind.value = 'webdav';
     kind.dispatchEvent(new Event('change', { bubbles: true }));
     const webdavForm = sourceFormOf(host);
     expect(isShown(webdavForm)).toBe(true);
+    expect((webdavForm.elements.namedItem('title') as HTMLInputElement).value).toBe('Shared reading');
+    expect((webdavForm.elements.namedItem('url') as HTMLInputElement).value).toBe('https://dav.example/books/');
+    expect((webdavForm.elements.namedItem('token') as HTMLInputElement).value).toBe('');
+    expect((webdavForm.elements.namedItem('allowHttp') as HTMLInputElement).checked).toBe(false);
+    expect(document.activeElement).toBe(webdavForm.elements.namedItem('kind'));
     expect(webdavForm.querySelector('button')?.parentElement?.textContent).toContain('测试连接');
     (webdavForm.elements.namedItem('title') as HTMLInputElement).value = webdav.title;
     (webdavForm.elements.namedItem('url') as HTMLInputElement).value = webdav.url;
@@ -6514,7 +6572,9 @@ describe('LibraryView shelf collections', () => {
     expect(toggle.closest('.lightink-library-brand')).toBeTruthy();
     expect(toggle.closest('.lightink-library-header-main')).toBeNull();
     expect(host.querySelector('.lightink-library-brand-label')?.textContent).toBe('轻墨');
-    expect(toggle.querySelector('path')?.getAttribute('d') ?? '').toContain('M19 3H5');
+    expect(toggle.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(toggle.querySelector('path')?.getAttribute('d')).toBeTruthy();
+    expect(toggle.getAttribute('aria-label')).toBe('收起导航');
     expect(root.dataset.libraryNavCollapsed).toBe('false');
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(toggle.getAttribute('aria-controls')).toBe('lightink-library-nav');
@@ -6531,6 +6591,9 @@ describe('LibraryView shelf collections', () => {
     const next = createLibraryView(nextHost, dependencies({ themeStorage }));
     await next.show();
     expect(libraryRoot(nextHost).dataset.libraryNavCollapsed).toBe('true');
+    store['lightink.library.navCollapsed'] = '0';
+    next.refreshNavigationPreference();
+    expect(libraryRoot(nextHost).dataset.libraryNavCollapsed).toBe('false');
     next.destroy();
   });
 
@@ -7005,7 +7068,9 @@ describe('LibraryView book tags (R6)', () => {
     let dialog = tagDialogOf();
     const createInput = dialog.querySelector<HTMLInputElement>('input[name="newTag"]')!;
     createInput.value = '科幻';
-    dialog.querySelector<HTMLButtonElement>('.lightink-library-tag-create-add')!.click();
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    createInput.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
     await settle();
     expect(library.createTag).toHaveBeenCalledWith('科幻');
     const created = dialog.querySelector<HTMLInputElement>('input[name="tag"]')!;
@@ -7045,6 +7110,7 @@ describe('LibraryView book tags (R6)', () => {
     await settle();
     dialog = tagDialogOf();
     expect(dialog.textContent).toContain('书籍仍保留');
+    expect(isShown(dialog.querySelector('.lightink-library-tag-confirm'))).toBe(true);
     expect(dialog.querySelector('input[name="tagName"]')).toBeNull();
     expect(dialog.querySelector('input[name="tag"]')).toBeNull();
     expect(dialog.querySelector('.lightink-library-tag-editor-page')?.getAttribute('style') ?? '').not.toContain(
@@ -7474,9 +7540,9 @@ describe('LibraryView touch long-press', () => {
 describe('LibraryView mobile shelf', () => {
   it('replaces the drawer with a bottom tab bar gated to the ≤760px breakpoint', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/library/library.css'), 'utf-8');
-    // 抽屉整体移除：不再有 hamburger / backdrop / drawer 状态样式。
+    // The drawer backdrop belongs only to narrow desktops. Touch uses the tab bar.
     expect(css).not.toContain('lightink-library-nav-menu');
-    expect(css).not.toContain('lightink-library-nav-backdrop');
+    expect(css).toMatch(/html:not\(\[data-android\]\):not\(\[data-touch-primary\]\) \.lightink-library-nav-backdrop/);
     expect(css).not.toContain('data-library-drawer');
     // Tab 栏只在移动 chrome + ≤760px 断点出现；宽视口触屏桌面保持桌面侧栏。
     expect(css).toMatch(/\.lightink-library-tabbar\s*\{\s*display:\s*none/);
@@ -7575,10 +7641,10 @@ describe('LibraryView mobile shelf', () => {
       /\.lightink-library-shelf-toolbar\s+\.lightink-library-shelf-groups\s*\{[^}]*margin:\s*0 0 0 auto/,
     );
     expect(css).toMatch(
-      /\[data-library-tab=['"]?shelf['"]?[\s\S]*?:is\(\.lightink-library-header-assistant, \.lightink-library-header-import\):not\(\[hidden\]\)\s*\{[^}]*display:\s*inline-flex/,
+      /\[data-library-tab='shelf'\][\s\S]*?\.lightink-library-header-main\s*\{[^}]*grid-auto-columns:\s*44px[^}]*grid-auto-flow:\s*column/,
     );
     expect(css).toMatch(
-      /\[data-library-tab=['"]?shelf['"]?\][\s\S]*?\.lightink-library-header-assistant\s*\{[^}]*grid-column:\s*2[^}]*min-width:\s*54px/,
+      /:is\(html\[data-android\], html\[data-touch-primary\]\)[^{]*\.lightink-library-header-actions > button\[class\]:not\(\[hidden\]\)\s*\{[^}]*width:\s*44px[^}]*grid-row:\s*1/,
     );
     expect(css).toMatch(
       /:is\(html\[data-android\], html\[data-touch-primary\]\) \.lightink-library-search input\s*\{[^}]*line-height:\s*1\.25/,
@@ -7602,12 +7668,13 @@ describe('LibraryView mobile shelf', () => {
     expect(css).toMatch(
       /:is\(html\[data-android\], html\[data-touch-primary\]\)[\s\S]*\[data-library-nav=['"]?catalog['"]?\]\s+\.lightink-library-nav\s*\{[^}]*display:\s*none/,
     );
-    // 管理面板：flex:1;min-height:0;overflow-y:auto，第一屏露出设置行。
+    // 分类栏固定，长表单只在右侧内容区滚动。
     const managePanelRule = css.match(/\.lightink-library-manage-panel\s*\{([^}]*)\}/);
     expect(managePanelRule).not.toBeNull();
     expect(managePanelRule![1]).toMatch(/flex:\s*1/);
     expect(managePanelRule![1]).toMatch(/min-height:\s*0/);
-    expect(managePanelRule![1]).toMatch(/overflow-y:\s*auto/);
+    expect(managePanelRule![1]).toMatch(/overflow:\s*hidden/);
+    expect(css).toMatch(/\.lightink-settings-stage\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*auto/);
     // 桌面双栏 grid 与无旗标路径保持不变。
     const bodyRule = css.match(/\.lightink-library-body\s*\{([^}]*)\}/);
     expect(bodyRule).not.toBeNull();
@@ -7814,7 +7881,7 @@ describe('LibraryView mobile shelf', () => {
     expect(searchBlock).not.toMatch(/(?:^|[;\s])(?:min-)?height:\s*40px/);
 
     expect(css).toMatch(
-      /:is\(html\[data-android\], html\[data-touch-primary\]\) \.lightink-library-search\s*\{[^}]*background:\s*var\(--lightink-bg-elevated\)/,
+      /:is\(html\[data-android\], html\[data-touch-primary\]\) \.lightink-library-search\s*\{[^}]*background:\s*var\(--lightink-bg-sunken\)/,
     );
     expect(css).toMatch(
       /:is\(html\[data-android\], html\[data-touch-primary\]\) \.lightink-library-tabbar\s*\{[^}]*position:\s*sticky[^}]*bottom:\s*0/,
@@ -7831,10 +7898,7 @@ describe('LibraryView mobile shelf', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/library/library.css'), 'utf-8');
     // 分组/书源 dialog：移动断点下放宽宽度并接近全屏边距。
     expect(css).toMatch(
-      /\.lightink-modal-overlay\.lightink-library-source-modal\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0/,
-    );
-    expect(css).toMatch(
-      /\.lightink-modal-overlay\.lightink-library-group-modal\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0/,
+      /\.lightink-modal-overlay:is\(\.lightink-library-group-modal, \.lightink-library-source-modal\)\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/,
     );
     expect(css).toMatch(
       /\.lightink-library-membership-overlay\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0/,
@@ -8359,6 +8423,9 @@ describe('LibraryView mobile shelf', () => {
     const backdrop = host.querySelector<HTMLElement>('.lightink-library-detail-backdrop');
     expect(pane instanceof HTMLElement && isShown(pane)).toBe(true);
     expect(backdrop instanceof HTMLElement && backdrop.hidden).toBe(false);
+    expect(pane?.getAttribute('role')).toBe('dialog');
+    expect(pane?.getAttribute('aria-modal')).toBe('true');
+    expect(document.activeElement).toBe(pane?.querySelector('.lightink-library-detail-close'));
     expect(pane?.querySelector('.lightink-library-detail-close')?.getAttribute('aria-label')).toBe(
       '关闭',
     );
@@ -8366,6 +8433,7 @@ describe('LibraryView mobile shelf', () => {
     host.querySelector<HTMLButtonElement>('.lightink-library-detail-close')!.click();
     expect(isShown(pane)).toBe(false);
     expect(backdrop?.hidden).toBe(true);
+    expect(document.activeElement).toBe(itemRow(host, 'item-1'));
 
     itemRow(host, 'item-1').click();
     await settle();
@@ -8780,7 +8848,7 @@ describe('LibraryView mobile shelf', () => {
     expect(css).toMatch(
       /:is\(html\[data-android\], html\[data-touch-primary\]\)\s*\.lightink-library-detail-handle:hover:not\(:disabled\):not\(:active\)\s*\{[^}]*color-mix\(in srgb, var\(--lightink-fg\) 22%, transparent\)/,
     );
-    // archive-password overlay 死规则已删：keyboard-inset 消费只在 TS 内联。
+    // Link and password forms share the keyboard-safe overlay in theme.css.
     expect(css).not.toMatch(
       /\.lightink-modal-overlay:has\(#lightink-archive-password\)\s*\{[^}]*--lightink-keyboard-inset/,
     );
@@ -9038,9 +9106,9 @@ describe('LibraryView home visual system (R2)', () => {
     const overlay = document.createElement('div');
     adoptLibraryOverlayTheme(overlay, root);
     expect(overlay.dataset.libraryTheme).toBe('gallery');
-    expect(overlay.style.getPropertyValue('--lightink-accent-ink').toLowerCase()).toBe('#1f3e66');
-    expect(overlay.style.getPropertyValue('--lightink-border-strong').toLowerCase()).toBe('#cfc9be');
-    expect(overlay.style.getPropertyValue('--lightink-shadow-strong')).toContain('rgba(20, 18, 15');
+    expect(overlay.style.getPropertyValue('--lightink-accent-ink').toLowerCase()).toBe('#17574c');
+    expect(overlay.style.getPropertyValue('--lightink-border-strong').toLowerCase()).toBe('#bfcac3');
+    expect(overlay.style.getPropertyValue('--lightink-shadow-strong')).toContain('rgba(17, 39, 31');
     custom.remove();
     root.remove();
   });
@@ -9072,14 +9140,14 @@ describe('LibraryView home visual system (R2)', () => {
     // 1) 窄桌面（<=760px / 640px）顶栏导入与 AI 图标钮不得被前文 padding !important 裁切。
     const desktopHeaderActionBlocks = ruleBodies(
       stripped,
-      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+:is\(\.lightink-library-header-import,\s*\.lightink-library-header-assistant\)/,
+      /\.lightink-library-header-actions > button:not\(\[hidden\]\)/,
     );
     expect(desktopHeaderActionBlocks.length).toBeGreaterThan(0);
     for (const block of desktopHeaderActionBlocks) {
       expect(block).not.toMatch(/padding\s*:[^;]*!important/);
     }
     expect(stripped).toMatch(
-      /@media \(max-width:\s*760px\)\s*\{[\s\S]*?html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-library\s+button:is\(\.lightink-library-header-import,\s*\.lightink-library-header-assistant\):not\(\[hidden\]\)\s*\{[^}]*width:\s*32px[^}]*padding:\s*0/,
+      /@media \(max-width:\s*860px\)[\s\S]*?\.lightink-library-header-actions > button\[class\]:not\(\[hidden\]\)\s*\{[^}]*width:\s*36px[^}]*padding:\s*0/,
     );
 
     // 2) .lightink-library-icon-button 不再用 !important 锁死宽桌面 12.5px 字号或详情关闭钮圆角。
@@ -9091,7 +9159,7 @@ describe('LibraryView home visual system (R2)', () => {
       expect(block).not.toMatch(/font-size\s*:[^;]*!important/);
     }
     expect(stripped).toMatch(
-      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-library\s+button:is\(\.lightink-library-header-import,\s*\.lightink-library-header-assistant\):not\(\[hidden\]\)\s*\{[^}]*font-size:\s*12\.5px/,
+      /\.lightink-library-header-actions > button:not\(\[hidden\]\)\s*\{[^}]*font-size:\s*13px/,
     );
     expect(stripped).toMatch(
       /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-library-detail-close\s*\{[^}]*border-radius:\s*var\(--lightink-radius-pill\)/,
@@ -9424,10 +9492,12 @@ describe('LibraryView 首次运行引导（R1）', () => {
   it('引导期间背景 inert，关闭后恢复且空书架引导卡不受影响', async () => {
     window.localStorage.removeItem(ONBOARDING_DONE_KEY);
     const base = dependencies();
+    const onEnterEditor = vi.fn();
     const host = document.createElement('div');
     document.body.appendChild(host);
     const view = createLibraryView(host, {
       ...base,
+      onEnterEditor,
       library: { ...base.library, listItems: vi.fn(async () => []) },
     });
     await view.show();
@@ -9435,7 +9505,8 @@ describe('LibraryView 首次运行引导（R1）', () => {
     expect(isShown(host.querySelector('.lightink-library-home-empty'))).toBe(true);
     expect(host.inert).toBe(true);
 
-    document.querySelector<HTMLButtonElement>('[data-onboarding-action="start"]')?.click();
+    document.querySelector<HTMLButtonElement>('[data-onboarding-action="start"]')!.click();
+    expect(onEnterEditor).toHaveBeenCalledOnce();
     expect(document.querySelector('.lightink-onboarding-overlay')).toBeNull();
     expect(host.inert).toBeFalsy();
     // 空书架引导卡（含导入磁贴语义）原样保留。
@@ -9851,6 +9922,45 @@ describe('LibraryView R2: multi-select, fault-tolerant batch operations, and rem
     groupButton(host, '未读').click();
     await settle();
     expect(host.querySelector<HTMLElement>('.lightink-library-batch-bar')?.hidden).toBe(true);
+    view.destroy();
+  });
+
+  it('keeps the focused option while selecting with Space and Enter, and restores the batch menu trigger', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const deps = dependencies();
+    const view = createLibraryView(host, deps);
+    await view.show();
+    host.querySelector<HTMLButtonElement>('[data-library-select-toggle]')!.click();
+    const row = host.querySelector<HTMLButtonElement>('.lightink-library-item[data-item-id]')!;
+    const press = (key: string): void => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    };
+    row.focus();
+    press(' ');
+    expect(document.activeElement).toBe(row);
+    expect(row.getAttribute('aria-selected')).toBe('true');
+    press('Enter');
+    expect(row.getAttribute('aria-selected')).toBe('false');
+    expect(document.activeElement).toBe(row);
+    press('Enter');
+    expect(deps.onOpen).not.toHaveBeenCalled();
+    const more = host.querySelector<HTMLButtonElement>('.lightink-library-batch-more')!;
+    more.click();
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    const menu = document.querySelector<HTMLElement>('.lightink-context-menu')!;
+    const enabled = menu.querySelectorAll<HTMLButtonElement>('button:enabled');
+    expect(document.activeElement).toBe(enabled[0]);
+    press('ArrowUp');
+    expect(document.activeElement).toBe(enabled[enabled.length - 1]);
+    press('Home');
+    expect(document.activeElement).toBe(enabled[0]);
+    press('Escape');
+    expect(document.activeElement).toBe(more);
+    expect(menu.isConnected).toBe(false);
+    expect(row.getAttribute('aria-selected')).toBe('true');
+    press('Escape');
+    expect(document.activeElement).toBe(host.querySelector('[data-library-select-toggle]'));
     view.destroy();
   });
 
@@ -10349,10 +10459,11 @@ describe('LibraryView R3: local/managed book metadata editing in detail panel', 
       .querySelector<HTMLElement>('.lightink-library-group-modal')!
       .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
-    // Manage section -> returns false
+    // Search the current surface even when the shelf is hidden.
     host.querySelector<HTMLButtonElement>('[data-library-nav-item="manage"]')!.click();
     await settle();
-    expect(view.focusSearch()).toBe(false);
+    expect(view.focusSearch()).toBe(true);
+    expect(document.activeElement).toBe(host.querySelector('[data-manage-search]'));
 
     // Remote catalog -> returns false
     host.querySelector<HTMLButtonElement>(`[data-source-id="${source.id}"]`)!.click();
@@ -10406,7 +10517,7 @@ describe('LibraryView R3: local/managed book metadata editing in detail panel', 
     expect(highSpecShellMatch?.[1]).not.toMatch(/background\s*:/);
     expect(highSpecShellMatch?.[1]).not.toMatch(/border\s*:/);
     expect(css).toMatch(
-      /\.lightink-library-item-shell--list\.is-checked\s*\{[^}]*border-color:\s*var\(--lightink-accent\);[^}]*background:/,
+      /\.lightink-library-item-shell--list\.is-checked\s*\{[^}]*background:\s*var\(--lightink-accent-soft\)/,
     );
     // Desktop list menu stays visible (out-specifying desktop opacity: 0)
     expect(css).toMatch(
@@ -10474,50 +10585,15 @@ describe('LibraryView R3: local/managed book metadata editing in detail panel', 
     const css = readFileSync(resolve(process.cwd(), 'src/library/library.css'), 'utf-8');
     const stripped = css.replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
 
-    function matchingRuleBodies(source: string, selector: RegExp): string[] {
-      const matcher = new RegExp(
-        `${selector.source}\\s*\\{([^}]*)\\}`,
-        selector.flags.includes('g') ? selector.flags : `${selector.flags}g`,
-      );
-      return Array.from(source.matchAll(matcher), (match) => match[1] ?? '');
-    }
-
-    // Effective desktop refinement rules (before @media narrow overrides) switch header-main
-    // to flex with non-shrinking actions and a flexible search track that never locks a vw width.
-    const refinementStart = stripped.indexOf('.lightink-library-header-main {\n  min-height: 52px;');
-    expect(refinementStart).toBeGreaterThan(0);
-    const media760Start = stripped.indexOf('@media (max-width: 760px)', refinementStart);
-    expect(media760Start).toBeGreaterThan(refinementStart);
-    const desktopRefinement = stripped.slice(refinementStart, media760Start);
-
-    const desktopHeaderMainBlocks = matchingRuleBodies(
-      desktopRefinement,
-      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-library-header-main(?![\w:-])/,
-    );
-    expect(desktopHeaderMainBlocks.length).toBeGreaterThan(0);
-    expect(desktopHeaderMainBlocks[0]).toMatch(/display:\s*flex/);
-
-    const desktopHeaderActionsBlocks = matchingRuleBodies(
-      desktopRefinement,
-      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-library-header-actions(?![\w:-])/,
-    );
-    expect(desktopHeaderActionsBlocks.length).toBeGreaterThan(0);
-    expect(
-      desktopHeaderActionsBlocks.some((block) => /flex:\s*0\s+0\s+auto/.test(block)),
-    ).toBe(true);
-
-    const desktopSearchBlocks = matchingRuleBodies(
-      desktopRefinement,
-      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\)\s+\.lightink-library-search(?![\w:-])/,
-    );
-    expect(desktopSearchBlocks.length).toBeGreaterThan(0);
-    for (const block of desktopSearchBlocks) {
-      expect(block).not.toMatch(/\d+vw/);
-    }
-    const effectiveDesktopSearch = desktopSearchBlocks[desktopSearchBlocks.length - 1] ?? '';
-    expect(effectiveDesktopSearch).toMatch(/width:\s*100%/);
-    expect(effectiveDesktopSearch).toMatch(/max-width:\s*24rem/);
-    expect(effectiveDesktopSearch).toMatch(/min-width:\s*0/);
+    const desktopSearch = stripped.match(
+      /\.lightink-library-header \.lightink-library-search\s*\{([^}]*)\}/,
+    )?.[1] ?? '';
+    expect(desktopSearch).toMatch(/width:\s*100%/);
+    expect(desktopSearch).toMatch(/max-width:\s*24rem/);
+    expect(desktopSearch).toMatch(/min-width:\s*0/);
+    expect(desktopSearch).not.toMatch(/\d+vw/);
+    expect(stripped).toMatch(/\.lightink-library-header-actions\s*\{[^}]*flex:\s*0 0 auto/);
+    expect(stripped).toMatch(/\.lightink-library-search:focus-within:not\(\[data-passive-focus\]\)/);
 
     // Multi-select hides top-left cover kind badge so it never overlaps .lightink-library-select-check.
     expect(stripped).toMatch(
@@ -10589,11 +10665,11 @@ describe('LibraryView R3: local/managed book metadata editing in detail panel', 
     const stripped = css.replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
 
     expect(stripped).toMatch(/\.lightink-library\s+select\.lightink-library-sort-select\s*\{[^}]*border:\s*1px solid/);
-    expect(stripped).toMatch(/\.lightink-library\s+button\.lightink-library-sort-dir\s*\{[^}]*border:\s*1px solid/);
+    expect(stripped).toMatch(/\.lightink-library\s+button\.lightink-library-sort-dir,[^{}]*\{[^}]*min-height:\s*var\(--shelf-control\)/);
     expect(stripped).toMatch(/\.lightink-library\s+button\.lightink-library-view-mode-btn\s*\{[^}]*min-height:\s*24px/);
     expect(stripped).toMatch(/\.lightink-library\s+button\.lightink-library-select-toggle\s*\{[^}]*border:\s*1px solid/);
     expect(stripped).toMatch(/\.lightink-library\s+input\.lightink-library-manage-search\s*\{[^}]*border:\s*1px solid/);
-    expect(stripped).toMatch(/\.lightink-library\s+button\.lightink-library-manage-anchor\s*\{[^}]*border:\s*1px solid/);
+    expect(stripped).toMatch(/\.lightink-settings-sidebar\s+button\.lightink-library-manage-anchor[^{]*\{[^}]*min-height:\s*max\(42px, var\(--settings-control-height\)\)/);
     expect(stripped).toMatch(
       /\.lightink-library\[data-library-nav='shelf'\]\s+\.lightink-library-home-books\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/,
     );
@@ -10765,6 +10841,11 @@ describe('shelf editorial covers, book detail stats/actions, and settings mode (
     expect(isShown(detail)).toBe(true);
     const stats = detail.querySelector<HTMLElement>('[data-detail-stats="true"]')!;
     expect(stats).not.toBeNull();
+    const readAction = detail.querySelector('.lightink-library-detail-actions-primary')!;
+    expect(readAction.nextElementSibling).toBe(stats);
+    expect(detail.textContent?.match(/42%/g)).toHaveLength(1);
+    expect(detail.textContent?.match(/累计阅读/g)).toHaveLength(1);
+    expect(stats.querySelector('[role="meter"]')?.getAttribute('aria-valuenow')).toBe('42');
     expect(stats.querySelector('[data-detail-stat="progress"]')?.textContent).toContain('42%');
     expect(stats.querySelector('[data-detail-stat="readingTime"]')?.textContent).toContain('今日');
     const annBtn = stats.querySelector<HTMLButtonElement>('[data-detail-stat="annotations"]')!;
@@ -10850,6 +10931,25 @@ describe('shelf editorial covers, book detail stats/actions, and settings mode (
       toggle.click();
       expect(root.dataset.libraryNavCollapsed).toBe('true');
 
+      // Escape and clicking outside dismiss the temporary drawer without writing the wide preference.
+      const backdrop = host.querySelector<HTMLElement>('.lightink-library-nav-backdrop')!;
+      toggle.click();
+      expect(backdrop.hidden).toBe(false);
+      expect(host.querySelector<HTMLElement>('.lightink-library-content')?.inert).toBe(true);
+      store['lightink.library.navCollapsed'] = '1';
+      view.refreshNavigationPreference();
+      expect(backdrop.hidden).toBe(false);
+      delete store['lightink.library.navCollapsed'];
+      view.refreshNavigationPreference();
+      toggle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      expect(backdrop.hidden).toBe(true);
+      expect(document.activeElement).toBe(toggle);
+      toggle.click();
+      backdrop.click();
+      expect(root.dataset.libraryNavCollapsed).toBe('true');
+      expect(host.querySelector<HTMLElement>('.lightink-library-content')?.inert).toBe(false);
+      expect(store['lightink.library.navCollapsed']).toBeUndefined();
+
       // 拉回宽窗 (>720px) 后自动恢复宽窗展开偏好
       narrow = false;
       window.dispatchEvent(new Event('resize'));
@@ -10913,6 +11013,8 @@ describe('shelf editorial covers, book detail stats/actions, and settings mode (
       'local:/books/b.epub': { annotations: 0, bookmarks: 0 },
     };
     view.refreshDetail?.('local:/books/a.epub');
+    window.dispatchEvent(new Event('resize'));
+    expect(host.querySelector('.lightink-library-detail input[type="text"]')).toBe(titleInput);
     expect(host.querySelector<HTMLInputElement>('.lightink-library-detail input[type="text"]')?.value).toBe(
       'Draft Title In Progress',
     );
@@ -10926,10 +11028,16 @@ describe('shelf editorial covers, book detail stats/actions, and settings mode (
     view.refreshDetail?.('local:/books/a.epub');
     expect(host.querySelector('.lightink-library-detail h3')).toBe(titleElBefore);
 
-    // Matching refresh for Book B updates detail cleanly
+    // Hydration must leave the focused button connected so Escape still works.
+    const close = host.querySelector<HTMLButtonElement>('.lightink-library-detail-close')!;
+    close.focus();
     countsByBook['local:/books/b.epub'] = { annotations: 5, bookmarks: 2 };
     view.refreshDetail?.('local:/books/b.epub');
     expect(host.querySelector('.lightink-library-detail')?.textContent).toContain('5 标注 · 2 书签');
+    expect(document.activeElement).toBe(close);
+    close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(host.querySelector<HTMLElement>('.lightink-library-detail')?.hidden).toBe(true);
+    expect(host.querySelector<HTMLElement>('.lightink-library-detail-backdrop')?.hidden).toBe(true);
     view.destroy();
   });
 });

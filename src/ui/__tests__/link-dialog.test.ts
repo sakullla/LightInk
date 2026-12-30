@@ -1,161 +1,84 @@
-/**
- * link-dialog pure-ish wiring tests (node fake DOM).
- * Covers field construction + confirm/cancel settle paths via fake elements.
- */
-import { describe, expect, it, vi } from 'vitest';
+// @vitest-environment jsdom
 
-import { renderCheatsheet, type CheatBinding } from '../help-cheatsheet.js';
+import { describe, expect, it } from 'vitest';
+
+import { groupShortcuts, renderCheatsheet, type CheatBinding } from '../help-cheatsheet.js';
 import { showLinkDialog, showOpenLinkConfirm } from '../link-dialog.js';
 
-class FakeEl {
-  tagName: string;
-  className = '';
-  textContent = '';
-  value = '';
-  type = '';
-  id = '';
-  htmlFor = '';
-  placeholder = '';
-  autocomplete = '';
-  spellcheck = false;
-  children: FakeEl[] = [];
-  parentNode: FakeEl | null = null;
-  private readonly attrs = new Map<string, string>();
-  private readonly listeners = new Map<string, Array<(...args: unknown[]) => void>>();
-
-  constructor(tag: string) {
-    this.tagName = tag.toUpperCase();
-  }
-
-  setAttribute(name: string, value: string): void {
-    this.attrs.set(name, value);
-  }
-
-  append(...nodes: FakeEl[]): void {
-    for (const n of nodes) this.appendChild(n);
-  }
-
-  appendChild(child: FakeEl): FakeEl {
-    this.children.push(child);
-    child.parentNode = this;
-    return child;
-  }
-
-  remove(): void {
-    if (this.parentNode) {
-      this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
-      this.parentNode = null;
-    }
-  }
-
-  addEventListener(type: string, fn: (...args: unknown[]) => void): void {
-    const list = this.listeners.get(type) ?? [];
-    list.push(fn);
-    this.listeners.set(type, list);
-  }
-
-  removeEventListener(type: string, fn: (...args: unknown[]) => void): void {
-    const list = this.listeners.get(type) ?? [];
-    this.listeners.set(
-      type,
-      list.filter((x) => x !== fn),
-    );
-  }
-
-  focus = vi.fn();
-  select = vi.fn();
-
-  click(): void {
-    for (const fn of this.listeners.get('click') ?? []) fn();
-  }
-
-  emit(type: string, event: unknown = {}): void {
-    for (const fn of this.listeners.get(type) ?? []) fn(event);
-  }
-
-  query(selector: (el: FakeEl) => boolean): FakeEl | null {
-    if (selector(this)) return this;
-    for (const c of this.children) {
-      const hit = c.query(selector);
-      if (hit) return hit;
-    }
-    return null;
-  }
-}
-
-function fakeDoc(): Document & { body: FakeEl; _keydown: Array<(e: unknown) => void> } {
-  const body = new FakeEl('body');
-  const keydown: Array<(e: unknown) => void> = [];
-  return {
-    body,
-    createElement: (tag: string) => new FakeEl(tag),
-    addEventListener: (type: string, fn: (e: unknown) => void) => {
-      if (type === 'keydown') keydown.push(fn);
-    },
-    removeEventListener: (type: string, fn: (e: unknown) => void) => {
-      if (type === 'keydown') {
-        const i = keydown.indexOf(fn);
-        if (i >= 0) keydown.splice(i, 1);
-      }
-    },
-    _keydown: keydown,
-  } as unknown as Document & { body: FakeEl; _keydown: Array<(e: unknown) => void> };
+function press(target: Element, extra: KeyboardEventInit = {}): void {
+  target.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'Enter', bubbles: true, cancelable: true, ...extra,
+  }));
 }
 
 describe('showLinkDialog', () => {
-  it('resolves null on cancel', async () => {
-    const doc = fakeDoc();
-    const pending = showLinkDialog(doc, { initialText: 'a', initialHref: 'https://x' });
-    const cancel = doc.body.query(
-      (el) => el.tagName === 'BUTTON' && (el.textContent === '取消' || el.textContent === 'Cancel'),
-    );
-    expect(cancel).not.toBeNull();
-    cancel!.click();
-    await expect(pending).resolves.toBeNull();
+  it('prefills the selected text and submits the edited address on Enter', async () => {
+    const pending = showLinkDialog(document, { initialText: 'Docs', initialHref: 'old.md' });
+    const url = document.querySelector<HTMLInputElement>('#lightink-link-href')!;
+    expect(document.activeElement).toBe(url);
+    expect(url.value).toBe('old.md');
+    url.value = '  new.md ';
+    press(url, { isComposing: true });
+    press(url, { keyCode: 229 });
+    expect(url.isConnected).toBe(true);
+    press(url);
+    await expect(pending).resolves.toEqual({ text: 'Docs', href: 'new.md' });
   });
 
-  it('resolves values on confirm', async () => {
-    const doc = fakeDoc();
-    const pending = showLinkDialog(doc, {
-      initialText: 'docs',
-      initialHref: 'https://example.com',
-      confirmLabel: '应用',
+  it('moves to the address, marks an empty field and clears the error on input', async () => {
+    const pending = showLinkDialog(document);
+    const text = document.querySelector<HTMLInputElement>('#lightink-link-text')!;
+    const url = document.querySelector<HTMLInputElement>('#lightink-link-href')!;
+    expect(document.activeElement).toBe(text);
+    press(text);
+    expect(document.activeElement).toBe(url);
+    press(url);
+    expect(url.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(url.getAttribute('aria-describedby')!)?.textContent).toBeTruthy();
+    url.value = 'relative.md';
+    url.dispatchEvent(new Event('input'));
+    expect(url.hasAttribute('aria-invalid')).toBe(false);
+    document.querySelector<HTMLButtonElement>('.lightink-modal-btn--primary')!.click();
+    await expect(pending).resolves.toEqual({ text: 'relative.md', href: 'relative.md' });
+  });
+
+  it('removes a link explicitly, retaining the original label', async () => {
+    const pending = showLinkDialog(document, {
+      initialText: 'Docs', initialHref: 'read.md', labels: { remove: '移除链接' },
     });
-    // Fill inputs
-    const inputs = [] as FakeEl[];
-    const walk = (el: FakeEl): void => {
-      if (el.tagName === 'INPUT') inputs.push(el);
-      for (const c of el.children) walk(c);
-    };
-    walk(doc.body);
-    expect(inputs.length).toBeGreaterThanOrEqual(2);
-    inputs[0]!.value = '新标题';
-    inputs[1]!.value = 'https://new.example';
-    const ok = doc.body.query((el) => el.tagName === 'BUTTON' && el.textContent === '应用');
-    ok!.click();
-    await expect(pending).resolves.toEqual({
-      text: '新标题',
-      href: 'https://new.example',
-    });
+    document.querySelector<HTMLInputElement>('#lightink-link-text')!.value = 'Changed';
+    document.querySelector<HTMLButtonElement>('.lightink-link-remove')!.click();
+    await expect(pending).resolves.toEqual({ text: 'Docs', href: '', remove: true });
+  });
+
+  it('closes with no edit and restores the original focus on cancel', async () => {
+    const trigger = document.createElement('button');
+    document.body.append(trigger);
+    trigger.focus();
+    const pending = showLinkDialog(document, { initialText: 'a', initialHref: 'https://x' });
+    document.querySelector<HTMLButtonElement>('.lightink-modal-btn--plain')!.click();
+    await expect(pending).resolves.toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
   });
 });
 
 describe('showOpenLinkConfirm', () => {
-  it('resolves false on cancel and true on open', async () => {
-    const doc = fakeDoc();
-    const pending = showOpenLinkConfirm(doc, 'https://example.com');
-    const cancel = doc.body.query(
-      (el) => el.tagName === 'BUTTON' && (el.textContent === '取消' || el.textContent === 'Cancel'),
-    );
-    cancel!.click();
+  it('renders the destination as text and only accepts the topmost dialog’s decision', async () => {
+    const url = 'https://example.com/?x=<strong>safe</strong>';
+    const pending = showOpenLinkConfirm(document, url);
+    expect(document.querySelector('.lightink-link-dialog-target')?.textContent).toBe(url);
+    expect(document.querySelector('.lightink-link-dialog-target strong')).toBeNull();
+    const edit = showLinkDialog(document);
+    const field = document.querySelector<HTMLInputElement>('#lightink-link-href')!;
+    field.value = 'new.md';
+    press(field);
+    await edit;
+    document.querySelector<HTMLButtonElement>('.lightink-modal-btn--plain')!.click();
     await expect(pending).resolves.toBe(false);
-
-    const pending2 = showOpenLinkConfirm(doc, 'https://example.com');
-    const open = doc.body.query(
-      (el) => el.tagName === 'BUTTON' && (el.textContent === '打开' || el.textContent === 'Open'),
-    );
-    open!.click();
-    await expect(pending2).resolves.toBe(true);
+    const opened = showOpenLinkConfirm(document, url);
+    document.querySelector<HTMLButtonElement>('.lightink-modal-btn--primary')!.click();
+    await expect(opened).resolves.toBe(true);
   });
 });
 
@@ -184,6 +107,16 @@ function helpFakeDoc(): Document {
 }
 
 describe('renderCheatsheet', () => {
+  it('filters by localized action, category, or either platform’s modifier names', () => {
+    const save = { group: '文档', label: '另存为', shortcut: '⌘⇧S' };
+    const tab = { group: '导航', label: '上一个标签', shortcut: 'Ctrl+Shift+Tab' };
+    const bindings = [save, tab];
+    expect(groupShortcuts(bindings, 'ctrl shift s').get('文档')).toEqual([save]);
+    expect(groupShortcuts(bindings, '⌘⇧⇥').get('导航')).toEqual([tab]);
+    expect(groupShortcuts(bindings, '标签').size).toBe(1);
+    expect(groupShortcuts(bindings, '导航').size).toBe(1);
+  });
+
   it('渲染绑定列表，每项含标签与快捷键', () => {
     const bindings: CheatBinding[] = [
       { label: '新建', shortcut: 'Ctrl+N' },

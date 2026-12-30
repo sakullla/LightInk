@@ -9,6 +9,7 @@
  */
 
 import { adoptDialogSurfaceTheme, inferDialogThemeHost } from './confirm-dialog.js';
+import { createIcon } from './icons.js';
 import { labelModal, mountModalFocus } from './modal-focus.js';
 import type {
   UpdateAvailableInfo,
@@ -57,7 +58,7 @@ export function defaultUpdateDialogLabels(locale: UpdateUiLocale): UpdateDialogL
       cancelDownload: 'Cancel Download',
       retry: 'Retry',
       fallbackHint:
-        'In-app installation is not available for this build. Open the GitHub Releases page to download the latest package.',
+        'Download the installer from GitHub Releases to update this build.',
       downloading: 'Downloading update…',
       downloadingProgress: (percent, downloaded, total) =>
         `Downloading… ${percent}% (${downloaded} / ${total})`,
@@ -82,7 +83,7 @@ export function defaultUpdateDialogLabels(locale: UpdateUiLocale): UpdateDialogL
     skipVersion: '忽略此版本',
     cancelDownload: '取消下载',
     retry: '重试',
-    fallbackHint: '当前平台或分发包不支持应用内原地安装，请前往 GitHub 发布页下载安装包更新。',
+    fallbackHint: '此版本需要前往 GitHub 发布页下载安装包。',
     downloading: '正在下载更新…',
     downloadingProgress: (percent, downloaded, total) =>
       `正在下载… ${percent}%（${downloaded} / ${total}）`,
@@ -118,6 +119,37 @@ export function summarizeReleaseNotes(notes: string): string {
     }
   }
   return '';
+}
+
+/** Format plain release notes without inserting HTML from the update feed. */
+function renderNotes(container: HTMLElement, notes: string): void {
+  const doc = container.ownerDocument;
+  const fragment = doc.createDocumentFragment();
+  let list: HTMLUListElement | null = null;
+  for (const raw of notes.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) {
+      list = null;
+      continue;
+    }
+    const bullet = /^[-*•]\s+(.+)/.exec(line);
+    if (bullet) {
+      if (!list) {
+        list = doc.createElement('ul');
+        fragment.append(list);
+      }
+      const entry = doc.createElement('li');
+      entry.textContent = bullet[1]!;
+      list.append(entry);
+    } else {
+      list = null;
+      const heading = /^#{1,6}\s+(.+)/.exec(line);
+      const paragraph = doc.createElement(heading ? 'h3' : 'p');
+      paragraph.textContent = heading?.[1] ?? line;
+      fragment.append(paragraph);
+    }
+  }
+  container.replaceChildren(fragment);
 }
 
 export interface UpdateDialogOptions {
@@ -159,7 +191,7 @@ export function openUpdateDialog(
   const dismiss = doc.createElement('button');
   dismiss.type = 'button';
   dismiss.className = 'lightink-modal-dismiss';
-  dismiss.textContent = '×';
+  dismiss.append(createIcon(doc, 'close'));
   dismiss.dataset.updateAction = 'dismiss';
   head.append(title, dismiss);
 
@@ -245,7 +277,13 @@ export function openUpdateDialog(
   primaryActions.append(fallbackOpenBtn, cancelDownloadBtn, primaryBtn);
   footer.append(secondaryActions, primaryActions);
 
-  dialog.append(head, summary, notesLabel, notesBox, fallbackNote, progressWrap, statusLine, footer);
+  const details = doc.createElement('div');
+  details.className = 'lightink-update-details';
+  details.setAttribute('role', 'region');
+  details.tabIndex = 0;
+  details.append(summary, notesLabel, notesBox, fallbackNote);
+  dialog.append(head, details, progressWrap, statusLine, footer);
+  let renderedNotes: string | null = null;
   overlay.appendChild(dialog);
   labelModal(dialog, title);
 
@@ -278,6 +316,7 @@ export function openUpdateDialog(
     dismiss.setAttribute('aria-label', l.close);
     dismiss.title = l.close;
     notesLabel.textContent = l.releaseNotesTitle;
+    details.setAttribute('aria-label', l.releaseNotesTitle);
     skipBtn.textContent = l.skipVersion;
     laterBtn.textContent = l.remindLater;
     cancelDownloadBtn.textContent = l.cancelDownload;
@@ -289,7 +328,11 @@ export function openUpdateDialog(
       targetSpan.textContent = `v${update.version}`;
       dateSpan.textContent = update.publishedAt ? update.publishedAt.slice(0, 10) : '';
       dateSpan.hidden = dateSpan.textContent === '';
-      notesBox.textContent = update.notes.trim() !== '' ? update.notes : l.emptyNotes;
+      const notes = update.notes.trim() || l.emptyNotes;
+      if (renderedNotes !== notes) {
+        renderNotes(notesBox, notes);
+        renderedNotes = notes;
+      }
       fallbackNote.hidden = update.inAppInstallSupported;
     }
 

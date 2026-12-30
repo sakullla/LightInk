@@ -1,9 +1,8 @@
 /**
  * `reader-chrome` — 读书页常驻控件（R1 / R4 / R5）。
  *
- * 文字书与 PDF 打开时顶栏、底栏已经展开。空闲、页内单击和 Escape 都不再
- * 把它们收起。顶栏是返回书架 · 目录 · 排版 · 书签 · 搜索，助手仅在 AI
- * 已配置时出现。触屏同样把这些动作留在顶栏，允许换行，命中高度 48px。
+ * 文字书与 PDF 打开时顶栏、底栏已经展开。窄窗和分屏时，返回、目录和排版
+ * 常驻顶栏，其他操作收进同一组按钮组成的菜单。触屏命中高度 48px。
  * 书签是一等开关：对当前位置添加/取消书签，按钮按当前位置是否已书签呈现
  * 两态（aria-pressed + is-bookmarked）；进度轨在 TOC 刻度之外再画书签刻度
  *（可点击跳转）。搜索打开同一套标注侧栏（列表 + 书内搜索），不再另放
@@ -30,6 +29,9 @@ import {
 } from '../conceal/conceal-status.js';
 import { formatReaderPercent } from './reader-progress-ui.js';
 import { hasActiveModalOverlay, isModalTarget } from '../ui/shortcuts.js';
+import { createIcon } from '../ui/icons.js';
+
+let moreToolsSeq = 0;
 
 const READER_OWNED_OVERLAY_CLASSES = [
   'lightink-reader-chrome-panel',
@@ -636,9 +638,10 @@ export function createReaderChrome(
       { kind: 'path', d: 'M11.5 5.5 5 12l6.5 6.5' },
     ],
     toc: [
-      { kind: 'path', d: 'M4 7h16' },
-      { kind: 'path', d: 'M4 12h13' },
-      { kind: 'path', d: 'M4 17h10' },
+      { kind: 'path', d: 'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11' },
+    ],
+    markdownEdit: [
+      { kind: 'path', d: 'M15 5l4 4M4 16l-1 5 5-1L21 7l-4-4Z' },
     ],
     typography: [
       { kind: 'path', d: 'M4 6.5h11' },
@@ -750,9 +753,21 @@ export function createReaderChrome(
   barTitle.setAttribute('aria-hidden', 'true');
   const tools = document.createElement('div');
   tools.className = 'lightink-reader-chrome-tools';
-  tools.append(
-    tocButton,
-    typographyButton,
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'lightink-reader-chrome-more';
+  more.title = deps.locale === 'en' ? 'More reading tools' : '更多阅读工具';
+  more.setAttribute('aria-label', more.title);
+  more.setAttribute('aria-expanded', 'false');
+  more.append(createIcon(document, 'more'));
+  applyButtonLayout(more, touchMode);
+  const extraTools = document.createElement('div');
+  extraTools.className = 'lightink-reader-chrome-extra';
+  extraTools.id = 'lightink-reader-tools-' + ++moreToolsSeq;
+  extraTools.setAttribute('role', 'group');
+  extraTools.setAttribute('aria-label', more.title);
+  more.setAttribute('aria-controls', extraTools.id);
+  extraTools.append(
     bookmarkButton,
     searchButton,
     assistantButton,
@@ -760,6 +775,69 @@ export function createReaderChrome(
     ...(settingsButton !== null ? [settingsButton] : []),
     immersiveButton,
   );
+  tools.append(tocButton, typographyButton, more, extraTools);
+  // One set of controls, including live bookmark, notes and companion state, at every width.
+  const moreOpen = (): boolean => more.getAttribute('aria-expanded') === 'true';
+  const closeMore = (restoreFocus = false): boolean => {
+    if (!moreOpen()) return false;
+    more.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', outsideMore, true);
+    document.removeEventListener('focusin', outsideMore, true);
+    window.removeEventListener('blur', leaveMore);
+    if (restoreFocus) more.focus({ preventScroll: true });
+    return true;
+  };
+  function leaveMore(): void {
+    closeMore();
+  }
+  function outsideMore(event: Event): void {
+    if (event.target instanceof Node && !extraTools.contains(event.target) && !more.contains(event.target)) {
+      closeMore();
+    }
+  }
+  const moreItems = (): HTMLButtonElement[] =>
+    Array.from(extraTools.querySelectorAll<HTMLButtonElement>('button:not([hidden]):not(:disabled)'));
+  const openMore = (last = false): void => {
+    more.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', outsideMore, true);
+    document.addEventListener('focusin', outsideMore, true);
+    window.addEventListener('blur', leaveMore);
+    const items = moreItems();
+    items[last ? items.length - 1 : 0]?.focus();
+  };
+  more.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!closeMore(true)) openMore();
+  });
+  more.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    event.stopPropagation();
+    openMore(event.key === 'ArrowUp');
+  });
+  extraTools.addEventListener('keydown', (event) => {
+    if (!moreOpen() || event.isComposing) return;
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      closeMore(true);
+      return;
+    }
+    const items = moreItems();
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 :
+      (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[next]?.focus();
+  });
+  extraTools.addEventListener('click', (event) => {
+    if (event.target instanceof Element && event.target.closest('button')) closeMore(true);
+  }, true);
+  const moreResize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+    if (moreOpen() && more.getClientRects().length === 0) closeMore();
+  });
+  moreResize?.observe(more);
   if (touchMode) {
     const hit = `${READER_CHROME_TOUCH_HIT_PX}px`;
     const gap = `${READER_CHROME_TOUCH_GAP_PX}px`;
@@ -951,6 +1029,7 @@ export function createReaderChrome(
   let concealOpacity: HTMLInputElement | null = null;
   let concealOpacityText: HTMLElement | null = null;
   let concealOpacityScale: HTMLElement | null = null;
+  let concealOpacityValue: HTMLElement | null = null;
   let concealCustom: HTMLElement | null = null;
   let concealLayoutKey = '';
   let concealBoss: HTMLParagraphElement | null = null;
@@ -986,6 +1065,7 @@ export function createReaderChrome(
     writeAttr(element, 'data-revealed', barShown ? 'true' : 'false');
     element.classList.toggle('is-revealed', barShown);
     bar.hidden = !barShown;
+    if (!barShown) closeMore();
     writeAttr(bar, 'aria-hidden', barShown ? 'false' : 'true');
     bar.style.display = barShown ? 'flex' : 'none';
     if (barShown) {
@@ -1068,7 +1148,7 @@ export function createReaderChrome(
       assistantButton.remove();
     } else if (!tools.contains(assistantButton)) {
       const anchorBefore = companionButton ?? settingsButton ?? immersiveButton;
-      tools.insertBefore(assistantButton, anchorBefore);
+      extraTools.insertBefore(assistantButton, anchorBefore);
     }
   };
 
@@ -1203,6 +1283,12 @@ export function createReaderChrome(
     if (destroyed) {
       return false;
     }
+    if (concealPanel?.hidden === false) {
+      setConcealExpanded(false);
+      concealToggle?.focus({ preventScroll: true });
+      return true;
+    }
+    if (closeMore(true)) return true;
     if (deps.isSelectionToolbarVisible?.() === true) {
       deps.hideSelectionToolbar?.();
       return true;
@@ -1237,6 +1323,11 @@ export function createReaderChrome(
       }
       return;
     }
+    if (concealPanel?.hidden === false) {
+      setConcealExpanded(false);
+      return;
+    }
+    if (closeMore()) return;
     if (
       target instanceof Element &&
       typeof target.closest === 'function' &&
@@ -1809,6 +1900,7 @@ export function createReaderChrome(
     const percent = formatReaderPercent(snapshot.progress);
     const ratio = Number.isFinite(snapshot.progress) ? Math.min(1, Math.max(0, snapshot.progress)) : 0;
     footerChapterTitle.textContent = title;
+    footerChapterTitle.title = title;
     if (chapterNavEnabled) {
       const prevLabel = snapshot.prevChapterLabel?.trim() || labels.prevChapter;
       const nextLabel = snapshot.nextChapterLabel?.trim() || labels.nextChapter;
@@ -1937,6 +2029,7 @@ export function createReaderChrome(
       concealToggle.textContent = texts.toggle;
     }
     writeAttr(concealToggle, 'aria-label', texts.toggleLabel);
+    writeAttr(concealToggle, 'title', texts.toggleLabel);
     concealPanel.setAttribute('aria-label', texts.toggleLabel);
     const scenes = concealPanel.querySelector<HTMLElement>('.lightink-reader-conceal-scenes');
     if (scenes !== null) {
@@ -1951,6 +2044,7 @@ export function createReaderChrome(
       }
       writeAttr(button, 'aria-label', label);
       const selected = scene === choice;
+      button.tabIndex = selected || (scene === 'custom' && choice === 'normal') ? 0 : -1;
       writeAttr(button, 'aria-checked', selected ? 'true' : 'false');
       button.classList.toggle('is-active', selected);
     }
@@ -1963,6 +2057,9 @@ export function createReaderChrome(
     }
     for (const [choice, result] of concealSceneResults) {
       const sentence = concealSceneResult(choice, texts);
+      result.hidden = scene !== choice;
+      const button = concealSceneButtons.get(choice);
+      if (button) writeAttr(button, 'title', sentence);
       if (result.textContent !== sentence) {
         result.textContent = sentence;
       }
@@ -2004,18 +2101,24 @@ export function createReaderChrome(
       let error = false;
       if (locked) {
         reason = texts.needsTransparent;
-        error = true;
       } else if (refused !== undefined && prefs[prefKey] !== true) {
         reason = refused;
         error = true;
       } else if (prefKey === 'clickThrough' && prefs.transparentMode) {
         reason = texts.clickThroughHint;
       }
-      toggle.reason.hidden = reason === '';
+      // Keep each switch's accessible explanation, with one shared visual hint.
+      toggle.reason.hidden = reason === '' || locked;
+      toggle.input.parentElement?.setAttribute('title', locked ? reason : '');
       if (toggle.reason.textContent !== reason) {
         toggle.reason.textContent = reason;
       }
       toggle.reason.classList.toggle('is-error', error);
+    }
+    const hint = concealPanel.querySelector<HTMLElement>('.lightink-reader-conceal-hint');
+    if (hint) {
+      hint.hidden = prefs.transparentMode;
+      if (hint.textContent !== texts.needsTransparent) hint.textContent = texts.needsTransparent;
     }
     if (concealOpacityText !== null && concealOpacityText.textContent !== texts.contentOpacity) {
       concealOpacityText.textContent = texts.contentOpacity;
@@ -2030,6 +2133,7 @@ export function createReaderChrome(
       if (!(concealOpacityDragging && parsed !== null) && concealOpacity.value !== String(prefs.contentOpacity)) {
         concealOpacity.value = String(prefs.contentOpacity);
       }
+      if (concealOpacityValue) concealOpacityValue.textContent = `${concealOpacity.value}%`;
     }
     if (concealBoss !== null) {
       const boss = texts.bossKeyActive.replace('{combo}', prefs.bossPrimary);
@@ -2039,7 +2143,8 @@ export function createReaderChrome(
     }
     // 拒绝原因或自定义说明改变顶栏高度时，顶带要按新的 bar 矩形重测。
     const layoutKey = [
-      concealCustomEffectNode?.hidden === false ? 'custom' : '',
+      scene,
+      prefs.transparentMode ? 'transparent' : '',
       ...READER_CONCEAL_TOGGLE_KEYS.map((key) => {
         const reason = concealToggles.get(key)?.reason;
         return reason === undefined || reason.hidden ? '' : reason.textContent ?? '';
@@ -2069,6 +2174,20 @@ export function createReaderChrome(
     renderConcealBar();
   };
 
+  function outsideConceal(event: Event): void {
+    if (event.target instanceof Node && !concealPanel?.contains(event.target) && !concealToggle?.contains(event.target)) {
+      setConcealExpanded(false);
+    }
+  }
+  function leaveConceal(): void {
+    if (document.activeElement?.tagName === 'IFRAME') setConcealExpanded(false);
+  }
+  const stopConcealDismissal = (): void => {
+    document.removeEventListener('pointerdown', outsideConceal, true);
+    document.removeEventListener('focusin', outsideConceal, true);
+    window.removeEventListener('blur', leaveConceal);
+  };
+
   const setConcealExpanded = (expanded: boolean): void => {
     if (concealPanel === null || concealToggle === null) {
       return;
@@ -2084,7 +2203,14 @@ export function createReaderChrome(
     }
     writeAttr(concealToggle, 'aria-expanded', expanded ? 'true' : 'false');
     if (expanded) {
+      closeMore();
       renderConcealBar();
+      concealPanel.scrollTop = 0;
+      document.addEventListener('pointerdown', outsideConceal, true);
+      document.addEventListener('focusin', outsideConceal, true);
+      window.addEventListener('blur', leaveConceal);
+    } else {
+      stopConcealDismissal();
     }
     syncDom();
     if (!expanded && concealTop !== 'held' && concealBottom !== 'held' && revealed && !touchMode) {
@@ -2159,6 +2285,8 @@ export function createReaderChrome(
         const sceneResult = document.createElement('p');
         sceneResult.className = 'lightink-reader-conceal-scene-result';
         sceneResult.dataset.concealSceneResult = choice;
+        sceneResult.id = `${panelId}-${choice}`;
+        sceneButton.setAttribute('aria-describedby', sceneResult.id);
         const sceneItem = document.createElement('div');
         sceneItem.className = 'lightink-reader-conceal-scene-item';
         sceneItem.append(sceneButton, sceneResult);
@@ -2166,6 +2294,24 @@ export function createReaderChrome(
         concealSceneResults.set(choice, sceneResult);
         scenes.append(sceneItem);
       }
+      scenes.addEventListener('keydown', (event) => {
+        if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+        const buttons = [...concealSceneButtons.values()];
+        const index = buttons.indexOf(event.target as HTMLButtonElement);
+        if (index < 0) return;
+        let nextIndex: number;
+        switch (event.key) {
+          case 'ArrowRight': case 'ArrowDown': nextIndex = (index + 1) % buttons.length; break;
+          case 'ArrowLeft': case 'ArrowUp': nextIndex = (index + buttons.length - 1) % buttons.length; break;
+          case 'Home': nextIndex = 0; break;
+          case 'End': nextIndex = buttons.length - 1; break;
+          default: return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        buttons[nextIndex]?.focus();
+        buttons[nextIndex]?.click();
+      });
       const custom = document.createElement('span');
       custom.className = 'lightink-reader-conceal-scene is-readonly';
       custom.dataset.concealScene = 'custom';
@@ -2183,6 +2329,9 @@ export function createReaderChrome(
       const opacityField = document.createElement('label');
       opacityField.className = 'lightink-reader-conceal-opacity';
       const opacityText = document.createElement('span');
+      const opacityValue = document.createElement('span');
+      opacityValue.className = 'lightink-reader-conceal-value';
+      opacityValue.setAttribute('aria-hidden', 'true');
       const opacityScale = document.createElement('span');
       opacityScale.className = 'lightink-reader-conceal-opacity-scale';
       opacityScale.dataset.concealReaderOpacityScale = 'true';
@@ -2210,12 +2359,13 @@ export function createReaderChrome(
         }
         concealOpacityDirty = true;
         concealOpacityDragging = true;
+        opacityValue.textContent = `${value}%`;
         concealDeps.previewOpacity(value);
       });
       slider.addEventListener('change', finishOpacity);
       slider.addEventListener('pointerup', finishOpacity);
       slider.addEventListener('blur', finishOpacity);
-      opacityField.append(opacityText, slider, opacityScale);
+      opacityField.append(opacityText, slider, opacityValue, opacityScale);
       const toggleNodes: HTMLElement[] = [];
       for (const prefKey of READER_CONCEAL_TOGGLE_KEYS) {
         const wrap = document.createElement('div');
@@ -2229,6 +2379,8 @@ export function createReaderChrome(
         const reason = document.createElement('p');
         reason.className = 'lightink-reader-conceal-switch-reason';
         reason.dataset.concealReaderSwitchReason = prefKey;
+        reason.id = `${panelId}-${prefKey}`;
+        input.setAttribute('aria-describedby', reason.id);
         reason.hidden = true;
         switchLabel.append(input, text);
         wrap.append(switchLabel, reason);
@@ -2257,7 +2409,12 @@ export function createReaderChrome(
       const boss = document.createElement('p');
       boss.className = 'lightink-reader-conceal-boss';
       boss.dataset.concealReaderBoss = 'true';
-      panel.append(scenesRow, transparentNode, opacityField, ...restNodes, boss);
+      const hint = document.createElement('p');
+      hint.className = 'lightink-reader-conceal-hint';
+      const status = document.createElement('div');
+      status.className = 'lightink-reader-conceal-status';
+      status.append(hint, boss);
+      panel.append(scenesRow, transparentNode, opacityField, ...restNodes, status);
       toggle.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -2272,6 +2429,7 @@ export function createReaderChrome(
       concealOpacity = slider;
       concealOpacityText = opacityText;
       concealOpacityScale = opacityScale;
+      concealOpacityValue = opacityValue;
       concealBoss = boss;
       concealMounted = true;
     }
@@ -2306,6 +2464,7 @@ export function createReaderChrome(
     } else {
       concealToggle?.remove();
     }
+    stopConcealDismissal();
     concealPanel?.remove();
     concealMounted = false;
     concealToggle = null;
@@ -2313,6 +2472,7 @@ export function createReaderChrome(
     concealOpacity = null;
     concealOpacityText = null;
     concealOpacityScale = null;
+    concealOpacityValue = null;
     concealCustom = null;
     concealCustomEffectNode = null;
     concealBoss = null;
@@ -2388,6 +2548,9 @@ export function createReaderChrome(
       detachDragEnd = null;
       concealUnsubscribe?.();
       concealUnsubscribe = null;
+      if (concealMounted) stopConcealDismissal();
+      closeMore();
+      moreResize?.disconnect();
       deps.onDestroy?.();
       detach();
       element.remove();

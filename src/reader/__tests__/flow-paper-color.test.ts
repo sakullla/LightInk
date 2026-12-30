@@ -73,6 +73,21 @@ describe('applyFlowTypography 命中色变量透传（章内搜索命中随主�
     expect(html.style.getPropertyValue('--lightink-bg')).toBe('#2a2a2a');
   });
 
+  it('passes all preset font stacks through to the book and renders the selected pixel size', () => {
+    const fonts = { '--lightink-font-body': 'Georgia', '--lightink-font-ui': 'Arial', '--lightink-font-mono': 'monospace' };
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue(computedStub(fonts));
+    const root = document.createElement('div');
+    const doc = freshFrameDocument();
+    applyFlowTypography(root, doc);
+    expect(doc.body.style.fontSize).toBe('18px');
+    for (const [token, value] of Object.entries(fonts)) {
+      expect(doc.documentElement.style.getPropertyValue(token)).toBe(value);
+    }
+    root.style.setProperty('--lightink-reader-font-scale', '1.0625');
+    applyFlowTypography(root, doc);
+    expect(doc.body.style.fontSize).toBe('17px');
+  });
+
   it('宿主未定义时透传为空，让 FLOW_FRAME_CSS 回退 warm-light 档', () => {
     vi.spyOn(window, 'getComputedStyle').mockReturnValue(
       computedStub({ '--lightink-bg': '#fbf0d9' }),

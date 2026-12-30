@@ -39,8 +39,8 @@ export interface ApplicationStateSyncOptions {
   readonly initialDelayMs?: number;
   readonly retryDelaysMs?: readonly number[];
   readonly eventTarget?: SyncEventTarget;
-  /** Synchronously re-apply UI preferences while storage notifications are suppressed. */
-  readonly onStorageApplied?: (records: readonly SyncRecord[]) => void;
+  /** Refresh only preferences changed by the server, with local notifications suppressed. */
+  readonly onStorageApplied?: (records: readonly SyncRecord[], changed: ReadonlySet<string>) => void;
   readonly onRecordsApplied?: (records: readonly SyncRecord[]) => void | Promise<void>;
   readonly onError?: (error: unknown) => void;
   /**
@@ -122,6 +122,7 @@ export class ApplicationStateSync {
   private readonly retryDelaysMs: readonly number[];
   private readonly baseline = new Map<string, StoredValue>();
   private readonly dirtyKeys = new Set<string>();
+  private readonly changedPreferences = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running: Promise<SyncStatus | null> | null = null;
   private started = false;
@@ -277,11 +278,14 @@ export class ApplicationStateSync {
     }
     records = await this.options.records.listRecords();
     this.applyStorageRecords(records, true);
-    this.applying = true;
-    try {
-      this.options.onStorageApplied?.(records);
-    } finally {
-      this.applying = false;
+    if (this.changedPreferences.size) {
+      this.applying = true;
+      try {
+        this.options.onStorageApplied?.(records, new Set(this.changedPreferences));
+        this.changedPreferences.clear();
+      } finally {
+        this.applying = false;
+      }
     }
     await this.options.onRecordsApplied?.(records);
     this.captureBaseline(true);
@@ -303,10 +307,15 @@ export class ApplicationStateSync {
         continue;
       }
       if (next !== null && !isSyncableStorageEntry(record.field, next)) continue;
+      if ((current[record.field] ?? null) === next) {
+        this.baseline.set(record.field, next);
+        continue;
+      }
       this.applying = true;
       try {
         if (next === null) this.options.storage.removeItem(record.field);
         else this.options.storage.setItem(record.field, next);
+        this.changedPreferences.add(record.field);
         this.baseline.set(record.field, next);
       } finally {
         this.applying = false;

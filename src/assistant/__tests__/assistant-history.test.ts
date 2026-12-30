@@ -218,6 +218,24 @@ describe('create / switch / delete / restore activeId', () => {
     expect(created.conversations[2]!.updatedAt).toBe(50);
   });
 
+  it('keeps a compact confirmation across restarts and ignores malformed receipts', () => {
+    const confirmation = { failed: false, detail: '已归入文史分组' };
+    const messages = [
+      user('帮我归类', 1),
+      user('continue after tool confirmation', 2, { confirmation }),
+      assistant('完成', 3, { confirmation }),
+    ];
+    const store = parseAssistantHistoryStore(JSON.stringify({
+      messages: [...messages, { ...messages[1], confirmation: { failed: 'no', detail: null } }],
+    }));
+    const restored = parseAssistantHistoryStore(serializeAssistantHistoryStore(store));
+    const [request, receipt, reply, malformed] = activeAssistantConversation(restored)!.messages;
+    expect(request).toEqual(messages[0]);
+    expect(receipt).toEqual(messages[1]);
+    expect(reply).not.toHaveProperty('confirmation');
+    expect(malformed).not.toHaveProperty('confirmation');
+  });
+
   it('round-trips tool calls so a restarted chat still has the download target', () => {
     const store: AssistantHistoryStore = {
       version: 2,

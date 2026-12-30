@@ -144,7 +144,7 @@ describe('keyboard-inset overlay consumers', () => {
     );
   });
 
-  it('archive-password overlay consumes keyboard-inset and can close after inset returns to 0', async () => {
+  it('lets the shared form CSS handle the keyboard inset and closes when it returns to 0', async () => {
     document.documentElement.setAttribute('data-android', '');
     const pending = showArchivePasswordDialog(document, {
       displayName: 'secret.cbz',
@@ -154,9 +154,8 @@ describe('keyboard-inset overlay consumers', () => {
     const overlay = document.querySelector<HTMLElement>('.lightink-modal-overlay')!;
     const dialog = document.querySelector<HTMLElement>('.lightink-link-dialog')!;
     const input = document.querySelector<HTMLInputElement>('#lightink-archive-password')!;
-    expect(overlay.style.paddingBottom).toBe('var(--lightink-keyboard-inset, 0px)');
-    // 单一扣减（T4）：触屏高度预算交给 library.css 触屏规则（html[data-keyboard] 锚定），
-    // 内联 max-height 不再消费 keyboard-inset，避免 bottom 与 max-height 双扣。
+    expect(overlay.style.paddingBottom).toBe('');
+    expect(overlay.matches('.lightink-modal-overlay:has(.lightink-link-dialog)')).toBe(true);
     expect(dialog.style.maxHeight).toBe('');
     expect(input).toBeInstanceOf(HTMLInputElement);
     applyKeyboardInset(280);

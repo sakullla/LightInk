@@ -1,73 +1,10 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 
 import {
   createEditorEmptyState,
   filterRecentMarkdownPaths,
 } from '../editor-empty-state.js';
-
-class FakeEl {
-  className = '';
-  hidden = false;
-  type = '';
-  title = '';
-  children: FakeEl[] = [];
-  parentElement: FakeEl | null = null;
-  private ownText = '';
-  private readonly listeners = new Map<string, Array<() => void>>();
-
-  constructor(readonly tagName: string) {}
-
-  get textContent(): string {
-    return this.ownText + this.children.map((c) => c.textContent).join('');
-  }
-
-  set textContent(value: string) {
-    this.ownText = value;
-    this.children = [];
-  }
-
-  appendChild(child: FakeEl): FakeEl {
-    child.parentElement = this;
-    this.children.push(child);
-    return child;
-  }
-
-  append(...kids: FakeEl[]): void {
-    for (const kid of kids) this.appendChild(kid);
-  }
-
-  replaceChildren(...kids: FakeEl[]): void {
-    for (const old of this.children) old.parentElement = null;
-    this.children = [];
-    for (const kid of kids) this.appendChild(kid);
-  }
-
-  remove(): void {
-    if (this.parentElement === null) return;
-    const idx = this.parentElement.children.indexOf(this);
-    if (idx >= 0) this.parentElement.children.splice(idx, 1);
-    this.parentElement = null;
-  }
-
-  addEventListener(type: string, fn: () => void): void {
-    const list = this.listeners.get(type) ?? [];
-    list.push(fn);
-    this.listeners.set(type, list);
-  }
-
-  click(): void {
-    for (const fn of this.listeners.get('click') ?? []) fn();
-  }
-
-  findByClass(cls: string): FakeEl | null {
-    if (this.className.split(/\s+/).includes(cls)) return this;
-    for (const child of this.children) {
-      const hit = child.findByClass(cls);
-      if (hit !== null) return hit;
-    }
-    return null;
-  }
-}
 
 describe('filterRecentMarkdownPaths', () => {
   it('keeps only Markdown extensions and caps count', () => {
@@ -85,16 +22,12 @@ describe('filterRecentMarkdownPaths', () => {
 
 describe('createEditorEmptyState', () => {
   it('mounts when zero tabs are open, renders recent Markdown files, and detaches when tabs open', async () => {
-    const doc = {
-      createElement: (tag: string) => new FakeEl(tag),
-    } as unknown as Document;
-    const host = new FakeEl('div');
+    const host = document.createElement('div');
     const onNew = vi.fn();
     const onOpen = vi.fn();
     const onOpenRecent = vi.fn();
 
-    const empty = createEditorEmptyState(host as unknown as HTMLElement, {
-      doc,
+    const empty = createEditorEmptyState(host, {
       labels: () => ({
         title: '暂无打开的文档',
         hint: '新建或打开文档',
@@ -112,15 +45,18 @@ describe('createEditorEmptyState', () => {
 
     empty.sync(false);
     expect(host.children).toHaveLength(1);
-    const root = empty.element as unknown as FakeEl;
+    const root = empty.element;
+    expect(root.querySelector('h2')?.id).toBe(root.getAttribute('aria-labelledby'));
+    root.querySelector<HTMLButtonElement>('.lightink-editor-empty__btn:not(.lightink-editor-empty__btn--primary)')?.click();
+    expect(onOpen).toHaveBeenCalledOnce();
     expect(root.hidden).toBe(false);
 
-    root.findByClass('lightink-editor-empty__btn--primary')?.click();
+    root.querySelector<HTMLButtonElement>('.lightink-editor-empty__btn--primary')?.click();
     expect(onNew).toHaveBeenCalledOnce();
 
     await Promise.resolve();
     await Promise.resolve();
-    const recentItem = root.findByClass('lightink-editor-empty__recent-item');
+    const recentItem = root.querySelector<HTMLButtonElement>('.lightink-editor-empty__recent-item');
     expect(recentItem).not.toBeNull();
     expect(recentItem?.textContent).toContain('design.md');
     recentItem?.click();

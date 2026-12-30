@@ -8,7 +8,7 @@
  *   LIGHTINK_CAPTURE_THEMES=warm-light,midnight node scripts/capture-ui.mjs
  *   LIGHTINK_CAPTURE_AI=1 node scripts/capture-ui.mjs
  *   LIGHTINK_CAPTURE_WORKFLOW=1 node scripts/capture-ui.mjs
- * WORKFLOW 模式使用独立的读写往返场景，涵盖筛选、设置定位、源码、专注、历史与摘录。
+ * WORKFLOW 模式使用独立的读写往返场景，涵盖筛选、设置定位、源码、专注、历史、摘录和触控写作。
  * AI 模式使用内存配置、模拟流式回复与翻译，不读取密钥、不访问 AI 服务。
  *
  * 默认矩阵还覆盖：首次运行引导（onboarding 场景在独立页面清除完成标记，
@@ -58,7 +58,8 @@ async function attempt(label, fn) {
   } catch (error) {
     const text = String(error).replace(/\u001b\[[0-9;]*m/g, '');
     // Playwright 的拦截说明在日志尾部（"<div ...> intercepts pointer events"），保留尾部。
-    const detail = text.slice(-420).replace(/\s+/g, ' ');
+    const compact = text.replace(/\s+/g, ' ');
+    const detail = compact.length <= 600 ? compact : compact.slice(0, 200) + ' … ' + compact.slice(-400);
     record({ label, error: detail });
     return false;
   }
@@ -346,16 +347,50 @@ export function installFixtures({
 }) {
   const encoder = new TextEncoder();
   const bookBytes = encoder.encode(bookText);
-  // 最小有效 2 页 PDF（供 PDF 阅读器与排版面板截图使用）。
+  const demoRule = {
+    version: 1,
+    baseUrl: 'https://books.example.invalid',
+    search: { url: '/search?q={{key}}', item: 'book', title: 'title', link: 'url' },
+  };
+  const demoSources = [{
+    id: 'demo-source', title: locale === 'en' ? 'Local collection' : '藏书选集',
+    enabled: true, allowHttp: false, rule: demoRule, createdAt: 0, updatedAt: 0,
+  }];
+  // Two local vector pages with fine lines, colour and selectable type for zoom and filter checks.
   const buildCapturePdfBytes = () => {
+    const pageContent = (id, page) => {
+      const lines = [
+        '0.14 0.32 0.32 rg',
+        `BT /F1 9 Tf 58 786 Td (LIGHTINK    /    FIELD NOTES                                                      PLATE 0${page}) Tj ET`,
+        '0.14 0.32 0.32 RG 0.6 w 58 768 m 537 768 l S',
+        `BT /F1 30 Tf 58 710 Td (${page === 1 ? 'Coastal landforms' : 'Tides and currents'}) Tj ET`,
+        'BT /F1 12 Tf 58 681 Td (A study of the shoreline at low tide) Tj ET',
+        '0.91 0.94 0.93 rg 58 298 479 345 re f',
+        'q 58 298 479 345 re W n 0.21 0.45 0.44 RG 0.8 w',
+      ];
+      for (let n = 0; n < 34; n++) {
+        const y = 290 + 11 * n;
+        const offset = Math.round(54 * Math.sin(n / 8 + page));
+        lines.push(`56 ${y} m 242 ${y + offset} 326 ${y - 160} 547 ${y + 85} c S`);
+      }
+      lines.push(
+        'Q 0.14 0.32 0.32 rg',
+        'BT /F1 10 Tf 58 276 Td (FIG. 1    Shoreline contours at regular intervals.) Tj ET',
+        'BT /F1 15 Tf 58 211 Td (Observation log) Tj ET',
+        'BT /F1 12 Tf 58 177 Td (The tide falls slowly in the afternoon. A narrow band of sand appears along the) Tj ET',
+        'BT /F1 12 Tf 58 158 Td (eastern edge of the bay. Each passing wave leaves a mark on the shore.) Tj ET',
+      );
+      const stream = lines.join('\n') + '\n';
+      return `${id} 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}endstream\nendobj\n`;
+    };
     const objects = [
       '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
       '2 0 obj\n<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>\nendobj\n',
       '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n',
-      '4 0 obj\n<< /Length 73 >>\nstream\nBT /F1 20 Tf 72 740 Td (LightInk PDF Preview - Page 1) Tj ET\nendstream\nendobj\n',
+      pageContent(4, 1),
       '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
       '6 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 7 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n',
-      '7 0 obj\n<< /Length 73 >>\nstream\nBT /F1 20 Tf 72 740 Td (LightInk PDF Preview - Page 2) Tj ET\nendstream\nendobj\n',
+      pageContent(7, 2),
     ];
     let pdf = '%PDF-1.4\n';
     const offsets = [0];
@@ -372,12 +407,62 @@ export function installFixtures({
     return encoder.encode(pdf);
   };
   const pdfBytes = buildCapturePdfBytes();
-  // 最小有效 1x1 PNG（用于合成 CBZ 漫画页截图，不依赖外部二进制资源）。
-  const comicPngBytes = Uint8Array.from(
-    atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='),
-    (ch) => ch.charCodeAt(0),
-  );
+  // Generate local portrait pages on demand. Unequal colours and panel framing expose
+  // swapped spreads, clipped content and white-margin cropping in visual review.
+  let comicPages;
+  const comicPage = (page) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 960;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fffdf7';
+    ctx.fillRect(0, 0, 640, 960);
+    const scene = (x, y, width, height, index) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.beginPath();
+      ctx.rect(0, 0, width, height);
+      ctx.clip();
+      const night = (page + index) % 3 === 0;
+      const sky = ctx.createLinearGradient(0, 0, 0, height * 0.8);
+      sky.addColorStop(0, night ? '#344e66' : '#98c1bc');
+      sky.addColorStop(1, night ? '#dfa98d' : '#fbe3bb');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = night ? '#fff8d8' : '#da6b42';
+      ctx.beginPath();
+      ctx.arc(width * (0.18 + page * 0.15), 0.28 * height, 0.09 * width, 0, Math.PI * 2);
+      ctx.fill();
+      ['#809e94', '#457879', '#244c56', '#172f39'].forEach((color, layer) => {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(0, height);
+        for (let i = 0; i <= width; i += 2) {
+          const a = layer * 9 + page * 7 + index + i / (50 + layer * 8);
+          ctx.lineTo(i, height * (0.45 + layer * 0.14 + 0.13 * Math.sin(a)
+            + 0.03 * Math.cos(a * 4) + 0.01 * Math.sin(i * 4)));
+        }
+        ctx.lineTo(width, height);
+        ctx.fill();
+      });
+      ctx.restore();
+      ctx.strokeStyle = '#1d3641';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x, y, width, height);
+    };
+    scene(24, 24, 592, 530, 0);
+    scene(24, 574, 286, 362, 1);
+    scene(330, 574, 286, 362, 2);
+    return Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (ch) => ch.charCodeAt(0));
+  };
   const now = Date.now();
+  const versions = [
+    { id: 'v-3', created_at_ms: now - 3600_000, content: draft.replace('## 本周计划', '## 本周进度') },
+    { id: 'v-2', created_at_ms: now - 86_400_000, content: draft.replace('## 排版原则', '## 版面与字体') },
+    { id: 'v-1', created_at_ms: now - 3 * 86_400_000, content: draft.split('## 排版原则')[0] },
+  ];
+  let syncProfile = null;
+  let syncStatus = { state: 'idle', uploaded: 0, downloaded: 0, conflicts: 0 };
   const callbacks = new Map();
   let callbackId = 0;
   const histories = new Map();
@@ -551,9 +636,24 @@ export function installFixtures({
           return tagMemberships;
         case 'library_cache_stats':
           return { bytesCached: 734003200, limitBytes: 2147483648 };
+        case 'book_source_list':
+          return demoSources;
+        case 'book_source_builtins':
+          return [{
+            id: 'demo-preset', title: locale === 'en' ? 'Sample library' : '示例书库',
+            license: 'CC0', url: 'https://demo.example.invalid', rule: demoRule,
+          }];
+        case 'book_source_export':
+          return JSON.stringify(demoSources, null, 2);
+        case 'book_source_search':
+          return books.slice(0, 3).map((book) => ({
+            title: book.title, author: book.author, sourceId: 'demo-source',
+            sourceTitle: demoSources[0].title, url: demoRule.baseUrl + '/' + book.id,
+          }));
+        case 'book_source_self_check':
+          return { ok: true, issues: [] };
         case 'opds_list_sources':
         case 'webdav_source_list':
-        case 'book_source_list':
         case 'managed_document_list':
         case 'managed_document_list_drafts':
         case 'sync_list_conflicts':
@@ -594,6 +694,7 @@ export function installFixtures({
           );
         }
         case 'archive_open':
+          comicPages ??= [1, 2, 3].map(comicPage);
           return {
             archiveId: 'capture-comic-1',
             format: 'zip',
@@ -601,14 +702,14 @@ export function installFixtures({
             solid: false,
             encrypted: false,
             multivolume: false,
-            entries: [
-              { id: 'p1', filename: '001.png', size: comicPngBytes.byteLength, compressedSize: comicPngBytes.byteLength, encrypted: false, solid: false, split: false },
-              { id: 'p2', filename: '002.png', size: comicPngBytes.byteLength, compressedSize: comicPngBytes.byteLength, encrypted: false, solid: false, split: false },
-              { id: 'p3', filename: '003.png', size: comicPngBytes.byteLength, compressedSize: comicPngBytes.byteLength, encrypted: false, solid: false, split: false },
-            ],
+            entries: comicPages.map((bytes, i) => ({
+              id: `p${i + 1}`, filename: `00${i + 1}.png`,
+              size: bytes.byteLength, compressedSize: bytes.byteLength,
+              encrypted: false, solid: false, split: false,
+            })),
           };
         case 'archive_read_entry':
-          return comicPngBytes.buffer.slice(0);
+          return comicPages[Number(args.entryId.slice(1)) - 1].buffer.slice(0);
         case 'archive_close':
         case 'archive_cancel':
         case 'archive_cancel_open':
@@ -639,8 +740,10 @@ export function installFixtures({
         case 'open_in_browser':
           return null;
         case 'read_file':
-        case 'read_version':
           return draft;
+        case 'read_version':
+        case 'restore_version':
+          return versions.find(({ id }) => id === args.versionId)?.content ?? '';
         case 'stat_file':
           return { mtime_ms: now, size: bookBytes.byteLength, fingerprint: 'capture-fp' };
         case 'content_hash':
@@ -672,9 +775,35 @@ export function installFixtures({
           histories.delete(args.contentHash);
           return null;
         case 'sync_get_profile':
+          return syncProfile;
+        case 'sync_forget_profile':
+          syncProfile = null;
+          syncStatus = { state: 'idle', uploaded: 0, downloaded: 0, conflicts: 0 };
+          return null;
+        case 'sync_test_profile':
+        case 'sync_save_profile': {
+          const { name, authType, allowHttp, url } = args.input;
+          syncProfile = { id: 'capture', name, url, authType, allowHttp, needsCredential: false, updatedAt: now };
+          return command === 'sync_save_profile' ? syncProfile : {
+            reachable: true, supportsPropfind: true, supportsMkcol: true,
+            supportsMove: true, supportsConditionalPut: true, finalUrl: url,
+          };
+        }
+        case 'sync_list_records':
+          return [];
+        case 'sync_write_record':
+          return null;
+        case 'sync_run':
+          syncStatus = {
+            state: 'running', phase: 'upload-books', current: 4, total: 12,
+            uploaded: 3, downloaded: 1, conflicts: 0,
+          };
+          return syncStatus;
+        case 'sync_cancel':
+          syncStatus = { ...syncStatus, state: 'cancelled' };
           return null;
         case 'sync_status':
-          return { state: 'idle', uploaded: 0, downloaded: 0, conflicts: 0 };
+          return syncStatus;
         case 'sync_device_id':
           return 'capture-device';
         case 'managed_document_save_draft':
@@ -688,13 +817,12 @@ export function installFixtures({
             updatedAt: now,
           };
         case 'list_versions':
-          return [
-            { id: 'v-3', created_at_ms: now - 3600_000 },
-            { id: 'v-2', created_at_ms: now - 86_400_000 },
-            { id: 'v-1', created_at_ms: now - 3 * 86_400_000 },
-          ];
-        case 'create_version':
-          return { id: 'v-4', created_at_ms: now };
+          return versions.map(({ id, created_at_ms }) => ({ id, created_at_ms }));
+        case 'create_version': {
+          const version = { id: 'v-' + (versions.length + 1), created_at_ms: now };
+          versions.unshift({ ...version, content: String(args.content ?? '') });
+          return version;
+        }
         case 'ai_get_config':
           return aiStatus();
         case 'ai_store_key':
@@ -858,6 +986,113 @@ export async function ensureDevServer() {
   );
 }
 
+// Check hit targets as well as viewport overflow. A button may be completely
+// on-screen yet sit under a neighbouring button or the native window controls.
+function shelfLayoutProblems() {
+  const shelf = document.querySelector('.lightink-library:not([hidden])');
+  if (!shelf) return ['Shelf is missing'];
+  const problems = [];
+  const visible = (el) => {
+    const style = getComputedStyle(el);
+    return el.getClientRects().length && style.visibility !== 'hidden' && style.pointerEvents !== 'none';
+  };
+  function checkOverlap(selector) {
+    const controls = Array.from(document.querySelectorAll(selector)).filter(visible);
+    for (let i = 0; i < controls.length; i++) {
+      const first = controls[i].getBoundingClientRect();
+      for (const second of controls.slice(i + 1)) {
+        const rect = second.getBoundingClientRect();
+        const x = Math.min(first.right, rect.right) - Math.max(first.left, rect.left);
+        const y = Math.min(first.bottom, rect.bottom) - Math.max(first.top, rect.top);
+        if (x > 1 && y > 1) {
+          problems.push(`${controls[i].className} and ${second.className} overlap by ${Math.ceil(x)}×${Math.ceil(y)}`);
+        }
+      }
+    }
+  }
+  checkOverlap('.lightink-library-header-actions > button, .lightink-library-search, .lightink-library-nav-collapse, .lightink-window-caption');
+  checkOverlap('.lightink-library-shelf-head, .lightink-library-shelf-controls :is(button, select), .lightink-library-active-filters');
+  checkOverlap('.lightink-library-continue-aside button, .lightink-library-continue-actions button, .lightink-library-continue .lightink-library-resume-label');
+  const drawer = shelf.querySelector('.lightink-library-detail');
+  const backdrop = shelf.querySelector('.lightink-library-detail-backdrop');
+  if (drawer?.hidden && backdrop && visible(backdrop)) problems.push('Orphaned details backdrop');
+  for (const el of shelf.querySelectorAll('.lightink-library-home, .lightink-library-detail, .lightink-library-continue')) {
+    if (visible(el) && el.scrollWidth > el.clientWidth + 1) problems.push(`${el.className} exceeds its container`);
+  }
+  return problems;
+}
+
+// A reflowable book is laid out in an iframe. The outer page's scrollWidth
+// cannot detect covered lines, a wrapped navigation bar, or a clipped column.
+function readerLayoutProblems() {
+  const problems = [];
+  const bar = document.querySelector('.lightink-reader-chrome-bar');
+  const footer = document.querySelector('.lightink-reader-chrome-footer');
+  const frame = document.querySelector('.lightink-reader-chapter.is-active iframe');
+  if (!bar || !footer || !frame?.contentDocument) return ['Missing reader or active chapter'];
+  const caption = document.querySelector('.lightink-window-caption')?.getBoundingClientRect();
+  const reader = frame.closest('.lightink-reader');
+  for (const node of [bar, footer]) {
+    if (node.scrollWidth > node.clientWidth + 1) problems.push(`${node.className} overflows`);
+  }
+  for (const button of bar.querySelectorAll('button')) {
+    const b = button.getBoundingClientRect();
+    if (b.width === 0 || b.height === 0) continue;
+    if (caption && b.right > caption.left + 1 && b.left < caption.right - 1 &&
+        b.bottom > caption.top + 1 && b.top < caption.bottom - 1) {
+      problems.push(`Window controls overlap ${button.getAttribute('aria-label')}`);
+    }
+  }
+  const doc = frame.contentDocument;
+  const paragraph = doc.querySelector('p:not([data-reader-split-heading])');
+  if (!paragraph || doc.defaultView.getComputedStyle(paragraph).fontSize !== '18px') {
+    problems.push('Unexpected default size in book content');
+  }
+  if (reader?.dataset.readingLayout === 'scroll') return problems;
+  const frameBox = frame.getBoundingClientRect();
+  if (frameBox.top < bar.getBoundingClientRect().bottom - 1) problems.push('Covered first line');
+  if (frameBox.bottom > footer.getBoundingClientRect().top + 1) problems.push('Covered last line');
+  const spread = doc.querySelector('.lightink-reader-spread');
+  if (!spread || spread.scrollHeight > spread.clientHeight + 1) problems.push('Paginated content is clipped');
+  return problems;
+}
+
+function pagedLayoutProblems(name) {
+  const problems = [];
+  const active = (selector) => [...document.querySelectorAll(selector)].find((el) => el.clientWidth > 0);
+  const comic = name === 'reader-comic';
+  const prefix = comic ? '.lightink-reader-comic-' : '.lightink-reader-chrome-';
+  const top = active(prefix + (comic ? 'topbar' : 'bar'));
+  const bottom = active(prefix + (comic ? 'bottombar' : 'footer'));
+  const pages = active(comic ? prefix + 'pages' : '.lightink-reader-pages[data-reader-format="pdf"]');
+  if (!top || !bottom || !pages) return ['Missing controls or page viewport'];
+  if (top.scrollWidth > top.clientWidth + 1 || bottom.scrollWidth > bottom.clientWidth + 1) {
+    problems.push('Reader controls overflow');
+  }
+  const box = pages.getBoundingClientRect();
+  if (box.top < top.getBoundingClientRect().bottom - 1 || box.bottom > bottom.getBoundingClientRect().top + 1) {
+    problems.push('Controls obscure the page viewport');
+  }
+  if (comic) {
+    if (!top.querySelector('.lightink-reader-comic-title-text')?.textContent) problems.push('Missing comic title');
+  } else {
+    const last = [...pages.querySelectorAll('.pdfViewer .page')].pop();
+    if (!last) return [...problems, 'No PDF pages'];
+    const pageBottom = last.getBoundingClientRect().bottom - box.top + pages.scrollTop;
+    if (pages.scrollHeight > Math.max(pages.clientHeight, pageBottom) + 2) {
+      problems.push('Excess scrollable space below the last PDF page');
+    }
+  }
+  return problems;
+}
+
+async function revealReaderAction(page, action) {
+  const button = page.locator(`[data-reader-chrome-action="${action}"]`).first();
+  const more = page.locator('.lightink-reader-chrome-more:visible').first();
+  if (!(await button.isVisible()) && await more.isVisible()) await more.click();
+  return button;
+}
+
 async function shoot(page, width, theme, name) {
   await page.waitForTimeout(140);
   await page.evaluate((value) => {
@@ -866,6 +1101,18 @@ async function shoot(page, width, theme, name) {
   const path = `${out}/${name}-${theme}-${width}.png`;
   await page.screenshot({ path });
   captures.push({ name, theme, width, path });
+  if (name === 'reader-pdf' || name === 'reader-comic') {
+    const problems = await page.evaluate(pagedLayoutProblems, name);
+    if (problems.length) record({ label: 'paged-layout', name, width, theme, problems });
+  }
+  if (name === 'reader' || name === 'reader-back') {
+    const problems = await page.evaluate(readerLayoutProblems);
+    if (problems.length) record({ label: 'reader-layout', name, width, theme, problems });
+  }
+  if (['shelf', 'shelf-detail', 'shelf-search', 'shelf-hover'].includes(name)) {
+    const problems = await page.evaluate(shelfLayoutProblems);
+    if (problems.length) record({ label: 'shelf-layout', name, width, theme, problems });
+  }
   const overflow = await page.evaluate(() => {
     const insideHorizontalScroller = (el) => {
       for (let parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
@@ -1293,6 +1540,8 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     await page.waitForTimeout(300);
     const selectSection = async (id) => {
       const anchor = page.locator(`.lightink-library-manage-anchor[data-manage-anchor="${id}"]:visible`).first();
+      const toggle = page.locator('.lightink-settings-section-toggle:visible').first();
+      if (!(await anchor.isVisible()) && await toggle.isVisible()) await toggle.click();
       await anchor.waitFor({ timeout: 5_000 });
       await anchor.click();
       await page.locator(`section.lightink-library-manage-group[data-manage-group="${id}"]:not([hidden])`).first().waitFor({ timeout: 5_000 });
@@ -1387,11 +1636,19 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     await diagram.waitFor({ state: 'visible', timeout: 20_000 });
     await diagram.scrollIntoViewIfNeeded();
     await shot('editor-mermaid');
+    const clipped = await diagram.locator('foreignObject').evaluateAll((labels) =>
+      labels.filter((n) => n.clientHeight > 0 && n.scrollHeight > n.clientHeight + 1)
+        .map((n) => n.textContent),
+    );
+    if (clipped.length) record({ label: 'mermaid-labels', width, theme, clipped });
     await diagram.locator('[data-mermaid-action="zoom-in"]').click();
     await shot('editor-mermaid-zoom');
     await diagram.locator('[data-mermaid-action="expand"]').click();
     await page.locator('.lightink-mermaid-lightbox').waitFor({ state: 'visible' });
     await shot('editor-mermaid-fullscreen');
+    await page.keyboard.press('1');
+    const scale = await page.locator('.lightink-mermaid-lightbox .lightink-mermaid-percent').innerText();
+    if (scale !== '100%') record({ label: 'mermaid-zoom', width, theme, scale });
     await page.keyboard.press('Escape');
     await page.locator('.lightink-mermaid-lightbox').waitFor({ state: 'hidden' });
   });
@@ -1517,6 +1774,14 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     await page.locator('.lightink-versions-item').first().click();
     await page.waitForTimeout(200);
     await shot('versions');
+    const versions = page.locator('.lightink-versions-dialog');
+    await versions.locator('.lightink-versions-mode-btn').last().click();
+    await versions.locator('.lightink-diff-line--add').first().waitFor({ timeout: 3000 });
+    await shot('versions-changes');
+    await versions.locator('.lightink-modal-btn--primary').click();
+    await versions.locator('.lightink-versions-cancel:visible').waitFor({ timeout: 3000 });
+    await page.keyboard.press('Escape');
+    await versions.locator('.lightink-versions-cancel:visible').waitFor({ state: 'hidden' });
     await page.keyboard.press('Escape');
     await page.locator('.lightink-versions-dialog').waitFor({ state: 'hidden' });
   });
@@ -1525,6 +1790,40 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     await clickMenuItem('file-sync-settings');
     await page.locator('.lightink-sync-dialog').waitFor();
     await shot('sync');
+    const dialog = page.locator('.lightink-sync-dialog');
+    const fields = dialog.locator('.lightink-sync-field input');
+    await dialog.locator('.lightink-sync-form-actions button').last().click();
+    await dialog.locator('input[aria-invalid="true"]').first().waitFor({ timeout: 3000 });
+    await shot('sync-required');
+    await fields.nth(0).fill('LightInk');
+    await fields.nth(1).fill('https://files.example.invalid/reader/');
+    await fields.nth(2).fill('reader');
+    await fields.nth(3).fill('in-memory');
+    await dialog.locator('.lightink-sync-form-actions button').first().click();
+    await dialog.locator('.lightink-sync-profile:visible').waitFor({ timeout: 3000 });
+    await shot('sync-configured');
+    const start = dialog.locator('.lightink-sync-status-actions .lightink-modal-btn--primary');
+    await start.click();
+    const progress = dialog.locator('.lightink-sync-progress');
+    await progress.locator('[role="progressbar"][aria-valuenow="33"]').waitFor({ timeout: 5000 });
+    await page.keyboard.press('Tab');
+    if (!await progress.locator('button').evaluate((button) => document.activeElement === button)) {
+      throw new Error('Tab escaped the in-progress sync dialog');
+    }
+    await shot('sync-progress');
+    await page.keyboard.press('Escape');
+    await progress.waitFor({ state: 'hidden' });
+    if (!await start.evaluate((button) => button === document.activeElement)) {
+      throw new Error('Cancelling sync did not return focus');
+    }
+    await dialog.locator('.lightink-sync-section--danger > button').click();
+    await dialog.locator('.lightink-sync-forget-actions:visible').waitFor({ timeout: 3000 });
+    await page.keyboard.press('Escape');
+    await dialog.locator('.lightink-sync-forget-actions:visible').waitFor({ state: 'hidden' });
+    await dialog.locator('.lightink-sync-section--danger > button').click();
+    await dialog.locator('.lightink-sync-forget-actions .lightink-modal-btn--danger').click();
+    await dialog.locator('.lightink-sync-profile').waitFor({ state: 'hidden' });
+    if (await fields.nth(3).inputValue() !== '') throw new Error('Secret remained after forgetting the profile');
     await page.keyboard.press('Escape');
     await page.locator('.lightink-sync-dialog').waitFor({ state: 'hidden' });
   });
@@ -1618,8 +1917,8 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
   });
   await step('reader:immersive', async () => {
     await revealReaderChrome();
-    const immBtn = page.locator('[data-reader-chrome-action="immersive"]:visible').first();
-    if (await immBtn.count()) {
+    const immBtn = await revealReaderAction(page, 'immersive');
+    if (await immBtn.isVisible()) {
       await immBtn.click();
       await page.waitForTimeout(320);
       await shot('reader-immersive');
@@ -1631,7 +1930,7 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
   if (width >= 900) {
     await step('reader:companion', async () => {
       await revealReaderChrome();
-      const btn = page.locator('[data-reader-chrome-action="companion"]:visible').first();
+      const btn = await revealReaderAction(page, 'companion');
       await btn.waitFor({ timeout: 5_000 });
       await btn.click();
       await page.locator('#lightink-companion-pane:not([hidden])').waitFor({ timeout: 8_000 });
@@ -1657,6 +1956,11 @@ async function captureMatrix(browser, width, theme, fixtureArgs) {
     await frame.evaluate(() => {
       const paragraph = document.querySelectorAll('p')[1] ?? document.querySelector('p');
       if (paragraph === null) return;
+      const selected = getComputedStyle(paragraph, '::selection');
+      if (selected.color !== getComputedStyle(document.body).color ||
+          selected.backgroundColor === 'rgba(0, 0, 0, 0)') {
+        throw new Error('Chapter selection lost the current paper colors');
+      }
       const range = document.createRange();
       range.selectNodeContents(paragraph);
       const selection = document.getSelection();
@@ -1929,7 +2233,7 @@ async function checkReadingAndWriting(browser, width, theme, fixtureArgs) {
   });
   try {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
-    await page.locator('.lightink-modal-btn--primary').first().click({ timeout: 20_000 });
+    await page.locator('.lightink-modal-dialog:visible .lightink-modal-btn--primary').first().click({ timeout: 20_000 });
     await shot('shelf-workflow');
     const search = page.locator('.lightink-library-search input[role="searchbox"]');
     await search.fill('沙');
@@ -1939,6 +2243,9 @@ async function checkReadingAndWriting(browser, width, theme, fixtureArgs) {
     await shot('shelf-save-filter');
     await filter.locator('[type="submit"]').click();
     await search.fill('');
+    if (await page.locator('.lightink-library[data-library-nav-collapsed="true"]').count()) {
+      await page.locator('.lightink-library-nav-collapse:visible').first().click();
+    }
     await page.locator('.lightink-library-manage-entry').click();
     const settings = page.locator('.lightink-library-manage-search');
     await settings.fill(locale === 'en' ? 'cache' : '缓存');
@@ -1946,8 +2253,20 @@ async function checkReadingAndWriting(browser, width, theme, fixtureArgs) {
     await shot('manage-results');
     await settings.press('Enter');
     if (await settings.evaluate((input) => input === document.activeElement)) throw new Error('Setting did not take focus');
-    await page.locator('.lightink-library-group[data-shelf-group="all"]').first().click();
+    await page.locator('.lightink-settings-back-btn:visible').first().click();
     await page.locator('#lightink-enter-editor').click();
+    const themeButton = page.locator('#lightink-titlebar-anchor-theme');
+    await themeButton.press('ArrowDown');
+    await page.keyboard.press('End');
+    await shot('writing-theme');
+    await page.keyboard.press('Escape');
+    const toggle = page.locator('#lightink-outline-toggle');
+    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+    const outlineSearch = page.locator('.lightink-outline-search:visible');
+    await outlineSearch.fill('本周');
+    await shot('writing-outline');
+    await outlineSearch.press('Escape');
+    if (width <= 780) await outlineSearch.press('Escape');
     const heading = page.locator('.ProseMirror:visible h2').first();
     await heading.click();
     await page.keyboard.press('End');
@@ -1956,6 +2275,10 @@ async function checkReadingAndWriting(browser, width, theme, fixtureArgs) {
     const context = await source.evaluate((node) => node.value.slice(0, node.selectionStart).split('\n').at(-1));
     if (context !== '## 本周计划') throw new Error('Unexpected source caret: ' + context);
     await page.keyboard.insertText('草案');
+    await shot('writing-source');
+    await page.keyboard.press('Control+z');
+    if ((await source.inputValue()).includes('## 本周计划草案')) throw new Error('Undo missed the heading');
+    await page.keyboard.press('Control+y');
     if (!(await source.inputValue()).includes('## 本周计划草案')) throw new Error('Insertion missed the heading');
     await page.keyboard.press('Control+/');
     await source.waitFor({ state: 'hidden' });
@@ -2004,7 +2327,7 @@ async function checkReadingAndWriting(browser, width, theme, fixtureArgs) {
     await back.click();
     await reveal();
     await page.locator('[data-history="forward"]:visible').waitFor();
-    await page.locator('.lightink-reader-chrome-action--search').click();
+    await (await revealReaderAction(page, 'search')).click();
     const panel = page.locator('.lightink-reader-sidebar:visible');
     await panel.locator('[data-kind-filter="note"]').click();
     await panel.locator('.lightink-reader-sidebar-export').click();
@@ -2037,6 +2360,95 @@ async function checkReadingAndWriting(browser, width, theme, fixtureArgs) {
   }
 }
 
+// A touch-primary PC has both a full editor and immersive Markdown reading.
+// Exercise the real editor, menus and keyboard insets in an independent fixture.
+async function checkTouchWriting(browser, width, theme, fixtureArgs) {
+  const height = width < 440 ? 540 : width < 960 ? 380 : 800;
+  const page = await browser.newPage({
+    viewport: { width, height }, hasTouch: true, isMobile: true, reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(6_000);
+  const shot = (name) => shoot(page, width, theme, name);
+  const press = (key) => page.keyboard.press(key);
+  const setKeyboard = (inset) => page.evaluate((value) => {
+    document.documentElement.toggleAttribute('data-keyboard', value > 0);
+    document.documentElement.style.setProperty('--lightink-keyboard-inset', value + 'px');
+  }, inset);
+  try {
+    await page.addInitScript(installFixtures, { ...fixtureArgs, theme, ...fixtureSurfaceThemes(theme) });
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.locator('.lightink-modal-dialog:visible .lightink-modal-btn--primary').first().click({ timeout: 20_000 });
+    await page.locator('#lightink-enter-editor').tap();
+    const editor = page.locator('.ProseMirror[contenteditable="true"]:visible').first();
+    await editor.waitFor();
+    await shot('touch-writing');
+    if (await page.locator('#lightink-mobile-back-to-shelf').isVisible()) {
+      throw new Error('Floating shelf action overlaps the editor menu');
+    }
+    await openEditorMenu(page, 'file');
+    await page.locator('[data-item-id="file-sync-settings"]:visible').tap();
+    await page.locator('.lightink-sync-dialog').waitFor();
+    await press('Escape');
+    await editor.focus();
+    await press('Control+End');
+    await press('Enter');
+    await page.keyboard.insertText('LightInk');
+    // Wait for the list item to commit before extending the selection. Home
+    // on a wrapping list item can land on the preceding visual line.
+    await page.waitForFunction(() => document.querySelector('.ProseMirror[contenteditable="true"]')
+      ?.textContent?.endsWith('LightInk'));
+    await press('Control+End');
+    for (const _ of 'LightInk') await press('Shift+ArrowLeft');
+    await page.waitForFunction(() => window.getSelection()?.toString() === 'LightInk');
+    await press('Control+k');
+    const text = page.locator('#lightink-link-text');
+    const url = page.locator('#lightink-link-href');
+    if (await text.inputValue() !== 'LightInk') throw new Error('Selection lost when inserting link');
+    const inset = Math.round(height * 0.48);
+    await setKeyboard(inset);
+    await url.press('Enter');
+    await shot('touch-link-required');
+    const error = await page.locator('.lightink-link-dialog-error').boundingBox();
+    const actions = await page.locator('.lightink-link-dialog .lightink-modal-actions').boundingBox();
+    if (!error?.height || !actions || error.y + error.height > actions.y + 1 ||
+        actions.y + actions.height > height - inset + 1) {
+      throw new Error('The keyboard obscures the link hint or controls');
+    }
+    await url.fill('guide.md');
+    await url.press('Enter');
+    await setKeyboard(0);
+    const original = editor.locator('a[href="guide.md"]');
+    await original.waitFor();
+    await editor.focus();
+    await press('Control+End');
+    await press('ArrowLeft');
+    await press('Control+k');
+    if (await url.inputValue() !== 'guide.md') throw new Error('Missing link under caret');
+    await shot('touch-edit-link');
+    await text.fill('Ink');
+    await url.fill('new-guide.md');
+    await url.press('Enter');
+    await editor.locator('a[href="new-guide.md"]').waitFor();
+    if (await original.count()) throw new Error('Editing left a duplicate link');
+    await editor.focus();
+    await press('Control+z');
+    await original.waitFor();
+    await press('Control+End');
+    await press('ArrowLeft');
+    await press('Control+k');
+    await page.locator('.lightink-link-remove').tap();
+    await original.waitFor({ state: 'detached' });
+    if (!((await editor.innerText()).trimEnd().endsWith('LightInk'))) throw new Error('Unlink removed text');
+    await page.locator('#lightink-enter-reader-home').tap();
+    await page.locator('.lightink-library:not([hidden])').first().waitFor();
+  } catch (error) {
+    await shot('touch-writing-failure').catch(() => {});
+    throw error;
+  } finally {
+    await page.close();
+  }
+}
+
 async function main() {
   const server = await ensureDevServer();
   let browser;
@@ -2057,6 +2469,8 @@ async function main() {
         if (process.env.LIGHTINK_CAPTURE_WORKFLOW === '1') {
           await attempt(`reading-and-writing:${theme}:${width}`, () =>
             checkReadingAndWriting(browser, width, theme, fixtureArgs));
+          await attempt(`touch-writing:${theme}:${width}`, () =>
+            checkTouchWriting(browser, width, theme, fixtureArgs));
         } else {
           await captureMatrix(browser, width, theme, fixtureArgs);
           await captureOnboarding(browser, width, theme, fixtureArgs);

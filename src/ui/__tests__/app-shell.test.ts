@@ -258,6 +258,10 @@ class FakeDoc {
     return new FakeEl(tag);
   }
 
+  createElementNS(_namespace: string, tag: string): FakeEl {
+    return new FakeEl(tag);
+  }
+
   addEventListener(type: string, fn: (e: unknown) => void): void {
     const list = this.listeners.get(type) ?? [];
     list.push(fn);
@@ -771,7 +775,7 @@ describe('createAppShell immersive chrome', () => {
     expect(shell.chrome.isRevealed('tabs')).toBe(true);
   });
 
-  it('round-trips via labeled 编辑 and 阅读/书架 without sharing one chrome set', () => {
+  it('round-trips via labeled 编辑 and 书架 without sharing one chrome set', () => {
     installFakeDocument();
     const calls: string[] = [];
     const root = document.createElement('div') as unknown as HTMLElement;
@@ -807,7 +811,8 @@ describe('createAppShell immersive chrome', () => {
     expect(fakeRoot.querySelector('#lightink-chrome-host')?.hidden).toBe(false);
     expect(fakeRoot.querySelector('#lightink-tabs-host')?.hidden).toBe(false);
     expect(fakeRoot.querySelector('#lightink-reader-shell')?.hidden).toBe(true);
-    expect(readBtn?.textContent).toBe('阅读/书架');
+    expect(readBtn?.textContent).toBe('书架');
+    expect(readBtn?.getAttribute('aria-label')).toBe('返回书架');
     expect(readBtn?.hidden).toBe(false);
     const toolbarKids = fakeRoot.querySelector('#lightink-toolbar')?.children ?? [];
     const readIndex = toolbarKids.indexOf(readBtn as FakeEl);
@@ -834,7 +839,7 @@ describe('createAppShell immersive chrome', () => {
     expect(readBtn?.hidden).toBe(true);
   });
 
-  it('labels the editor menu-bar return in English as Reading / Shelf', () => {
+  it('localizes the shelf button and its accessible label', () => {
     installFakeDocument();
     let locale: 'en' | 'zh-CN' = 'en';
     const root = document.createElement('div') as unknown as HTMLElement;
@@ -852,12 +857,14 @@ describe('createAppShell immersive chrome', () => {
     const readBtn = fakeRoot.querySelector('#lightink-enter-reader-home');
     const editBtn = fakeRoot.querySelector('#lightink-enter-editor');
     expect(readBtn?.hidden).toBe(false);
-    expect(readBtn?.textContent).toBe('Reading / Shelf');
+    expect(readBtn?.textContent).toBe('Shelf');
+    expect(readBtn?.getAttribute('aria-label')).toBe('Back to Shelf');
     expect(editBtn?.textContent).toBe('Edit');
     expect(editBtn?.hidden).toBe(true);
     locale = 'zh-CN';
     shell.rebuildMenus();
-    expect(readBtn?.textContent).toBe('阅读/书架');
+    expect(readBtn?.textContent).toBe('书架');
+    expect(readBtn?.getAttribute('aria-label')).toBe('返回书架');
     expect(editBtn?.textContent).toBe('编辑');
     expect(fakeRoot.querySelector('#lightink-toolbar')?.contains(readBtn)).toBe(true);
   });
@@ -1076,14 +1083,13 @@ describe('buildMenus 生产结构', () => {
       const item = view?.items.find((i) => i.id === 'view-paper-card');
       return typeof item?.label === 'function' ? item.label() : String(item?.label);
     };
-    // 默认开（isPaperCardEnabled 缺省时 !== false 也勾选）。
     expect(paperCardLabel(true)).toMatch(/^✓ /);
     expect(paperCardLabel(false)).not.toMatch(/^✓ /);
     const defaultStub = menus.find((m) => m.id === 'view');
     const defaultItem = defaultStub?.items.find((i) => i.id === 'view-paper-card');
     const defaultLabel =
       typeof defaultItem?.label === 'function' ? defaultItem.label() : String(defaultItem?.label);
-    expect(defaultLabel).toMatch(/^✓ /);
+    expect(defaultLabel).not.toMatch(/^✓ /);
     // 开关动作走注入回调（main.ts 负责持久化与宿主类切换）。
     const toggled: boolean[] = [];
     const withToggle = buildMenus({
@@ -1183,7 +1189,7 @@ describe('buildMenus 生产结构', () => {
     ).filter((i) => i.separator !== true);
     items.find((i) => i.id === 'view-zoom-in')!.action();
     expect(zoomIns).toBe(0);
-    expect(patch?.fontScaleStep).toBe(1.125);
+    expect(patch?.fontScaleStep).toBe(1.1875);
   });
 
   it('直播 PDF 时视图缩放改 PDF 比例，不写 font-scale token', () => {
@@ -1711,13 +1717,14 @@ describe('nested chrome radii in editor shell CSS', () => {
     const tab = cssBlock(themeCss, '.lightink-tab');
     expect(tab).toMatch(/border-radius:\s*var\(--lightink-radius-control\)/);
     expect(tab).not.toMatch(/999px/);
+    expect(themeCss).toMatch(/#lightink-chrome-host:not\(\.is-menu-revealed\) \+ \.lightink-tabs-host\.is-tabs-revealed\s*\{[^}]*padding-right:[^;]*--lightink-titlebar-caption/);
     expect(tab).toMatch(/max-width:\s*14rem/);
     const close = cssBlock(themeCss, '.lightink-tab-close');
     expect(close).toMatch(/width:\s*24px/);
     expect(close).toMatch(/height:\s*24px/);
     expect(cssBlock(themeCss, '#lightink-tabbar')).toMatch(/overflow-x:\s*auto/);
     expect(themeCss).toMatch(
-      /#app\.is-workspace-editor #lightink-toolbar,\s*#app\.is-workspace-editor #lightink-tabbar\s*\{[^}]*padding-right:\s*calc\(var\(--lightink-titlebar-caption/,
+      /#app\.is-workspace-editor #lightink-toolbar\s*\{[^}]*padding-right:\s*calc\(var\(--lightink-titlebar-caption/,
     );
   });
 
@@ -1734,7 +1741,8 @@ describe('nested chrome radii in editor shell CSS', () => {
     expect(cssBlock(themeCss, '.lightink-modal-btn')).toMatch(
       /border-radius:\s*var\(--lightink-radius-control\)/,
     );
-    expect(cssBlock(themeCss, '.lightink-outline-search')).toMatch(
+    const outlineCss = readFileSync(new URL('../../outline/outline.css', import.meta.url), 'utf-8');
+    expect(cssBlock(outlineCss, '#lightink-outline-sidebar .lightink-outline-search')).toMatch(
       /border-radius:\s*var\(--lightink-radius-control\)/,
     );
     expect(titlebarCss).toMatch(
@@ -1751,15 +1759,15 @@ describe('chrome-shell five-bar inset and desktop density', () => {
   const libraryCss = readFileSync(new URL('../../library/library.css', import.meta.url), 'utf-8');
   const readerCss = readFileSync(new URL('../../reader/reader.css', import.meta.url), 'utf-8');
 
-  it('uses the R4 caption formula on Win/Linux for all five bars', () => {
+  it('reserves the native caption area on every desktop workspace', () => {
     expect(themeCss).toContain(CAPTION_PAD_RIGHT);
-    expect(libraryCss).toContain(CAPTION_PAD_RIGHT);
+    expect(libraryCss).toContain('calc(var(--lightink-titlebar-caption, 36px) * 3 + 28px)');
     expect(readerCss).toContain(CAPTION_PAD_RIGHT);
     expect(themeCss).toMatch(
-      /#app\.is-workspace-editor #lightink-toolbar,\s*#app\.is-workspace-editor #lightink-tabbar\s*\{[^}]*padding-right:\s*calc\(var\(--lightink-titlebar-caption, 36px\) \* 3 \+ 16px\)/,
+      /#app\.is-workspace-editor #lightink-toolbar\s*\{[^}]*padding-right:\s*calc\(var\(--lightink-titlebar-caption, 36px\) \* 3 \+ 16px\)/,
     );
     expect(libraryCss).toMatch(
-      /\.lightink-library-header\s*\{[^}]*padding:[^;]*calc\(var\(--lightink-titlebar-caption, 36px\) \* 3 \+ 16px\)/,
+      /\.lightink-library-header\s*\{[^}]*padding-right:\s*calc\(var\(--lightink-titlebar-caption, 36px\) \* 3 \+ var\(--lightink-space-5, 24px\)\)/,
     );
     expect(readerCss).toMatch(
       /\.lightink-reader-chrome-bar\s*\{[^}]*padding:[^;]*calc\(var\(--lightink-titlebar-caption, 36px\) \* 3 \+ 16px\)/,
@@ -1773,15 +1781,15 @@ describe('chrome-shell five-bar inset and desktop density', () => {
     expect(`${libraryCss}\n${readerCss}`).not.toMatch(/\* 3 \+ (?:20px|1\.25rem|36px)/);
   });
 
-  it('replaces five-bar left padding with leading+8px and Mac right gutter 8px', () => {
+  it('reserves space for Mac traffic lights without doubling the inset when the rail collapses', () => {
     expect(themeCss).toContain(LEADING_PAD_LEFT);
-    expect(libraryCss).toContain(LEADING_PAD_LEFT);
+    expect(libraryCss).toMatch(/\[data-library-nav-collapsed='true'\] \.lightink-library-header\s*\{[^}]*padding-left:\s*var\(--lightink-titlebar-leading, 78px\)/);
     expect(readerCss).toContain(LEADING_PAD_LEFT);
     expect(themeCss).toMatch(
-      /#app\.is-workspace-editor #lightink-toolbar,\s*#app\.is-workspace-editor #lightink-tabbar\s*\{[^}]*padding-left:\s*calc\(var\(--lightink-titlebar-leading, 0px\) \+ 8px\)/,
+      /#app\.is-workspace-editor #lightink-toolbar\s*\{[^}]*padding-left:\s*calc\(var\(--lightink-titlebar-leading, 0px\) \+ 8px\)/,
     );
     expect(libraryCss).toMatch(
-      /\.lightink-library-header\s*\{[^}]*padding:[^;]*calc\(var\(--lightink-titlebar-leading, 0px\) \+ 8px\)/,
+      /\.lightink-library-brand\s*\{[^}]*padding-left:\s*calc\(var\(--lightink-titlebar-leading, 78px\) \+ 8px\)/,
     );
     expect(readerCss).toMatch(
       /\.lightink-reader-chrome-bar\s*\{[^}]*padding:[^;]*calc\(var\(--lightink-titlebar-leading, 0px\) \+ 8px\)/,
@@ -1793,13 +1801,13 @@ describe('chrome-shell five-bar inset and desktop density', () => {
       /html\[data-platform='mac'\] #app\.is-workspace-editor #lightink-toolbar\s*\{[^}]*padding-right:\s*8px/,
     );
     expect(themeCss).toMatch(
-      /html\[data-platform='mac'\] #app\.is-workspace-editor #lightink-tabbar\s*\{[^}]*padding-left:\s*4px[^}]*padding-right:\s*8px/,
+      /html\[data-platform='mac'\] #lightink-chrome-host:not\(\.is-menu-revealed\) \+ \.lightink-tabs-host\.is-tabs-revealed\s*\{[^}]*padding-right:\s*8px/,
     );
     expect(themeCss).toMatch(
       /html\[data-platform='mac'\] #app\.is-workspace-editor #lightink-toolbar\s*\{[^}]*min-height:\s*var\(--lightink-titlebar-height\)/,
     );
     expect(libraryCss).toMatch(
-      /html\[data-platform='mac'\] \.lightink-library-header\s*\{[^}]*padding-right:\s*8px/,
+      /html\[data-platform='mac'\] \.lightink-library-header\s*\{[^}]*padding-right:\s*var\(--lightink-space-5, 24px\)/,
     );
     expect(readerCss).toMatch(
       /html\[data-platform='mac'\] \.lightink-reader-chrome-bar,\s*html\[data-platform='mac'\] \.lightink-reader-comic-topbar\s*\{[^}]*padding-right:\s*8px/,

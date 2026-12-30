@@ -49,6 +49,8 @@ export type ReaderStateListener = (state: ReaderState) => void;
  * 活动时，所有编辑器动作（菜单 / 快捷键 / 右键菜单）系统性空转或禁用。
  */
 export interface ReaderInstance {
+  /** Title shown above the current book, including a shelf title override. */
+  readonly loadedTitle?: string;
   /** Latest immutable state snapshot. */
   readonly state: ReaderState;
   /** Subscribe to state changes; the current snapshot is delivered immediately. */

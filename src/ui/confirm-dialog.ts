@@ -6,7 +6,7 @@
  * 全部选择，样式走主题令牌（与右键菜单/格式工具条同一浮层语言）。
  *
  * 交互约定（对齐 VS Code）：
- *   - Enter / 默认聚焦 = 第一个 primary 按钮（无 primary 取首个按钮）；
+ *   - Enter / 默认聚焦 = 第一个 primary 按钮，缺省取首个非危险操作；
  *   - Esc / 点击遮罩 = cancelId（未指定时取最后一个按钮）；
  *   - 点击任一按钮解析为其 id，Promise 只解析一次。
  *
@@ -143,10 +143,10 @@ export interface ConfirmDialogSpec {
   readonly themeHost?: HTMLElement | null;
 }
 
-/** Enter / 默认聚焦的按钮 id：第一个 primary，否则第一个按钮；无按钮为 null。 */
+/** Never make a destructive action the default for a repeated Enter key. */
 export function resolveDefaultId(spec: Pick<ConfirmDialogSpec, 'buttons'>): string | null {
   const primary = spec.buttons.find((b) => b.kind === 'primary');
-  return (primary ?? spec.buttons[0])?.id ?? null;
+  return (primary ?? spec.buttons.find((button) => button.kind !== 'danger'))?.id ?? null;
 }
 
 /** Esc / 遮罩点击时解析的按钮 id：显式 cancelId 优先，否则最后一个按钮。 */
@@ -181,7 +181,6 @@ export function showConfirmDialog(doc: Document, spec: ConfirmDialogSpec): Promi
     const settle = (id: string | null): void => {
       if (settled || id === null) return;
       settled = true;
-      doc.removeEventListener('keydown', onKey, true);
       releaseModal();
       resolve(id);
     };
@@ -234,21 +233,24 @@ export function showConfirmDialog(doc: Document, spec: ConfirmDialogSpec): Promi
     dialog.append(head, message, actions);
     overlay.appendChild(dialog);
 
-    const onKey = (event: KeyboardEvent): void => {
-      // Enter 触发默认按钮；焦点已在某按钮上时交还给原生 click。
-      if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) {
+    dialog.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.defaultPrevented) return;
+      if (event.repeat || event.isComposing || event.keyCode === 229) {
+        event.preventDefault();
+        return;
+      }
+      if (event.target === dialog) {
         event.preventDefault();
         settle(defaultId);
       }
-    };
+    });
     overlay.addEventListener('pointerdown', (event) => {
       if (event.target === overlay) {
         settle(resolveCancelId(spec));
       }
     });
-    doc.addEventListener('keydown', onKey, true);
     releaseModal = mountModalFocus(doc, overlay, dialog, {
-      initialFocus: defaultBtn,
+      initialFocus: defaultBtn ?? dialog,
       onEscape: () => settle(resolveCancelId(spec)),
     });
   });

@@ -17,8 +17,10 @@
   background: var(--lightink-bg);
   color: var(--lightink-fg);
   font-family: var(--lightink-reader-font-family, var(--lightink-font-body));
-  /* 基础字号；阅读缩放走 --lightink-reader-font-scale，不叠全局 --lightink-font-scale。 */
-  --lightink-reader-body-size: var(--lightink-font-size);
+  /* Keep the 16px scale baseline independent of the editor and display tier. */
+  --lightink-reader-body-size: 16px;
+  --lightink-font-body: "Iowan Old Style", Georgia, "Noto Serif SC", "Source Han Serif SC",
+    "Songti SC", "PingFang SC", "Microsoft YaHei", serif;
   font-size: var(--lightink-reader-body-size);
   line-height: var(--lightink-reader-line-height, 1.8);
   --lightink-reader-pad-x: 1.5rem;
@@ -60,339 +62,347 @@
   pointer-events: none;
 }
 
-/* Toolbar + popover share one desktop language (Apple Books / Foliate). */
+/* Size the toolbar against the reading pane, including split view. */
+.lightink-reader-chrome {
+  container: reader-bar / inline-size;
+  --reader-action-size: 38px;
+  --reader-icon-size: 19px;
+}
+
+.lightink-reader-chrome,
+.lightink-reader-chrome-footer,
+.lightink-reader-chrome-whisper,
+.lightink-reader-status {
+  font-family: var(--lightink-font-ui);
+}
+
 .lightink-reader-chrome-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.2rem;
+  gap: 4px;
   box-sizing: border-box;
   max-width: 100%;
-  overflow-x: clip;
-  min-height: var(--lightink-titlebar-height, 2.25rem);
-  padding: 0.3rem calc(var(--lightink-titlebar-caption, 36px) * 3 + 16px) 0.3rem
+  min-height: 54px;
+  margin: 0;
+  padding: 0 calc(var(--lightink-titlebar-caption, 36px) * 3 + 16px) 0
     calc(var(--lightink-titlebar-leading, 0px) + 8px);
-  background: color-mix(in srgb, var(--lightink-bg-elevated) 86%, transparent);
-  color: var(--lightink-fg);
-  border-bottom: 1px solid color-mix(in srgb, var(--lightink-border) 65%, transparent);
+  border-bottom: 1px solid var(--lightink-border);
+  background: color-mix(in srgb, var(--lightink-bg) 94%, transparent);
   backdrop-filter: blur(18px);
-  font-size: 0.8rem;
+  color: var(--lightink-fg);
+  font-size: 14px;
+  line-height: 1.45;
   -webkit-app-region: drag;
-}
-
-.lightink-reader-chrome-drag {
-  flex: 1 1 auto;
-  align-self: stretch;
-  min-width: 1.5rem;
-  min-height: 100%;
-  -webkit-app-region: drag;
-}
-
-.lightink-reader-chrome-tools {
-  display: flex;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-  min-width: 0;
-  max-width: 100%;
-}
-
-/* Book title between back and tools. A nowrap title's max-content flex base
-   wraps the bar onto a second row and covers the first text line. Basis 0
-   keeps it on the first row; a large grow factor then yields to max-content,
-   so a wide window still shows the full title and a narrow one ellipsizes. */
-.lightink-reader-chrome-title {
-  flex: 100 1 0%;
-  min-width: 0;
-  max-width: max-content;
-  padding: 0 0.5rem;
-  overflow: hidden;
-  color: var(--lightink-muted);
-  font-size: 0.8rem;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.lightink-reader-chrome-title[hidden] {
-  display: none;
-}
-
-.lightink-reader-chrome-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  flex: 0 0 auto;
-  flex-shrink: 0;
-  isolation: isolate;
-  position: relative; /* T5 (R20/R22)：锚点用于右上角角标。 */
-  min-height: 32px;
-  padding: 0.2rem 0.6rem;
-  border: 0;
-  border-radius: var(--lightink-radius-control);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  white-space: nowrap;
-  cursor: pointer;
-  -webkit-app-region: no-drag;
-}
-
-/* macOS WKWebView still hit-tests app-region on a display:none bar. */
-.lightink-reader-chrome-bar[hidden],
-.lightink-reader-chrome-bar[hidden] .lightink-reader-chrome-drag {
-  -webkit-app-region: no-drag;
-}
-
-/* T5 (R20)：顶栏六个按钮内嵌 24×24 SVG 图标。stroke=currentColor 让主题
-   色直接流入，1em 缩放后跟随按钮字号（桌面约 14px，触屏 48px 热区下
-   约 18px；与既有 48×48 thumb hit-area 不冲突）。fill=none 由子元素
-   attribute 覆盖（书签等保持镂空线框）。 */
-.lightink-reader-chrome-action-icon {
-  width: 1em;
-  height: 1em;
-  flex-shrink: 0;
-  stroke: currentColor;
-  fill: none;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-/* T5 (R20)：按钮文字标签 span。触屏 / 桌面窄窗下用下方规则 display:none，
-   让 SVG 居中独占 48×48 hit area，aria-label 仍走完整词。 */
-.lightink-reader-chrome-action-label {
-  font: inherit;
-  white-space: nowrap;
-}
-
-/* 桌面窄窗为助手、计数和窗口按钮留出空间。
-   aria-label 仍可被屏幕阅读器宣告「目录 / 排版」等完整词。 */
-@media (max-width: 980px) {
-  html:not([data-android]):not([data-touch-primary])
-    .lightink-reader-chrome-tools
-    .lightink-reader-chrome-action {
-    justify-content: center;
-    min-width: 34px;
-    padding: 0.2rem;
-    gap: 4px;
-  }
-  html:not([data-android]):not([data-touch-primary])
-    .lightink-reader-chrome-tools
-    .lightink-reader-chrome-action-label {
-    display: none;
-  }
-  .lightink-reader-chrome-tools .lightink-reader-chrome-badge--dot {
-    top: 1px;
-    right: 1px;
-  }
-}
-
-.lightink-reader-chrome-action:hover {
-  background: color-mix(in srgb, var(--lightink-fg) 7%, transparent);
-}
-
-/* 触屏 hover 驻留中和：抬手后 :hover 粘滞不残留高亮（按压期间由下方 :active 洗色接管）。 */
-:is(html[data-android], html[data-touch-primary])
-  .lightink-reader-chrome-action:not(.is-open):hover:not(:active) {
-  background: transparent;
-}
-
-/* 书签开关（R1 + T5 R22）：线框图标，已书签态 stroke 加粗 + accent 着色
-   （aria-pressed 同步驱动 is-bookmarked 类）。SVG path 走 currentColor，
-   color 与 stroke-width 变化直接生效；fill 由 path attribute 锁住 'none'
-   保持镂空观感。 */
-.lightink-reader-chrome-action--bookmark.is-bookmarked {
-  color: var(--lightink-accent);
-  font-weight: 600;
-}
-
-.lightink-reader-chrome-action--bookmark.is-bookmarked .lightink-reader-chrome-action-icon {
-  stroke-width: 1.9;
-  opacity: 1;
-}
-
-/* T5 (R20 / R22)：chrome action 角标基类。position 由父按钮 relative 锚定
-   右上角；pointer-events:none 让角标不拦截命中（点书按钮仍走原 click）。
-   aria-hidden 让屏幕阅读器只读 aria-label，不重复念数字。 */
-.lightink-reader-chrome-badge {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: var(--lightink-radius-pill);
-  background: var(--lightink-accent);
-  color: var(--lightink-bg);
-  font-size: 10px;
-  line-height: 1;
-  font-weight: 600;
-  letter-spacing: 0;
-  pointer-events: none;
-  box-shadow: 0 0 0 1.5px var(--lightink-bg);
-}
-
-/* 书签开关（R22 圆点）：已书签时按钮右上挂 8px accent 圆点。 */
-.lightink-reader-chrome-badge--dot {
-  width: 8px;
-  min-width: 8px;
-  height: 8px;
-  padding: 0;
-  border-radius: 4px;
-  font-size: 0;
-  line-height: 0;
-  text-indent: -9999px;
-  overflow: hidden;
-}
-
-/* 计数占用自己的宽度，避免盖住搜索文字或窄窗、触屏上的图标。 */
-.lightink-reader-chrome-badge--count {
-  position: static;
-}
-
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-chrome-action--search:has(.lightink-reader-chrome-badge--count) {
-  width: auto;
-  gap: 4px;
-}
-
-@media (min-width: 981px) {
-  html:not([data-android]):not([data-touch-primary]) .lightink-reader-chrome-badge--dot {
-    position: static;
-  }
-}
-
-.lightink-reader-chrome-action.is-open {
-  background: color-mix(in srgb, var(--lightink-fg) 10%, transparent);
-  font-weight: 600;
-}
-
-/* 调节条在顶栏内部换行：展开后 bar 变高，顶带和穿透保留区一起变高。收起用 hidden。 */
-.lightink-reader-chrome-bar[data-conceal-reader-bar-host] {
-  flex-wrap: wrap;
 }
 
 .lightink-reader-chrome-bar-row {
   display: flex;
   flex: 1 0 100%;
-  flex-wrap: nowrap;
   align-items: center;
   gap: inherit;
-  width: 100%;
   min-width: 0;
+  width: 100%;
+  min-height: 54px;
   box-sizing: border-box;
 }
 
+.lightink-reader-chrome-bar[hidden],
+.lightink-reader-chrome-bar[hidden] .lightink-reader-chrome-drag {
+  -webkit-app-region: no-drag;
+}
+
+.lightink-reader-chrome-drag {
+  flex: 1 1 auto;
+  align-self: stretch;
+  order: 1;
+  min-width: 14px;
+  -webkit-app-region: drag;
+}
+
+.lightink-reader-chrome-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  order: 2;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.lightink-reader-chrome-title {
+  flex: 100 1 0%;
+  min-width: 0;
+  max-width: max-content;
+  padding: 0 8px;
+  color: var(--lightink-fg);
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lightink-reader-chrome-bar [hidden] {
+  display: none !important;
+}
+
+.lightink-reader-chrome-extra {
+  display: contents;
+}
+
+.lightink-reader-chrome-more,
 .lightink-reader-conceal-toggle,
+.lightink-reader-chrome-action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  gap: 7px;
+  flex: 0 0 auto;
+  min-width: var(--reader-action-size);
+  min-height: var(--reader-action-size);
+  padding: 0 9px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: color-mix(in srgb, var(--lightink-fg) 74%, var(--lightink-muted));
+  font: inherit;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.lightink-reader-chrome-action {
+  flex-shrink: 0;
+  isolation: isolate;
+}
+
+.lightink-reader-chrome-more {
+  display: none;
+}
+
+.lightink-reader-chrome-more svg,
+.lightink-reader-chrome-action-icon {
+  flex-shrink: 0;
+  width: var(--reader-icon-size);
+  height: var(--reader-icon-size);
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lightink-reader-chrome-action-label {
+  font: inherit;
+  white-space: nowrap;
+}
+
+.lightink-reader-chrome-action:is(.lightink-reader-chrome-action--backToShelf,
+  .lightink-reader-chrome-action--bookmark, .lightink-reader-chrome-action--search,
+  .lightink-reader-chrome-action--settings, .lightink-reader-chrome-action--immersive)
+  .lightink-reader-chrome-action-label {
+  display: none;
+}
+
+.lightink-reader-chrome-action--backToShelf {
+  color: var(--lightink-fg);
+}
+
+.lightink-reader-chrome-action--backToShelf .lightink-reader-chrome-action-icon {
+  width: 21px;
+  height: 21px;
+}
+
+.lightink-reader-conceal-toggle {
+  order: 3;
+  font-size: 0;
+  padding: 0;
+}
+
+.lightink-reader-conceal-toggle::before {
+  content: '';
+  flex: none;
+  width: var(--reader-icon-size);
+  height: var(--reader-icon-size);
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M3 3l18 18M9 5.5a10 10 0 0 1 3-.5c5.3 0 8.8 4.2 10 7a14 14 0 0 1-3 4M6 7a15 15 0 0 0-4 5c1.2 2.8 4.7 7 10 7a10 10 0 0 0 5-1.4M9.8 9.8a3 3 0 0 0 4.4 4.4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+:where(html:not([data-android]):not([data-touch-primary])) .lightink-reader-chrome-bar
+  :is(.lightink-reader-chrome-action, .lightink-reader-chrome-more, .lightink-reader-conceal-toggle):hover {
+  background: color-mix(in srgb, var(--lightink-fg) 7%, transparent);
+  color: var(--lightink-fg);
+}
+
+.lightink-reader-chrome-bar :is(.lightink-reader-chrome-action, .lightink-reader-chrome-more,
+  .lightink-reader-conceal-toggle):is(.is-active, .is-open, [aria-expanded='true'], [aria-pressed='true']) {
+  background: color-mix(in srgb, var(--lightink-accent) 12%, transparent);
+  color: var(--lightink-accent);
+}
+
+.lightink-reader-chrome-bar button:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 1px;
+}
+
+.lightink-reader-chrome-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 99px;
+  color: var(--lightink-muted);
+  background: color-mix(in srgb, var(--lightink-fg) 8%, transparent);
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.lightink-reader-chrome-badge--count {
+  position: static;
+}
+
+.lightink-reader-chrome-action--bookmark.is-bookmarked .lightink-reader-chrome-action-icon {
+  fill: currentColor;
+  stroke-width: 1.5;
+}
+
+.lightink-reader-chrome-badge--dot {
+  display: none;
+}
+
+.lightink-reader-chrome-bar[data-conceal-reader-bar-host] {
+  flex-wrap: wrap;
+}
+
+/* Caption buttons only occupy the first row. Keep adjustments centred below. */
+@container reader-bar (min-width: 438px) {
+  .lightink-reader-chrome-bar[data-conceal-reader-bar-host]:not([data-touch-mode]) {
+    padding-right: 8px;
+  }
+
+  html:not([data-platform='mac']) .lightink-reader-chrome-bar:not([data-touch-mode]) .lightink-reader-chrome-bar-row {
+    padding-right: var(--reader-caption-space, calc(var(--lightink-titlebar-caption, 36px) * 3 + 8px));
+  }
+}
+
 .lightink-reader-conceal-panel,
 .lightink-reader-conceal-panel button,
 .lightink-reader-conceal-panel input {
   -webkit-app-region: no-drag;
 }
 
-.lightink-reader-conceal-toggle {
-  flex: 0 0 auto;
-  min-height: 32px;
-  padding: 0.2rem 0.6rem;
-  border: 0;
-  border-radius: var(--lightink-radius-control);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  white-space: nowrap;
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.lightink-reader-conceal-toggle[aria-expanded='true'] {
-  background: color-mix(in srgb, var(--lightink-fg) 10%, transparent);
-  font-weight: 600;
-}
-
-.lightink-reader-chrome-bar[data-touch-mode='true'] .lightink-reader-conceal-toggle {
-  min-width: 48px;
-  min-height: 48px;
-}
-
 .lightink-reader-conceal-panel {
-  display: flex;
+  container: conceal-bar / inline-size;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   flex: 1 0 100%;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: 0.35rem 0.75rem;
+  align-items: start;
+  gap: 6px 18px;
   box-sizing: border-box;
   width: 100%;
-  padding: 0.15rem 0 0.35rem;
+  min-width: 0;
+  max-width: 900px;
+  max-height: calc(100dvh - 124px - var(--lightink-safe-top, 0px) - var(--lightink-safe-bottom, 0px));
+  margin: 0 auto;
+  padding: 6px 12px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   pointer-events: auto;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .lightink-reader-conceal-panel[hidden] {
   display: none;
 }
 
-.lightink-reader-conceal-scenes-row {
-  flex: 1 1 100%;
+.lightink-reader-conceal-scenes-row, .lightink-reader-conceal-status {
+  grid-column: 1 / -1;
   min-width: 0;
 }
 
 .lightink-reader-conceal-scenes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: 0.35rem 0.75rem;
-  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 4px;
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--lightink-border);
 }
 
 .lightink-reader-conceal-scene-item {
-  display: flex;
-  flex: 1 1 14rem;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.15rem;
-  max-width: 100%;
-  min-width: 0;
+  display: contents;
 }
 
 .lightink-reader-conceal-scene {
-  min-height: 28px;
-  padding: 0.15rem 0.55rem;
+  min-height: var(--reader-action-size);
+  padding: 4px 8px;
   border: 0;
-  border-radius: var(--lightink-radius-control);
-  background: transparent;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--lightink-fg) 4%, transparent);
   color: inherit;
   font: inherit;
-  white-space: nowrap;
+  text-wrap: balance;
   cursor: pointer;
   pointer-events: auto;
 }
 
-.lightink-reader-conceal-scene.is-active,
-.lightink-reader-conceal-scene[aria-current='true'] {
-  background: color-mix(in srgb, var(--lightink-fg) 12%, transparent);
+.lightink-reader-conceal-scene:hover {
+  background: color-mix(in srgb, var(--lightink-fg) 9%, transparent);
+}
+
+.lightink-reader-conceal-scene.is-active {
+  background: color-mix(in srgb, var(--lightink-accent) 13%, transparent);
+  color: var(--lightink-accent);
   font-weight: 600;
 }
 
+.lightink-reader-conceal-scene-item:has(.is-readonly) {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.lightink-reader-conceal-scene-item:has([aria-current='false']) {
+  display: none;
+}
+
 .lightink-reader-conceal-scene.is-readonly {
+  flex: none;
+  min-height: 0;
+  padding: 0;
+  color: var(--lightink-accent);
+  font-weight: 600;
+  background: none;
   cursor: default;
   pointer-events: none;
 }
 
-.lightink-reader-conceal-scene-result,
-.lightink-reader-conceal-custom-effect,
-.lightink-reader-conceal-switch-reason {
-  margin: 0;
-  color: var(--lightink-muted);
-  font-size: 0.75rem;
-  line-height: 1.4;
+.lightink-reader-conceal-scene-result {
+  grid-row: 2;
+  grid-column: 1 / -1;
 }
 
-.lightink-reader-conceal-custom-effect[hidden],
-.lightink-reader-conceal-switch-reason[hidden] {
-  display: none;
+.lightink-reader-conceal-scene-result, .lightink-reader-conceal-custom-effect, .lightink-reader-conceal-switch-reason,
+.lightink-reader-conceal-opacity-scale, .lightink-reader-conceal-boss, .lightink-reader-conceal-hint {
+  margin: 0;
+  color: var(--lightink-muted);
+  font-size: 12px;
+  line-height: 1.55;
 }
 
 .lightink-reader-conceal-switch-reason.is-error {
@@ -400,82 +410,148 @@
 }
 
 .lightink-reader-conceal-switch {
-  display: flex;
-  flex: 1 1 100%;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.1rem;
   min-width: 0;
 }
 
 .lightink-reader-conceal-switch label {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  min-height: 28px;
+  gap: 9px;
+  min-height: var(--reader-action-size);
   cursor: pointer;
+}
+
+.lightink-reader-conceal-switch label:has(:disabled) {
+  color: var(--lightink-muted);
+  cursor: not-allowed;
 }
 
 .lightink-reader-conceal-switch input[type='checkbox'] {
   appearance: none;
-  -webkit-appearance: none;
   box-sizing: border-box;
-  display: inline-grid;
-  place-items: center;
-  width: 16px;
-  min-width: 16px;
-  height: 16px;
-  min-height: 16px;
+  display: flex;
+  align-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 19px;
+  padding: 2px;
   margin: 0;
-  border: 1px solid var(--lightink-border);
-  border-radius: 4px;
-  background: var(--lightink-bg);
+  border: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--lightink-fg) 28%, transparent);
+  cursor: inherit;
   pointer-events: auto;
 }
 
+.lightink-reader-conceal-switch input[type='checkbox']::after {
+  content: '';
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--lightink-bg);
+  box-shadow: 0 1px 3px #0002;
+  transition: transform 120ms ease;
+}
+
 .lightink-reader-conceal-switch input[type='checkbox']:checked {
-  border-color: var(--lightink-accent);
   background: var(--lightink-accent);
 }
 
 .lightink-reader-conceal-switch input[type='checkbox']:checked::after {
-  content: '';
-  width: 8px;
-  height: 4px;
-  border-bottom: 2px solid var(--lightink-bg);
-  border-left: 2px solid var(--lightink-bg);
-  transform: rotate(-45deg) translateY(-1px);
+  transform: translateX(13px);
 }
 
 .lightink-reader-conceal-switch input:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
+  opacity: 0.52;
+}
+
+.lightink-reader-conceal-panel input:focus-visible {
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: 3px;
 }
 
 .lightink-reader-conceal-opacity {
-  display: flex;
-  flex: 1 1 100%;
+  grid-column: span 2;
+  display: grid;
+  grid-template-columns: auto minmax(64px, 1fr) max-content;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0 8px;
+  min-height: var(--reader-action-size);
   min-width: 0;
 }
 
+.lightink-reader-conceal-value {
+  min-width: 3em;
+  white-space: nowrap;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  color: var(--lightink-accent);
+  font-weight: 600;
+}
+
 .lightink-reader-conceal-opacity input {
-  flex: 1 1 auto;
-  min-width: 6rem;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
   margin: 0;
+  cursor: pointer;
+  accent-color: var(--lightink-accent);
   pointer-events: auto;
 }
 
-.lightink-reader-conceal-opacity-scale,
-.lightink-reader-conceal-boss {
-  margin: 0;
-  color: var(--lightink-muted);
-  font-size: 0.75rem;
+.lightink-reader-conceal-opacity-scale {
+  grid-column: 1 / -1;
+}
+
+.lightink-reader-conceal-status {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--lightink-border);
 }
 
 .lightink-reader-conceal-boss {
-  flex: 1 1 100%;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+@container conceal-bar (max-width: 559px) {
+  .lightink-reader-conceal-opacity, .lightink-reader-conceal-switch {
+    grid-column: 1 / -1;
+  }
+
+  .lightink-reader-conceal-switch label {
+    flex-direction: row-reverse;
+    justify-content: space-between;
+  }
+
+  .lightink-reader-conceal-opacity {
+    margin-bottom: 6px;
+  }
+}
+@container conceal-bar (max-width: 375px) {
+  .lightink-reader-conceal-opacity {
+    grid-template-columns: 1fr auto;
+  }
+
+  .lightink-reader-conceal-opacity input {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .lightink-reader-conceal-scene {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+}
+@container reader-bar (max-width: 437px) {
+  .lightink-reader-chrome-bar:not([data-touch-mode]) .lightink-reader-conceal-panel {
+    max-height: calc(100dvh - 164px);
+  }
 }
 
 .lightink-reader-chrome-footer,
@@ -490,6 +566,7 @@
 }
 
 .lightink-reader-chrome-footer {
+  container: reader-footer / inline-size;
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -527,7 +604,15 @@
   max-width: 32%;
 }
 
+.lightink-reader-history:empty {
+  display: none;
+}
+
 .lightink-reader-history button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   min-width: 0;
   min-height: 30px;
   padding-inline: 8px;
@@ -542,6 +627,26 @@
   cursor: pointer;
 }
 
+.lightink-reader-history button span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lightink-reader-history button svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+.lightink-reader-history [data-history='forward'] svg {
+  transform: rotate(180deg);
+}
+
+.lightink-reader-history button:hover {
+  background: color-mix(in srgb, var(--lightink-accent) 15%, var(--lightink-bg));
+}
+
 .lightink-reader-history button:focus-visible {
   outline: 2px solid var(--lightink-accent);
   outline-offset: 1px;
@@ -551,18 +656,23 @@
   max-width: 100%;
 }
 
-@media (max-width: 719px), (pointer: coarse) {
-  .lightink-reader-chrome-footer:has(.lightink-reader-history) {
-    flex-wrap: wrap;
+@container reader-footer (max-width: 800px) {
+  .lightink-reader-history button span {
+    display: none;
   }
   .lightink-reader-history {
-    flex: 1 0 100%;
-    max-width: 100%;
+    flex: 0 0 auto;
+    max-width: none;
+  }
+  .lightink-reader-history button {
+    min-width: 32px;
+    padding-inline: 6px;
   }
 }
 
 @media (pointer: coarse) {
   .lightink-reader-history button {
+    min-width: 44px;
     min-height: 44px;
   }
 }
@@ -571,8 +681,8 @@
   display: inline-grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--lightink-radius-control);
@@ -602,8 +712,8 @@
 }
 
 .lightink-reader-chrome-chapter-nav-icon {
-  width: 14px;
-  height: 14px;
+  width: 17px;
+  height: 17px;
   fill: currentColor;
   pointer-events: none;
 }
@@ -1194,13 +1304,6 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   --lightink-reader-paged-pad-x: 0.2rem;
   /* Idle whisper (hairline + 11%) sits on the page; keep the last line above it. */
   --lightink-reader-whisper-reserve: calc(2.35rem + var(--lightink-safe-bottom, 0px));
-  /*
-   * Phone body: 18px at 100% scale.
-   * Compact display tiers otherwise leave --lightink-font-size at 15px.
-   * Long-form mobile practice is 16px minimum, 17–18px preferred
-   * (editorial / WCAG guidance, reading apps 16–20px, CJK phones ~18–20).
-   */
-  --lightink-reader-body-size: 18px;
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-scroll {
@@ -1279,8 +1382,13 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   transition: background-color 100ms ease, transform 100ms ease;
 }
 
+:is(html[data-android], html[data-touch-primary])
+  :is(.lightink-reader-chrome-more, .lightink-reader-conceal-toggle):not(:disabled):active {
+  background: color-mix(in srgb, var(--lightink-accent) 14%, transparent);
+}
+
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-chrome-footer {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   padding: 0.2rem 0.75rem calc(0.28rem + var(--lightink-safe-bottom, 0px));
   background: color-mix(in srgb, var(--lightink-bg) 94%, transparent);
@@ -1356,7 +1464,6 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
     --lightink-reader-pad-y: 0.85rem;
     --lightink-reader-paged-pad-x: 0.2rem;
     --lightink-reader-whisper-reserve: calc(2.35rem + var(--lightink-safe-bottom, 0px));
-    --lightink-reader-body-size: 18px;
   }
 
   .lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-scroll {
@@ -1728,17 +1835,18 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  /* 纸墨工作室 §3.7：按钮间距 space-2（8px），出现 180ms 上浮 4px。 */
-  gap: var(--lightink-space-2, 0.25rem);
-  padding: 0.3rem 0.35rem;
+  width: max-content;
   max-width: calc(100vw - 8px);
+  box-sizing: border-box;
+  padding: 5px;
   color: var(--lightink-fg);
   background: var(--lightink-bg-elevated);
   border: 1px solid var(--lightink-border);
-  border-radius: var(--lightink-radius-panel);
-  box-shadow: var(--lightink-shadow-pop, var(--lightink-shadow));
+  border-radius: 14px;
+  box-shadow: var(--lightink-shadow-pop);
+  font: 500 14px/1.35 var(--lightink-font-ui);
   pointer-events: auto;
-  animation: lightink-reader-selection-rise 180ms var(--lightink-easing-standard, ease-out);
+  animation: lightink-reader-selection-rise 160ms var(--lightink-easing-standard, ease-out);
 }
 
 @keyframes lightink-reader-selection-rise {
@@ -1758,69 +1866,87 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   }
 }
 
-.lightink-reader-selection-colors {
+.lightink-reader-selection-colors,
+.lightink-reader-selection-commands,
+.lightink-reader-selection-ai {
   display: flex;
+  flex: var(--group-sizing, 0 1 auto);
   align-items: center;
-  gap: 0.28rem;
-  padding-right: 0.35rem;
-  margin-right: 0.15rem;
-  border-right: 1px solid var(--lightink-border);
+  justify-content: space-evenly;
+  min-width: 0;
+  gap: 1px;
+}
+
+.lightink-reader-selection-commands,
+.lightink-reader-selection-ai {
+  padding-left: var(--group-gap, 6px);
+  margin-left: var(--group-gap, 6px);
+  border-left: var(--group-gap, 1px) solid var(--lightink-border);
+  border-top: var(--group-rule, 0) solid var(--lightink-border);
+}
+
+.lightink-reader-selection-toolbar[hidden],
+.lightink-reader-selection-toolbar button[hidden],
+.lightink-reader-selection-ai:not(:has(button:not([hidden]))) {
+  display: none;
 }
 
 .lightink-reader-selection-color {
-  width: 1.15rem;
-  height: 1.15rem;
-  padding: 0;
-  border: 1px solid color-mix(in srgb, var(--lightink-fg) 22%, transparent);
-  border-radius: var(--lightink-radius-pill);
+  flex: none;
+  width: 30px;
+  height: 32px;
+  padding: calc((32px - 1.15rem) / 2) calc((30px - 1.15rem) / 2);
+  background-clip: content-box;
+  border: 0;
+  border-radius: 50%;
   cursor: pointer;
 }
 
 .lightink-reader-selection-color:hover,
 .lightink-reader-selection-color:focus-visible {
-  outline: 2px solid var(--lightink-fg);
-  outline-offset: 1px;
-}
-
-/* author 源 display 会压过 UA 级联的 [hidden]，需显式覆盖（同 theme.css 前例）。 */
-.lightink-reader-selection-toolbar[hidden],
-.lightink-reader-selection-toolbar .lightink-reader-selection-action[hidden] {
-  display: none;
+  outline: 2px solid var(--lightink-accent);
+  outline-offset: -3px;
 }
 
 .lightink-reader-selection-action {
-  white-space: nowrap;
-  /* 触达 32×32（ui-redesign §3.7）；触屏在下方 touch 段进一步放大热区。 */
-  min-width: 32px;
-  min-height: 32px;
-  padding: 0.2rem 0.55rem;
-  font: inherit;
-  font-size: var(--lightink-font-size-ui, 0.8rem);
-  color: var(--lightink-fg);
-  background: transparent;
-  border: none;
-  border-radius: var(--lightink-radius-control, 3px);
-  cursor: pointer;
-  /* T2：图标 + 标签横向排列。align-items 让 svg 与 label 文字基线对齐；
-     gap 给出 0.3rem 呼吸距离，避免图标紧贴文字。 */
   display: inline-flex;
+  flex: var(--action-sizing, 0 1 auto);
   align-items: center;
-  gap: 0.3rem;
+  justify-content: center;
+  gap: 5px;
+  min-width: 34px;
+  min-height: 36px;
+  padding: 4px var(--action-pad, 9px);
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--lightink-radius-control);
+  cursor: pointer;
 }
 
-/* T2：动作按钮内 24x24 SVG。1em 缩放后跟随按钮字号，宽窗约 14px、触屏
-   48px 热区下约 52px（与既有 touch hit-area 不冲突）。stroke=currentColor
-   让主题色直接流入；fill=none 由子元素 attribute 覆盖（summarize 圆点
-   仍用 fill="currentColor" 填实）。 */
 .lightink-reader-selection-action-icon {
-  width: 1.1em;
-  height: 1.1em;
-  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
+  flex: none;
   stroke: currentColor;
   fill: none;
-  stroke-width: 1.5;
+  stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.lightink-reader-selection-action--removeHighlight {
+  flex: none;
+  color: var(--lightink-danger);
+}
+
+.lightink-reader-selection-action--removeHighlight .lightink-reader-selection-action-label {
+  display: var(--remove-label, inline);
+}
+
+.lightink-reader-selection-action-label {
+  overflow-wrap: anywhere;
 }
 
 .lightink-reader-selection-action:hover:not(:disabled) {
@@ -1832,19 +1958,24 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   cursor: not-allowed;
 }
 
-/* T2：桌面窄窗（< 720px）下色板独占一行；动作按钮随后折行到下一行。
-   宽窗（≥ 720px）保持原 colors 与动作按钮同行布局不变（仅靠默认 flex-wrap:
-   wrap 让过宽内容自然折行，不强制换行）。右侧 1px 分隔边线在窄窗下改为下边
-   线，避免 colors 行右侧留出空隙（与动作行视觉分隔）。触屏 hit-area / 折行
-   规则由下方 touch-primary 分支独立接管（max-width: 100vw - 8px + 48px 热区），
-   本断点不重复定义。 */
-@media (max-width: 719px) {
-  .lightink-reader-selection-colors {
-    flex-basis: 100%;
-    border-right: 0;
-    border-bottom: 1px solid var(--lightink-border);
-    padding-bottom: 0.35rem;
-    margin-bottom: 0.15rem;
+/* 窄窗与触屏按功能分行，浮层定位使用分行后的实际高度。 */
+@media (max-width: 940px) {
+  .lightink-reader-selection-toolbar {
+    --group-sizing: 1 0 100%;
+    --group-gap: 0;
+    --group-rule: 1px;
+    --action-pad: 4px;
+    --action-sizing: 1 1 0;
+    --remove-label: none;
+    width: min(390px, 100vw - 8px);
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 370px) {
+  .lightink-reader-selection-colors .lightink-reader-selection-action--highlight .lightink-reader-selection-action-icon,
+  .lightink-reader-selection-commands:has(.lightink-reader-selection-action--insertQuote:not([hidden])) .lightink-reader-selection-action-icon {
+    display: none;
   }
 }
 
@@ -1872,10 +2003,17 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   background: transparent;
 }
 
-/* 触屏划选工具条进出场过渡（T3）：data-open class 驱动 translateY+opacity
-   （selection-toolbar showAt/hide 装配）；桌面（无触屏标记）选择器不命中，
-   瞬跳行为不变。reduce-motion 由 theme.css 全局 kill-switch 压 0.01ms。 */
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-selection-toolbar {
+  --group-sizing: 1 0 100%;
+  --group-gap: 0;
+  --group-rule: 1px;
+  --action-pad: 4px;
+  --action-sizing: 1 1 0;
+  --remove-label: none;
+  flex-wrap: wrap;
+  width: 390px;
+  max-width: calc(100vw - 8px);
+  font-size: 13px;
   transition: transform 180ms ease-out, opacity 180ms ease-out;
 }
 
@@ -1885,53 +2023,16 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   opacity: 0;
 }
 
-/* 触屏划选工具条 action 热区：≥48px（保持 T3-A2 基线；颜色圆点为 44px，
-   见下方 FC1 收窄规则——两者同行时行高取 48px）。 */
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-selection-action {
   min-height: 48px;
   min-width: 48px;
-  padding: 0 0.7rem;
 }
 
-/* 触屏划选工具条防溢出（T3-A3 FC1）：EN 最长组合（colors + Highlight/Note/Copy/
-   Unhighlight）单行约 480px+，旧单行 nowrap 布局在 390px 视口下尾部按钮被裁出
-   视口不可达。max-width 与 toolbarPosition 的 MARGIN=4px 对齐（100vw - 8px），
-   flex-wrap 允许折行：任一 flex 行（最大单行组合）都远小于该上限，容器宽度
-   被钳在视口内、按钮全可达；折行后的高度变化由 showAt 实测 box.height 交给
-   toolbarPosition 的顶/底钳制吸收。桌面（无触屏标记）保持单行 nowrap 不变。 */
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-selection-toolbar {
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 0.2rem 0.25rem;
-  max-width: calc(100vw - 8px);
-}
-
-/* 触屏 colors 行同步收窄（FC1）：圆点命中盒降为 44px 后，行内 gap 与分隔
-   边距一并压缩，保证 360px 视口下 colors + 两个短 action 仍能同排。 */
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-selection-colors {
-  gap: 2px;
-  padding-right: 0.25rem;
-  margin-right: 0.1rem;
-}
-
-/* 触屏划选颜色圆点热区（T3-A2 FB8 / T3-A3 FC1 收窄）：命中盒 44px
-   （仍高于 WCAG 2.5.8 的 24px，与 T4 控件 44px 基线一致；原 48px 会把
-   EN 单行工具条推到约 500px，390px 视口溢出），圆点视觉尺寸保持
-   1.15rem——背景裁剪到 content-box，padding 只贡献热区
-   （全局 box-sizing: border-box，min-width 即命中盒）。基态 1px 描边无法跟随
-   content-box，触屏态摘除（hover 描边已被上方中和规则压掉；focus-visible
-   键盘描边画在 44px 盒上，不影响触屏）。注意：内联色必须用 background-color
-   长属性设置，background 简写会重置 clip 压过本规则（见 selection-toolbar.ts）。 */
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-selection-color {
   min-width: 44px;
   min-height: 44px;
   padding: calc((44px - 1.15rem) / 2);
-  border: 0;
   background-clip: content-box;
-}
-
-.lightink-reader-selection-action--removeHighlight {
-  color: var(--lightink-danger);
 }
 
 .lightink-reader-cbz-slot {
@@ -1944,7 +2045,7 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   --lightink-comic-canvas: #111;
   --lightink-comic-fg: #e6e6e6;
   --lightink-comic-muted: #9a9a9a;
-  --lightink-comic-overlay: color-mix(in srgb, #141416 82%, transparent);
+  --lightink-comic-overlay: color-mix(in srgb, #1c2123 95%, transparent);
   --lightink-comic-border: color-mix(in srgb, #e6e6e6 14%, transparent);
   --lightink-comic-scale: 1;
   --lightink-comic-translate-x: 0px;
@@ -1991,7 +2092,34 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
  * 与 scrollbar-gutter:stable（上方规则），此处只补定位。 */
 .lightink-reader-pages[data-reader-format='pdf'][data-reader-active='true']:has(> .pdfViewer) {
   position: absolute;
-  inset: 0;
+  /* PDF.js aligns the requested page to the scrollport's top edge. Reserve
+     both bars in the scrollport itself so jumping never hides the heading. */
+  inset: calc(55px + var(--lightink-safe-top, 0px)) 0 calc(46px + var(--lightink-safe-bottom, 0px));
+  height: auto;
+  padding-block: 0;
+  align-items: safe center;
+}
+
+:is(html[data-android], html[data-touch-primary])
+  .lightink-reader-pages[data-reader-format='pdf'][data-reader-active='true']:has(> .pdfViewer) {
+  bottom: calc(56px + var(--lightink-safe-bottom, 0px));
+  padding-block: 0;
+}
+
+@media (max-width: 437px) {
+  html:not([data-android]):not([data-touch-primary])
+    .lightink-reader-pages[data-reader-format='pdf'][data-reader-active='true']:has(> .pdfViewer) {
+    top: calc(55px + var(--lightink-titlebar-height, 40px));
+  }
+}
+
+.lightink-reader-pages[data-reader-format='pdf'] > .pdfViewer {
+  flex: none;
+  margin-block: auto;
+}
+
+.lightink-reader-pages[data-reader-format='pdf'] .pdfViewer .page {
+  box-shadow: 0 1px 5px rgb(0 0 0 / 10%);
 }
 
 .lightink-reader-cbz-slot[hidden] {
@@ -2214,6 +2342,9 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   z-index: 13;
   overflow: visible;
   direction: ltr;
+  container: comic-tools / inline-size;
+  --lightink-comic-active: #97dbca;
+  --lightink-focus-ring: var(--lightink-comic-active);
 }
 
 /* Comic overlay owns page/slider chrome. Hide the novel/EPUB overlay
@@ -2249,22 +2380,14 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-topbar {
   top: calc(6px + var(--lightink-safe-top, 0px));
-  left: max(8px, var(--lightink-safe-left, 0px));
-  right: max(8px, var(--lightink-safe-right, 0px));
+  left: max(6px, var(--lightink-safe-left, 0px));
+  right: max(6px, var(--lightink-safe-right, 0px));
   flex-wrap: wrap;
-  gap: 6px;
-  max-width: 100%;
-  overflow-x: clip;
-  padding: 6px 8px;
+  gap: 1px;
+  padding: 3px;
   -webkit-app-region: no-drag;
 }
 
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-title {
-  flex: 1 1 6rem;
-  min-width: 0;
-}
-
-/* 触屏返回钮收拢为 48×48 仅图标（aria-label 保留完整词），避免 360px 窄屏顶栏溢出裁切排版钮。 */
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-back {
   width: 48px;
   height: 48px;
@@ -2272,47 +2395,25 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   gap: 0;
   justify-content: center;
   font-size: 0;
-  line-height: 0;
-}
-
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-back::before {
-  width: 1.25rem;
-  height: 1.25rem;
-}
-
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-page {
-  padding: 0 10px;
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-bottombar {
-  left: max(8px, var(--lightink-safe-left, 0px));
-  right: max(8px, var(--lightink-safe-right, 0px));
+  left: max(6px, var(--lightink-safe-left, 0px));
+  right: max(6px, var(--lightink-safe-right, 0px));
   bottom: calc(8px + var(--lightink-safe-bottom, 0px));
-  /* 悬浮卡经 bottom 避开系统底栏安全区；保留安全区变量在 padding 表达式中（乘 0 不重复叠加）以保持静态契约兼容。 */
-  padding: 8px 12px calc(10px + var(--lightink-safe-bottom, 0px) * 0);
+  gap: 2px;
+  padding: 3px max(4px, var(--lightink-safe-bottom, 0px) / 4);
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-modes {
   display: flex;
   flex-wrap: nowrap;
-  justify-content: flex-start;
-  gap: 8px;
-  width: 100%;
-  max-width: 100%;
   overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x proximity;
-  -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
 }
 
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-modes::-webkit-scrollbar {
-  display: none;
-}
-
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-tool-group {
-  flex: 0 0 auto;
-  gap: 6px;
+  flex: none;
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-comic-back,
@@ -2334,13 +2435,13 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
 .lightink-reader-comic-bottombar {
   pointer-events: auto;
   position: absolute;
-  left: 10px;
-  right: 10px;
+  left: 8px;
+  right: 8px;
   z-index: 1;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   border: 1px solid
     var(--lightink-comic-border, color-mix(in srgb, var(--lightink-comic-fg, #e6e6e6) 14%, transparent));
   border-radius: var(--lightink-radius-panel);
@@ -2350,18 +2451,18 @@ html[data-reader-progress-bar='off'] .lightink-reader-chrome-whisper-chapter {
   box-shadow:
     0 1px 2px color-mix(in srgb, #000 32%, transparent),
     0 14px 36px -18px color-mix(in srgb, #000 72%, transparent);
-  font-size: 12.5px;
+  font: 400 14px/1.5 var(--lightink-font-ui);
   transition:
     opacity 160ms ease,
     transform 160ms ease;
 }
 
 .lightink-reader-comic-topbar {
-  top: 8px;
-  min-height: 44px;
-  padding: 6px calc(var(--lightink-titlebar-caption, 36px) * 3 + 16px) 6px
+  top: 5px;
+  min-height: 46px;
+  padding: 4px calc(var(--lightink-titlebar-caption, 36px) * 3 + 16px) 4px
     calc(var(--lightink-titlebar-leading, 0px) + 8px);
-  justify-content: space-between;
+  z-index: 2;
   -webkit-app-region: drag;
 }
 
@@ -2376,16 +2477,46 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
   -webkit-app-region: no-drag;
 }
 
+#lightink-main.is-companion-open .lightink-reader-comic-topbar {
+  padding-right: 8px;
+}
+
 .lightink-reader-comic-bottombar {
-  left: 12px;
-  right: 12px;
-  bottom: 10px;
-  flex-direction: column;
-  flex-wrap: nowrap;
+  bottom: 8px;
+  gap: 10px;
+  min-height: 46px;
+  padding: 4px 8px;
+}
+
+.lightink-reader-comic-extra {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lightink-reader-comic-topbar .lightink-reader-comic-more,
+.lightink-reader-comic-dismiss,
+.lightink-reader-comic-immersive span {
+  display: none;
+}
+
+.lightink-reader-comic-topbar button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.lightink-reader-comic-topbar .lightink-reader-comic-extra .lightink-reader-comic-tool {
+  display: inline-flex;
   justify-content: center;
-  align-items: stretch;
-  gap: 8px;
-  padding: 8px 14px 10px;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.lightink-reader-comic-topbar .lightink-reader-comic-extra .lightink-reader-comic-immersive {
+  padding: 0;
+  width: 36px;
 }
 
 .lightink-reader-pages[data-comic-chrome='hidden'] .lightink-reader-comic-topbar {
@@ -2408,13 +2539,13 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
   align-items: center;
   gap: 0.3rem;
   flex: 0 0 auto;
-  min-height: 32px;
+  min-height: 36px;
   padding: 0 10px 0 6px;
   border: 0;
-  border-radius: var(--lightink-radius-pill);
+  border-radius: var(--lightink-radius-control);
   background: transparent;
   color: inherit;
-  font: 550 12.5px/1 var(--lightink-font-ui);
+  font: 500 14px/1 var(--lightink-font-ui);
   letter-spacing: 0;
   white-space: nowrap;
   cursor: pointer;
@@ -2432,8 +2563,8 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
 .lightink-reader-comic-back::before {
   content: '';
   flex: 0 0 auto;
-  width: 0.95rem;
-  height: 0.95rem;
+  width: 19px;
+  height: 19px;
   background: currentColor;
   opacity: 0.78;
   -webkit-mask: center / contain no-repeat;
@@ -2443,18 +2574,22 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
 }
 
 .lightink-reader-comic-title {
-  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  flex: 1;
   min-width: 0;
+  color: var(--lightink-comic-fg);
+  font: 600 14px/1.35 var(--lightink-font-ui);
+  padding-inline: 6px;
+}
+
+.lightink-reader-comic-title-text {
+  display: block;
   overflow: hidden;
-  color: var(--lightink-comic-fg, #e6e6e6);
-  font: 650 13.5px/1.3 var(--lightink-font-ui);
-  letter-spacing: -0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* 阅读方向徽标（ui-redesign §3.9）：RTL 漫画标题旁的常显方向箭头，
-   纸墨令牌化——底/字都从漫画 fg 洗色，不写死 hex。 */
 .lightink-reader-comic-direction {
   display: inline-block;
   flex: 0 0 auto;
@@ -2475,18 +2610,18 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
 
 .lightink-reader-comic-page {
   flex: none;
-  padding: 4px 10px;
-  border: 1px solid color-mix(in srgb, var(--lightink-comic-fg, #e6e6e6) 12%, transparent);
-  border-radius: var(--lightink-radius-pill);
-  background: color-mix(in srgb, var(--lightink-comic-fg, #e6e6e6) 10%, transparent);
-  color: var(--lightink-comic-fg, #e6e6e6);
-  font: 650 12.5px/1.2 var(--lightink-font-ui);
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--lightink-radius-control);
+  background: color-mix(in srgb, var(--lightink-comic-fg) 8%, transparent);
+  color: var(--lightink-comic-fg);
+  font: 600 13px/1.2 var(--lightink-font-ui);
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0;
   direction: ltr;
   unicode-bidi: isolate;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--lightink-duration-fast, 120ms) var(--lightink-easing-standard, ease);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -2498,15 +2633,25 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
 .lightink-reader-comic-scrub,
 .lightink-reader-comic-modes {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
+  flex-wrap: nowrap;
+  gap: 5px;
 }
 
 .lightink-reader-comic-scrub {
-  width: 100%;
-  flex-wrap: nowrap;
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.lightink-reader-comic-modes {
+  flex: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+  max-width: calc(100% - 250px);
+}
+
+.lightink-reader-comic-modes::-webkit-scrollbar {
+  display: none;
 }
 
 .lightink-reader-comic-scrub[dir='rtl'] {
@@ -2516,17 +2661,42 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
 .lightink-reader-comic-slider-wrap {
   position: relative;
   display: flex;
-  flex: 1 1 8rem;
-  min-width: 6rem;
+  flex: 1 1 auto;
+  min-width: 0;
   align-items: center;
 }
 
 .lightink-reader-comic-slider {
   width: 100%;
-  height: 4px;
+  height: 32px;
   margin: 0;
-  accent-color: var(--lightink-accent);
+  padding: 0;
+  appearance: none;
+  background: transparent;
+  color: var(--lightink-comic-active);
+  accent-color: var(--lightink-comic-active);
   cursor: pointer;
+}
+
+.lightink-reader-comic-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 8px;
+  background: linear-gradient(to var(--track-end, right), currentColor var(--comic-progress, 0%), rgb(255 255 255 / 22%) 0);
+}
+
+.lightink-reader-comic-scrub[dir='rtl'] .lightink-reader-comic-slider {
+  --track-end: left;
+}
+
+.lightink-reader-comic-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 2px solid #202828;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 1px currentColor;
 }
 
 /* 拖动页码气泡（T2 ADR-3 / ADR-5）：跟随滑杆 thumb，纯反馈不拦截指针，保持 LTR 数字顺序。 */
@@ -2629,9 +2799,13 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 2px;
-  border-radius: var(--lightink-radius-panel);
-  background: color-mix(in srgb, var(--lightink-comic-fg, #e6e6e6) 7%, transparent);
+  padding: 0;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 4%);
+}
+
+.lightink-reader-comic-tool-group[hidden] {
+  display: none;
 }
 
 .lightink-reader-comic-tool {
@@ -2644,7 +2818,7 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
   border-radius: var(--lightink-radius-control);
   background: transparent;
   color: var(--lightink-comic-fg, #e6e6e6);
-  font: 600 12px/1 var(--lightink-font-ui);
+  font: 500 13px/1 var(--lightink-font-ui);
   letter-spacing: 0;
   cursor: pointer;
 }
@@ -2687,8 +2861,8 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
 .lightink-reader-comic-companion,
 .lightink-reader-comic-settings {
   white-space: nowrap;
-  flex-shrink: 0;
-  padding: 0 8px;
+  flex: none;
+  padding: 0 9px;
 }
 
 .lightink-reader-comic-immersive {
@@ -2734,7 +2908,7 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
 /* 已书签着主题色：特异性 (0,3,0) 压过后置同特异性的 comic-tool 通用 pressed
  * 规则（T4 review P3——否则 accent 声明被源码序更靠后的通用规则覆盖失效）。 */
 .lightink-reader-comic-tool.lightink-reader-comic-bookmark[aria-pressed='true'] {
-  color: var(--lightink-accent);
+  color: var(--lightink-comic-active);
 }
 
 /* T4 followup：书签列表入口——丝带叠行图标（与书签开关同族视觉）。 */
@@ -2788,10 +2962,11 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
 }
 
 .lightink-reader-comic-tool:focus-visible,
-.lightink-reader-comic-tool[aria-pressed='true'] {
+.lightink-reader-comic-tool[aria-pressed='true'],
+.lightink-reader-comic-tool[aria-expanded='true'] {
   position: relative;
-  background: color-mix(in srgb, var(--lightink-comic-fg, #e6e6e6) 14%, transparent);
-  color: var(--lightink-comic-fg, #e6e6e6);
+  background: color-mix(in srgb, var(--lightink-comic-active) 14%, transparent);
+  color: var(--lightink-comic-active);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -2816,170 +2991,153 @@ html[data-platform='mac'] .lightink-reader-comic-topbar {
   opacity: 0.42;
 }
 
-@media (max-width: 800px) {
-  .lightink-reader-comic-topbar {
-    top: 6px;
-    left: 6px;
-    right: 6px;
-  }
-
-  .lightink-reader-comic-bottombar {
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
-    padding: 8px 12px;
-  }
+/* Keep the entire artwork visible with the controls up. The reading surface
+   uses all available space immediately when the user enters immersive mode. */
+.lightink-reader-pages[data-comic-chrome='visible'] > .lightink-reader-comic-pages {
+  margin-block: 58px 61px;
 }
 
-/* 640px 窄窗收整底栏模式按钮分组：单行横向滚动条带，避免多行堆叠挤压画布。 */
-@media (max-width: 640px) {
+:is(html[data-android], html[data-touch-primary]) .lightink-reader-pages[data-comic-chrome='visible'] > .lightink-reader-comic-pages {
+  margin-block: 68px 70px;
+}
+
+@container comic-tools (max-width: 1119px) {
+  .lightink-reader-comic-modes .lightink-reader-comic-tool-group:nth-child(2),
+  .lightink-reader-comic-modes .lightink-reader-comic-tool-group:nth-child(3) {
+    display: none;
+  }
+}
+@container comic-tools (max-width: 819px) {
   .lightink-reader-comic-topbar {
-    gap: 4px;
-    padding-left: calc(var(--lightink-titlebar-leading, 0px) + 6px);
-    padding-right: calc(var(--lightink-titlebar-caption, 36px) * 3 + 12px);
+    gap: 2px;
+    padding-left: calc(var(--lightink-titlebar-leading, 0px) + 4px);
   }
 
-  .lightink-reader-comic-topbar-actions {
-    gap: 2px;
+  .lightink-reader-comic-topbar .lightink-reader-comic-more {
+    display: grid;
+    padding: 0;
+    width: 36px;
   }
 
   .lightink-reader-comic-back {
-    padding: 0 6px 0 4px;
-    font-size: 0;
-    gap: 0;
-    min-width: 28px;
+    width: 36px;
     justify-content: center;
+    padding: 0;
+    gap: 0;
+    font-size: 0;
   }
 
-  .lightink-reader-comic-page {
-    padding: 0 7px;
-    font-size: 11.5px;
-  }
-
-  .lightink-reader-comic-bookmark,
-  .lightink-reader-comic-bookmarks,
-  .lightink-reader-comic-typography,
-  .lightink-reader-comic-immersive {
-    width: 28px;
-    min-width: 28px;
-  }
-
-  .lightink-reader-comic-companion,
-  .lightink-reader-comic-settings {
-    padding: 0 6px;
-    font-size: 11.5px;
-  }
-
-  .lightink-reader-comic-bottombar {
-    gap: 6px;
-    padding: 8px 10px;
-  }
-
-  .lightink-reader-comic-modes {
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    gap: 6px;
-    width: 100%;
-    max-width: 100%;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scroll-snap-type: x proximity;
-    scrollbar-width: none;
-  }
-
-  .lightink-reader-comic-modes::-webkit-scrollbar {
+  .lightink-reader-comic-extra {
     display: none;
-  }
-
-  .lightink-reader-comic-tool-group {
-    flex: 0 0 auto;
-  }
-}
-
-/* 漫画粗指针触屏适配：必须置于漫画基础样式与 @media (max-width: 640px) 之后，
-   确保同特异性 (0,1,0) 规则在运行期切入 coarse pointer 时完整胜出。 */
-@media (pointer: coarse) {
-  .lightink-reader-comic-topbar {
-    top: calc(6px + var(--lightink-safe-top, 0px));
-    left: max(8px, var(--lightink-safe-left, 0px));
-    right: max(8px, var(--lightink-safe-right, 0px));
-    flex-wrap: wrap;
-    gap: 6px;
-    max-width: 100%;
-    overflow-x: clip;
-    padding: 6px 8px;
+    position: absolute;
+    right: 0;
+    top: calc(100% + 7px);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: 6px;
+    min-width: 172px;
+    max-height: calc(100dvh - 140px);
+    overflow: auto;
+    border: 1px solid var(--lightink-comic-border);
+    border-radius: 12px;
+    background: #23292c;
+    box-shadow: 0 10px 32px rgb(0 0 0 / 30%);
     -webkit-app-region: no-drag;
   }
 
+  .lightink-reader-comic-more[aria-expanded='true'] + .lightink-reader-comic-extra {
+    display: flex;
+  }
+
+  .lightink-reader-comic-chrome:has(.lightink-reader-comic-more[aria-expanded='true']) .lightink-reader-comic-dismiss {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: auto;
+  }
+
+  .lightink-reader-comic-topbar .lightink-reader-comic-extra .lightink-reader-comic-tool {
+    width: 100%;
+    padding: 0 12px;
+    justify-content: flex-start;
+    gap: 10px;
+    min-height: 38px;
+    font-size: 14px;
+  }
+
+  .lightink-reader-comic-immersive span {
+    display: inline;
+  }
+
+  .lightink-reader-comic-modes .lightink-reader-comic-tool-group:first-child {
+    display: none;
+  }
+}
+@container comic-tools (max-width: 579px) {
+  .lightink-reader-comic-bottombar {
+    gap: 4px;
+  }
+
+  .lightink-reader-comic-chrome .lightink-reader-comic-bottombar .lightink-reader-comic-modes {
+    display: none;
+  }
+
   .lightink-reader-comic-title {
-    flex: 1 1 6rem;
-    min-width: 0;
+    padding-inline: 2px;
+  }
+
+  .lightink-reader-comic-title-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+  }
+
+  .lightink-reader-comic-direction {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .lightink-reader-comic-topbar {
+    flex-wrap: wrap;
+    gap: 1px;
+    -webkit-app-region: no-drag;
   }
 
   .lightink-reader-comic-back {
     width: 48px;
     height: 48px;
     padding: 0;
-    gap: 0;
     justify-content: center;
     font-size: 0;
-    line-height: 0;
-  }
-
-  .lightink-reader-comic-back::before {
-    width: 1.25rem;
-    height: 1.25rem;
   }
 
   .lightink-reader-comic-page {
     padding: 0 10px;
   }
 
-  .lightink-reader-comic-bottombar {
-    left: max(8px, var(--lightink-safe-left, 0px));
-    right: max(8px, var(--lightink-safe-right, 0px));
-    bottom: calc(8px + var(--lightink-safe-bottom, 0px));
-    padding: 8px 12px 10px;
-  }
-
   .lightink-reader-comic-modes {
-    display: flex;
     flex-wrap: nowrap;
-    justify-content: flex-start;
-    gap: 8px;
-    width: 100%;
-    max-width: 100%;
     overflow-x: auto;
-    overflow-y: hidden;
-    scroll-snap-type: x proximity;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-
-  .lightink-reader-comic-modes::-webkit-scrollbar {
-    display: none;
-  }
-
-  .lightink-reader-comic-tool-group {
-    flex: 0 0 auto;
-    gap: 6px;
   }
 
   .lightink-reader-comic-back,
   .lightink-reader-comic-page,
   .lightink-reader-comic-tool,
-  .lightink-reader-comic-error button {
+  .lightink-reader-comic-slider {
     min-width: 48px;
     min-height: 48px;
     touch-action: manipulation;
   }
 
-  .lightink-reader-comic-slider {
+  .lightink-reader-comic-topbar .lightink-reader-comic-extra .lightink-reader-comic-tool {
     min-height: 48px;
-    touch-action: manipulation;
   }
 }
-
 .lightink-reader-comic-pages {
   display: flex;
   width: 100%;
@@ -3544,9 +3702,24 @@ html[data-comic-turn='prev']::view-transition-old(lightink-comic-pages) {
   z-index: 3;
 }
 .lightink-reader-chapter-title {
-  margin: 0 0 1.15rem;
-  font-size: 0.78em;
-  font-weight: 500;
+  margin: 0 0 1.15em;
+  padding-top: min(0.8em, 3vh);
+  color: var(--lightink-fg);
+  font-size: min(38px, calc(1.55em * var(--lightink-reader-font-scale, 1.125)));
+  font-weight: 650;
+  line-height: 1.4;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.lightink-reader-chapter-title::before {
+  content: '';
+  display: block;
+  width: 1.25em;
+  height: 2px;
+  margin-bottom: 0.65em;
+  border-radius: 2px;
+  background: var(--lightink-accent);
   letter-spacing: 0.08em;
   color: var(--lightink-muted);
 }
@@ -3613,43 +3786,50 @@ html[data-comic-turn='prev']::view-transition-old(lightink-comic-pages) {
 }
 
 /* 笔记写作弹层：原文预览 + 备注输入，独立于确认弹层。 */
-.lightink-note-dialog {
+.lightink-modal-dialog.lightink-note-dialog {
   display: flex;
   flex-direction: column;
-  width: min(28rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  width: min(29rem, calc(100vw - 2rem));
   min-width: 0;
-  max-height: min(36rem, calc(100vh - 2.5rem));
+  max-height: min(38rem, calc(100dvh - 2rem));
   padding: 0;
+  gap: 0;
   overflow: hidden;
+  font: 400 14px/1.5 var(--lightink-font-ui);
 }
 
-.lightink-note-header {
+.lightink-note-header,
+.lightink-note-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  flex: 0 0 auto;
-  padding: 0.85rem 1rem 0.7rem;
-  border-bottom: 1px solid var(--lightink-border);
+  gap: 12px;
+  flex: none;
 }
 
-.lightink-note-title {
+.lightink-note-header {
+  padding: 14px 18px 4px 22px;
+}
+
+.lightink-note-header .lightink-note-title {
   margin: 0;
+  font-size: 18px;
+  font-weight: 620;
 }
 
 .lightink-note-close {
   display: inline-grid;
   place-items: center;
-  flex: 0 0 auto;
-  width: 1.75rem;
-  height: 1.75rem;
+  flex: none;
+  width: 34px;
+  height: 34px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: 4px;
+  border: 0;
+  border-radius: var(--lightink-radius-control);
   color: var(--lightink-muted);
   background: transparent;
-  font-size: 1.2rem;
-  line-height: 1;
+  font: 400 21px/1 var(--lightink-font-ui);
   cursor: pointer;
 }
 
@@ -3659,48 +3839,49 @@ html[data-comic-turn='prev']::view-transition-old(lightink-comic-pages) {
 }
 
 .lightink-note-close:focus-visible {
-  outline: 2px solid var(--lightink-accent);
+  outline: 2px solid var(--lightink-focus-ring);
   outline-offset: 2px;
 }
 
 .lightink-note-body {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 16px;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 0.9rem 1rem;
+  padding: 12px 22px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .lightink-note-field {
   display: flex;
+  flex: none;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 6px;
   min-height: 0;
+  min-width: 0;
 }
 
 .lightink-note-label {
-  font-size: 0.75rem;
-  font-weight: 500;
-  letter-spacing: 0.02em;
   color: var(--lightink-muted);
+  font-weight: 500;
+  font-size: 13px;
 }
 
 .lightink-note-quote {
   margin: 0;
-  padding: 0.55rem 0.7rem;
-  border: 1px solid var(--lightink-border);
+  padding: 9px 13px;
   border-left: 3px solid var(--lightink-accent);
-  border-radius: 6px;
-  background: var(--lightink-bg);
+  border-radius: 0 8px 8px 0;
+  background: var(--lightink-bg-sunken);
   color: var(--lightink-fg);
-  font-size: 0.88em;
-  line-height: 1.5;
-  max-height: 7.5rem;
+  font-size: 15px;
+  line-height: 1.65;
+  max-height: 8rem;
   overflow: auto;
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .lightink-note-textarea {
@@ -3708,20 +3889,19 @@ html[data-comic-turn='prev']::view-transition-old(lightink-comic-pages) {
   width: 100%;
   min-height: 8.5rem;
   resize: vertical;
-  padding: 0.55rem 0.7rem;
+  padding: 10px 12px;
   font: inherit;
-  font-size: 0.95em;
-  /* ui-redesign §3.8：笔记 textarea 行高 1.7、圆角 12。 */
+  font-size: 15px;
   line-height: 1.7;
   color: var(--lightink-fg);
-  background: var(--lightink-bg);
-  border: 1px solid var(--lightink-border);
-  border-radius: var(--lightink-radius-panel, 12px);
+  background: var(--lightink-bg-elevated);
+  border: 1px solid var(--lightink-border-strong);
+  border-radius: 10px;
   outline: none;
 }
 
 .lightink-note-textarea:focus {
-  border-color: var(--lightink-accent);
+  border-color: var(--lightink-focus-ring);
   box-shadow: 0 0 0 3px var(--lightink-accent-soft);
 }
 
@@ -3730,24 +3910,20 @@ html[data-comic-turn='prev']::view-transition-old(lightink-comic-pages) {
 }
 
 .lightink-note-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex: 0 0 auto;
   flex-wrap: wrap;
-  padding: 0.65rem 1rem 0.85rem;
-  border-top: 1px solid var(--lightink-border);
+  padding: 6px 22px 18px;
 }
 
 .lightink-note-hint {
   min-width: 0;
-  font-size: 0.75rem;
+  font-size: 12px;
   color: var(--lightink-muted);
 }
 
 .lightink-note-footer .lightink-modal-actions {
-  flex: 0 0 auto;
+  flex: none;
+  margin: 0 0 0 auto;
+  padding: 0;
 }
 
 /* 定顶镜像公式（与 T4 bottom-单通道范式等价）：overlay 的 padding-bottom
@@ -3790,87 +3966,57 @@ html[data-comic-turn='prev']::view-transition-old(lightink-comic-pages) {
   flex: 1 1 auto;
   min-height: 5.5rem;
   font-size: 16px;
+  resize: none;
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-note-hint {
   display: none;
 }
 
+html[data-keyboard] .lightink-note-header {
+  padding: 0 8px 0 16px;
+}
+
+html[data-keyboard] .lightink-note-body {
+  gap: 8px;
+  padding: 5px 16px 6px;
+}
+
+html[data-keyboard] .lightink-note-footer {
+  padding: 4px 16px;
+}
+
+/* 给输入框腾出空间，同时保留 label 的可访问名称。 */
+html[data-keyboard] .lightink-note-label {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
 html[data-keyboard] .lightink-note-quote {
   max-height: 3.25rem;
+  padding-block: 5px;
 }
 
 html[data-keyboard] .lightink-note-textarea {
   min-height: 6.5rem;
 }
 
-/* 现代纸主题预设块：与 reader-theme.ts 的 READER_THEMES 双写同步。 */
-.lightink-reader[data-reader-theme='white'] {
-  color-scheme: light;
-  --lightink-bg: #FCFBF8;
-  --lightink-bg-elevated: #FFFFFF;
-  --lightink-bg-sunken: #F4F2EC;
-  --lightink-fg: #1F1D1A;
-  --lightink-fg-strong: #12110F;
-  --lightink-muted: #7B756C;
-  --lightink-border: rgba(28, 25, 23, 0.09);
-  --lightink-accent: #8F4E2C;
-  --lightink-accent-ink: #723B1E;
-  --lightink-accent-soft: rgba(143, 78, 44, 0.13);
-  --lightink-focus-ring: color-mix(in srgb, var(--lightink-accent) 45%, transparent);
-  --lightink-highlight: #e8d28a;
-  --lightink-highlight-ink: #5f521c;
-}
+@media (min-width: 560px) and (max-height: 520px) {
+  html[data-keyboard] .lightink-note-body {
+    flex-direction: row;
+    gap: 12px;
+  }
 
-.lightink-reader[data-reader-theme='sepia'] {
-  color-scheme: light;
-  --lightink-bg: #F7F1E5;
-  --lightink-bg-elevated: #FCF8F0;
-  --lightink-bg-sunken: #EFE7D6;
-  --lightink-fg: #3A2E20;
-  --lightink-fg-strong: #241B11;
-  --lightink-muted: #82715C;
-  --lightink-border: rgba(58, 46, 32, 0.11);
-  --lightink-accent: #8C4A27;
-  --lightink-accent-ink: #6E381B;
-  --lightink-accent-soft: rgba(140, 74, 39, 0.13);
-  --lightink-focus-ring: color-mix(in srgb, var(--lightink-accent) 45%, transparent);
-  --lightink-highlight: #e3c96e;
-  --lightink-highlight-ink: #574f1f;
-}
+  html[data-keyboard] .lightink-note-field:has(.lightink-note-quote) {
+    flex: 0 0 34%;
+  }
 
-.lightink-reader[data-reader-theme='gray'] {
-  color-scheme: dark;
-  --lightink-bg: #1F2023;
-  --lightink-bg-elevated: #28292E;
-  --lightink-bg-sunken: #17181B;
-  --lightink-fg: #DCD9D2;
-  --lightink-fg-strong: #F0EEEA;
-  --lightink-muted: #8E8B84;
-  --lightink-border: rgba(255, 255, 255, 0.09);
-  --lightink-accent: #D4956A;
-  --lightink-accent-ink: #E2AB84;
-  --lightink-accent-soft: rgba(212, 149, 106, 0.15);
-  --lightink-focus-ring: color-mix(in srgb, var(--lightink-accent) 45%, transparent);
-  --lightink-highlight: #8a7430;
-  --lightink-highlight-ink: #f0e2ac;
-}
-
-.lightink-reader[data-reader-theme='night'] {
-  color-scheme: dark;
-  --lightink-bg: #12141A;
-  --lightink-bg-elevated: #1A1D26;
-  --lightink-bg-sunken: #0D0F14;
-  --lightink-fg: #D5DBE6;
-  --lightink-fg-strong: #EDF1F8;
-  --lightink-muted: #7E8799;
-  --lightink-border: rgba(255, 255, 255, 0.08);
-  --lightink-accent: #7AA2D4;
-  --lightink-accent-ink: #96B8E3;
-  --lightink-accent-soft: rgba(122, 162, 212, 0.15);
-  --lightink-focus-ring: color-mix(in srgb, var(--lightink-accent) 45%, transparent);
-  --lightink-highlight: #7d7440;
-  --lightink-highlight-ink: #eadfa9;
+  html[data-keyboard] .lightink-note-quote {
+    max-height: 100%;
+  }
 }
 
 @media (forced-colors: active) {
@@ -3940,16 +4086,7 @@ html:not([data-android]):not([data-touch-primary])
   .lightink-reader[data-reading-layout='scroll']
   .lightink-reader-scroll {
   box-sizing: border-box;
-  padding: clamp(56px, 7.5vh, 80px) clamp(36px, 5vw, 72px) clamp(48px, 6.5vh, 68px);
-}
-
-.lightink-reader-chapter-title {
-  margin-bottom: 1.35rem;
-  color: var(--lightink-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  padding: clamp(60px, 8vh, 84px) clamp(36px, 5vw, 72px) clamp(50px, 6.5vh, 68px);
 }
 
 /* 桌面翻页：恒定舒展的上下左右书页呼吸边距（不随顶底栏显隐改变高度，杜绝重排），
@@ -3958,7 +4095,7 @@ html:not([data-android]):not([data-touch-primary])
   .lightink-reader:not([data-reading-layout='scroll'])
   .lightink-reader-scroll {
   box-sizing: border-box;
-  padding: clamp(56px, 7.5vh, 80px) clamp(48px, 5.5vw, 88px) clamp(48px, 6.5vh, 68px);
+  padding: clamp(70px, 9vh, 100px) clamp(48px, 5.5vw, 88px) clamp(58px, 7.5vh, 82px);
 }
 
 /* 加载/错误/空态卡片：与纸面浮层语言一致。 */
@@ -3969,211 +4106,25 @@ html:not([data-android]):not([data-touch-primary])
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.05);
 }
 
-/* ---- 2. 顶部 chrome：全宽贴边半透明轻盈顶栏 + 统一幽灵按钮体系 ---- */
-.lightink-reader-chrome-bar {
-  min-height: 44px;
-  margin: 0;
-  padding: 0 calc(var(--lightink-titlebar-caption, 36px) * 3 + 16px) 0
-    calc(var(--lightink-titlebar-leading, 0px) + 12px);
-  border: 0;
-  border-bottom: 1px solid var(--lightink-border);
-  border-radius: 0;
-  background: color-mix(in srgb, var(--lightink-bg) 88%, transparent);
-  box-shadow: none;
-  backdrop-filter: blur(18px) saturate(140%);
-  font-size: 12.5px;
-  animation: lightink-reader-chrome-in-top 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.lightink-reader-chrome-bar-row {
-  min-height: 44px;
-}
-
-.lightink-reader-chrome-title {
-  color: var(--lightink-fg);
-  opacity: 0.85;
-  padding: 0 0.65rem;
-  font-size: 13.5px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-
-/* 桌面顶栏左右平衡：左端锚定「返回书架 + 书名」，中间保留 Tauri 窗口拖拽热区，
-   右端对齐统一工具按钮组，保持原始 DOM 顺序不变。 */
-html:not([data-android]):not([data-touch-primary])
-  .lightink-reader-chrome-bar
-  > .lightink-reader-chrome-title:not([hidden]),
-html:not([data-android]):not([data-touch-primary])
-  .lightink-reader-chrome-bar-row
-  > .lightink-reader-chrome-title:not([hidden]) {
-  position: relative;
-  margin-left: 0.15rem;
-  padding-left: 0.75rem;
-}
-
-html:not([data-android]):not([data-touch-primary])
-  .lightink-reader-chrome-bar
-  > .lightink-reader-chrome-title:not([hidden])::before,
-html:not([data-android]):not([data-touch-primary])
-  .lightink-reader-chrome-bar-row
-  > .lightink-reader-chrome-title:not([hidden])::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 1px;
-  height: 14px;
-  transform: translateY(-50%);
-  background: var(--lightink-border);
-  pointer-events: none;
-}
-
-html:not([data-android]):not([data-touch-primary])
-  .lightink-reader-chrome-bar
-  > .lightink-reader-chrome-drag,
-html:not([data-android]):not([data-touch-primary])
-  .lightink-reader-chrome-bar-row
-  > .lightink-reader-chrome-drag {
-  order: 1;
-}
-
-html:not([data-android]):not([data-touch-primary])
-  .lightink-reader-chrome-bar
-  > .lightink-reader-chrome-tools,
-html:not([data-android]):not([data-touch-primary])
-  .lightink-reader-chrome-bar
-  > .lightink-reader-conceal-toggle,
-html:not([data-android]):not([data-touch-primary])
-  .lightink-reader-chrome-bar-row
-  > .lightink-reader-chrome-tools,
-html:not([data-android]):not([data-touch-primary])
-  .lightink-reader-chrome-bar-row
-  > .lightink-reader-conceal-toggle {
-  order: 2;
-}
-
-.lightink-reader-chrome-tools {
-  gap: 2px;
-}
-
-/* 顶栏全部按钮共享同一套轻盈克制的 30px 幽灵视觉语法（含返回、目录、排版、
-   书签、搜索、助手、伴读笔记、沉浸与摸鱼入口）。 */
-.lightink-reader-chrome-action,
-.lightink-reader-conceal-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 30px;
-  min-height: 30px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--lightink-muted);
-  font-size: 12.5px;
-  font-weight: 500;
-  transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
-}
-
-.lightink-reader-chrome-action--backToShelf {
-  color: color-mix(in srgb, var(--lightink-fg) 78%, var(--lightink-muted));
-}
-
-.lightink-reader-conceal-toggle {
-  opacity: 0.78;
-}
-
-.lightink-reader-chrome-action:hover,
-.lightink-reader-conceal-toggle:hover {
-  background: color-mix(in srgb, var(--lightink-fg) 7%, transparent);
-  color: var(--lightink-fg);
-  opacity: 1;
-}
-
-.lightink-reader-chrome-action.is-open,
-.lightink-reader-chrome-action.is-active,
-.lightink-reader-chrome-action[aria-expanded='true'],
-.lightink-reader-chrome-action[aria-pressed='true'],
-.lightink-reader-chrome-action--bookmark.is-bookmarked,
-.lightink-reader-conceal-toggle[aria-expanded='true'] {
-  background: color-mix(in srgb, var(--lightink-accent) 13%, transparent);
-  color: var(--lightink-accent);
-  box-shadow: none;
-  font-weight: 550;
-  opacity: 1;
-}
-
-.lightink-reader-chrome-action--bookmark.is-bookmarked .lightink-reader-chrome-action-icon {
-  fill: color-mix(in srgb, currentColor 22%, transparent);
-  stroke-width: 1.75;
-}
-
-.lightink-reader-chrome-action--assistant.is-unconfigured {
-  opacity: 0.68;
-}
-
-.lightink-reader-chrome-action--assistant.is-unconfigured:hover {
-  opacity: 1;
-}
-
-.lightink-reader-chrome-action:focus-visible,
-.lightink-reader-conceal-toggle:focus-visible {
-  outline: 2px solid var(--lightink-focus-ring);
-  outline-offset: -2px;
-}
-
-.lightink-reader-chrome-action-icon {
-  width: 15px;
-  height: 15px;
-  stroke-width: 1.6;
-}
-
-/* 克制的微角标：细小 6px 书签圆点与中性静音计数胶囊，绝不用刺眼大色块。 */
-.lightink-reader-chrome-badge {
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4.5px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--lightink-fg) 9%, transparent);
-  color: var(--lightink-muted);
-  font-size: 10.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  box-shadow: none;
-}
-
-.lightink-reader-chrome-action:hover .lightink-reader-chrome-badge--count,
-.lightink-reader-chrome-action.is-open .lightink-reader-chrome-badge--count {
-  color: var(--lightink-fg);
-}
-
-.lightink-reader-chrome-badge--dot {
-  width: 6px;
-  min-width: 6px;
-  height: 6px;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--lightink-accent);
-  box-shadow: none;
-}
-
-/* ---- 3. 底部 chrome：贴边 38px 细栏 + 极静谧沉浸底栏与 2px 边缘进度线 ---- */
+/* Chapter navigation, scrubber and compact location. */
 .lightink-reader-chrome-footer {
   right: 0;
   bottom: 0;
   left: 0;
   max-width: none;
   margin-inline: 0;
-  min-height: 38px;
-  height: 38px;
-  padding: 0 20px;
+  min-height: 46px;
+  height: auto;
+  flex-wrap: nowrap;
+  padding: 0 22px 0 12px;
   border: 0;
   border-top: 1px solid var(--lightink-border);
   border-radius: 0;
-  background: color-mix(in srgb, var(--lightink-bg) 88%, transparent);
+  background: color-mix(in srgb, var(--lightink-bg) 94%, transparent);
   box-shadow: none;
   backdrop-filter: blur(18px) saturate(140%);
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.4;
   animation: lightink-reader-chrome-in-bottom 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -4184,10 +4135,69 @@ html:not([data-android]):not([data-touch-primary])
 }
 
 .lightink-reader-chrome-footer-stats {
-  gap: 0.65rem;
+  gap: 14px;
   color: var(--lightink-muted);
-  font-size: 11.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lightink-reader-chrome-footer .lightink-reader-chrome-scrubber {
+  flex: 1 1 0%;
+  min-width: 50px;
+}
+
+.lightink-reader-chrome-footer .lightink-reader-chrome-chapter-title:empty,
+.lightink-reader-chrome-footer .lightink-reader-chrome-location:empty {
+  display: none;
+}
+
+@container reader-footer (max-width: 900px) {
+  .lightink-reader-chrome-remaining {
+    display: none;
+  }
+  .lightink-reader-chrome-chapter {
+    max-width: 40%;
+  }
+}
+
+@container reader-footer (max-width: 680px) {
+  .lightink-reader-chrome-duration {
+    display: none;
+  }
+  .lightink-reader-chrome-footer-stats {
+    gap: 8px;
+    font-size: 12px;
+  }
+  .lightink-reader-chrome-chapter {
+    max-width: 48%;
+    gap: 0;
+  }
+}
+
+@container reader-footer (max-width: 480px) {
+  .lightink-reader-chrome-location:not(.is-clickable) {
+    display: none;
+  }
+  .lightink-reader-chrome-chapter {
+    max-width: 56%;
+  }
+  .lightink-reader-chrome-chapter:has(~ .lightink-reader-chrome-footer-stats .is-clickable) {
+    max-width: 30%;
+  }
+
+  .lightink-reader-history:not(:empty) ~ .lightink-reader-chrome-chapter .lightink-reader-chrome-chapter-nav {
+    display: none;
+  }
+}
+
+@container reader-footer (max-width: 390px) {
+  .lightink-reader-chrome-chapter .lightink-reader-chrome-chapter-nav {
+    display: none;
+  }
+  .lightink-reader-history:not(:empty) ~ .lightink-reader-chrome-chapter {
+    max-width: 34%;
+  }
 }
 
 .lightink-reader-chrome-percent {
@@ -4246,8 +4256,7 @@ html:not([data-android]):not([data-touch-primary])
   transform: scale(1.18);
 }
 
-/* 沉浸态极简底栏：左侧低透明章节名 + 右侧表格数字进度 + 紧贴视口底缘 2px 发丝进度线，
-   彻底消除悬浮在页脚正中的粗褐色进度胶囊条。 */
+/* Keep the chapter and percentage legible even when the controls are tucked away. */
 .lightink-reader-chrome-whisper {
   left: 0;
   right: 0;
@@ -4258,7 +4267,7 @@ html:not([data-android]):not([data-touch-primary])
   padding: 0 clamp(28px, 4vw, 48px) 12px;
   background: transparent;
   color: var(--lightink-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   letter-spacing: 0.01em;
   opacity: 1;
   cursor: pointer;
@@ -4266,20 +4275,15 @@ html:not([data-android]):not([data-touch-primary])
 }
 
 .lightink-reader-chrome-whisper-chapter {
-  max-width: 55%;
-  opacity: 0.45;
-  transition: opacity 180ms ease;
+  max-width: 68%;
 }
 
 .lightink-reader-chrome-whisper-progress {
-  opacity: 0.52;
   font-variant-numeric: tabular-nums;
-  transition: opacity 180ms ease;
 }
 
-.lightink-reader-chrome-whisper:hover .lightink-reader-chrome-whisper-chapter,
-.lightink-reader-chrome-whisper:hover .lightink-reader-chrome-whisper-progress {
-  opacity: 0.86;
+.lightink-reader-chrome-whisper:hover {
+  color: var(--lightink-fg);
 }
 
 .lightink-reader-chrome-whisper .lightink-reader-chrome-scrubber--whisper {
@@ -4315,148 +4319,6 @@ html:not([data-android]):not([data-touch-primary])
   animation: none;
 }
 
-/* ---- 4. 目录 / 排版浮层细节同步 ---- */
-.lightink-reader-chrome-panel {
-  border: 1px solid var(--lightink-border);
-  border-radius: 16px;
-  background: var(--lightink-bg-elevated);
-  box-shadow:
-    0 18px 44px rgba(0, 0, 0, 0.14),
-    0 2px 8px rgba(0, 0, 0, 0.06);
-  backdrop-filter: blur(20px);
-}
-
-.lightink-reader-chrome-panel[data-reader-theme='gray'],
-.lightink-reader-chrome-panel[data-reader-theme='night'] {
-  box-shadow:
-    0 20px 50px rgba(0, 0, 0, 0.44),
-    0 2px 10px rgba(0, 0, 0, 0.22);
-}
-
-.lightink-reader-chrome-panel-title {
-  color: var(--lightink-fg-strong, var(--lightink-fg));
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.lightink-reader-toc-count {
-  padding: 1px 8px;
-  border-radius: var(--lightink-radius-pill);
-  background: var(--lightink-bg-sunken, color-mix(in srgb, var(--lightink-fg) 7%, transparent));
-  color: var(--lightink-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.lightink-reader-toc-search {
-  height: 32px;
-  border-color: var(--lightink-border);
-  border-radius: 9px;
-  background: var(--lightink-bg-sunken, color-mix(in srgb, var(--lightink-fg) 4%, transparent));
-}
-
-.lightink-reader-toc-search:focus {
-  border-color: var(--lightink-accent);
-}
-
-.lightink-reader-toc-search:focus-visible {
-  outline: none;
-  border-color: var(--lightink-accent);
-  box-shadow: 0 0 0 3px var(--lightink-focus-ring);
-}
-
-.lightink-reader-toc-item {
-  min-height: 36px;
-  border-radius: 8px;
-  color: color-mix(in srgb, var(--lightink-fg) 84%, var(--lightink-muted));
-  transition: background-color 140ms ease, color 140ms ease;
-}
-
-.lightink-reader-toc-item:hover {
-  background: color-mix(in srgb, var(--lightink-fg) 6%, transparent);
-  color: var(--lightink-fg);
-}
-
-.lightink-reader-toc-item:focus-visible {
-  outline: 2px solid var(--lightink-focus-ring);
-  outline-offset: -2px;
-}
-
-/* 目录激活竖条采用 ::before 直边竖条，消除圆角弧形畸变。 */
-.lightink-reader-toc-item.is-current,
-.lightink-reader-toc-item.is-active {
-  position: relative;
-  background: color-mix(in srgb, var(--lightink-accent) 11%, transparent);
-  box-shadow: none;
-  color: var(--lightink-fg-strong, var(--lightink-fg));
-  font-weight: 600;
-}
-
-.lightink-reader-toc-item.is-current::before,
-.lightink-reader-toc-item.is-active::before {
-  content: '';
-  position: absolute;
-  left: 3px;
-  top: 7px;
-  bottom: 7px;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--lightink-accent);
-  pointer-events: none;
-}
-
-/* ---- 5. 划选工具条与查词卡 ---- */
-.lightink-reader-selection-toolbar {
-  padding: 5px;
-  border: 1px solid var(--lightink-border);
-  border-radius: 12px;
-  background: var(--lightink-bg-elevated);
-  box-shadow:
-    0 14px 36px rgba(0, 0, 0, 0.14),
-    0 2px 6px rgba(0, 0, 0, 0.06);
-  backdrop-filter: blur(20px);
-}
-
-.lightink-reader-selection-action {
-  border-radius: 8px;
-  color: var(--lightink-fg);
-  font-size: 12px;
-}
-
-.lightink-reader-selection-action:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--lightink-accent) 13%, transparent);
-  color: var(--lightink-accent);
-}
-
-.lightink-reader-selection-color {
-  border-radius: var(--lightink-radius-pill);
-}
-
-/* 划选工具条内部分组分隔：色点组 | 标注与基础工具 | AI 工具 | 取消高亮。 */
-.lightink-reader-selection-colors {
-  padding-right: 6px;
-  margin-right: 2px;
-  border-right: 1px solid var(--lightink-border);
-}
-
-.lightink-reader-selection-action--aiTranslate:not([hidden]),
-.lightink-reader-selection-action--removeHighlight:not([hidden]) {
-  position: relative;
-  margin-left: 4px;
-}
-
-.lightink-reader-selection-action--aiTranslate:not([hidden])::before,
-.lightink-reader-selection-action--removeHighlight:not([hidden])::before {
-  content: '';
-  position: absolute;
-  left: -3px;
-  top: 6px;
-  bottom: 6px;
-  width: 1px;
-  background: var(--lightink-border);
-  pointer-events: none;
-}
-
 /* 阅读器内的滚动条与纸面协调。 */
 .lightink-reader-scroll::-webkit-scrollbar {
   width: 10px;
@@ -4470,20 +4332,6 @@ html:not([data-android]):not([data-touch-primary])
 }
 
 /* 触屏恢复 48px 触达高度与安全区底部间距（不被上方桌面 38px 固定高度覆盖）。 */
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-chrome-bar {
-  min-height: 48px;
-  padding: var(--lightink-safe-top, 0px) 0.3rem 0.1rem;
-  border-bottom: 0;
-}
-
-:is(html[data-android], html[data-touch-primary]) .lightink-reader-chrome-action {
-  width: 48px;
-  height: 48px;
-  min-width: 48px;
-  min-height: 48px;
-  padding: 0;
-  border-radius: var(--lightink-radius-pill);
-}
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader-chrome-footer {
   height: auto;
@@ -4496,20 +4344,6 @@ html:not([data-android]):not([data-touch-primary])
 }
 
 @media (pointer: coarse) {
-  .lightink-reader-chrome-bar {
-    min-height: 48px;
-    padding: var(--lightink-safe-top, 0px) 0.3rem 0.1rem;
-    border-bottom: 0;
-  }
-
-  .lightink-reader-chrome-action {
-    width: 48px;
-    height: 48px;
-    min-width: 48px;
-    min-height: 48px;
-    padding: 0;
-    border-radius: var(--lightink-radius-pill);
-  }
 
   .lightink-reader-chrome-footer {
     height: auto;
@@ -4524,7 +4358,7 @@ html:not([data-android]):not([data-touch-primary])
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader[data-reading-layout='scroll'] .lightink-reader-scroll {
   box-sizing: border-box;
-  padding: calc(var(--lightink-safe-top, 0px) + 28px) 14px calc(18px + 2.2rem + 1.25rem);
+  padding-block: calc(var(--lightink-safe-top, 0px) + 48px) calc(var(--lightink-safe-bottom, 0px) + 62px);
 }
 
 :is(html[data-android], html[data-touch-primary]) .lightink-reader[data-reading-layout='scroll'] .lightink-reader-chapter {
@@ -4544,7 +4378,7 @@ html:not([data-android]):not([data-touch-primary])
   html:not([data-android]):not([data-touch-primary])
     .lightink-reader:not([data-reading-layout='scroll'])
     .lightink-reader-scroll {
-    padding: clamp(52px, 6.5vh, 64px) clamp(20px, 4vw, 40px) clamp(44px, 6vh, 56px);
+    padding: clamp(66px, 8vh, 76px) clamp(20px, 4vw, 40px) clamp(56px, 7vh, 66px);
   }
 
   html:not([data-android]):not([data-touch-primary])
@@ -4558,95 +4392,180 @@ html:not([data-android]):not([data-touch-primary])
   }
 }
 
-/* 桌面伴读分屏开启时：窗控落在右栏伴读头，左栏阅读顶栏无需右端让位且收起按钮文字，维持单行不折行。 */
-html:not([data-android]):not([data-touch-primary])
-  #lightink-main.is-companion-open
-  .lightink-reader-chrome-bar {
-  flex-wrap: nowrap;
-  padding-right: 10px;
+/* The same extra actions above become a disclosure in a compact reading pane. */
+html:not([data-android]):not([data-touch-primary]) #lightink-main.is-companion-open .lightink-reader-chrome-bar {
+  --reader-caption-space: 0px;
+  padding-right: 12px;
 }
 
-html:not([data-android]):not([data-touch-primary])
-  #lightink-main.is-companion-open
-  .lightink-reader-chrome-tools {
-  flex-wrap: nowrap;
-  gap: 2px;
+.lightink-reader-chrome[data-touch-mode] {
+  --reader-action-size: 48px;
+  --reader-icon-size: 21px;
 }
 
-html:not([data-android]):not([data-touch-primary])
-  #lightink-main.is-companion-open
-  .lightink-reader-chrome-tools
-  .lightink-reader-chrome-action {
-  justify-content: center;
-  min-width: 32px;
-  padding: 0.2rem;
+.lightink-reader-chrome .lightink-reader-chrome-bar[data-touch-mode] {
+  min-height: 54px;
+  padding: var(--lightink-safe-top, 0px) max(8px, var(--lightink-safe-right, 0px)) 0 max(8px, var(--lightink-safe-left, 0px));
   gap: 4px;
+  border-bottom: 1px solid var(--lightink-border);
 }
 
-html:not([data-android]):not([data-touch-primary])
-  #lightink-main.is-companion-open
-  .lightink-reader-chrome-tools
-  .lightink-reader-chrome-action-label {
-  display: none;
+.lightink-reader-chrome-bar[data-touch-mode] .lightink-reader-chrome-extra .lightink-reader-chrome-action--search {
+  width: auto;
+  padding-inline: 6px;
 }
 
-html:not([data-android]):not([data-touch-primary])
-  #lightink-main.is-companion-open
-  .lightink-reader-chrome-tools
-  .lightink-reader-chrome-badge--dot {
-  position: absolute;
-  top: 1px;
-  right: 1px;
+.lightink-reader-chrome-bar[data-touch-mode] .lightink-reader-chrome-title {
+  margin-right: auto;
+  padding-inline: 4px;
 }
 
-/* 窄桌面窗（≤640px，含 480px 最小窗）：阅读器顶栏保持单行紧凑图标布局，避免三行折行压住正文首行。 */
-@media (max-width: 640px) {
-  html:not([data-android]):not([data-touch-primary]) .lightink-reader-chrome-bar {
-    flex-wrap: nowrap;
-    gap: 2px;
-    padding-left: calc(var(--lightink-titlebar-leading, 0px) + 6px);
-    padding-right: calc(var(--lightink-titlebar-caption, 36px) * 3 + 12px);
+@container reader-bar (min-width: 980px) {
+  .lightink-reader-chrome-action--assistant::before,
+  .lightink-reader-chrome-action--settings::before {
+    content: '';
+    position: absolute;
+    left: -8px;
+    top: 24%;
+    height: 52%;
+    width: 1px;
+    background: var(--lightink-border);
+    pointer-events: none;
   }
 
-  html:not([data-android]):not([data-touch-primary]) .lightink-reader-chrome-drag {
+  .lightink-reader-chrome-action--assistant,
+  .lightink-reader-chrome-action--settings {
+    margin-left: 12px;
+  }
+}
+
+@container reader-bar (max-width: 1119px) {
+  .lightink-reader-chrome-extra .lightink-reader-chrome-action-label {
+    display: none;
+  }
+}
+
+@container reader-bar (max-width: 979px) {
+  .lightink-reader-chrome-bar .lightink-reader-chrome-action-label {
+    display: none;
+  }
+
+  .lightink-reader-chrome-tools {
+    gap: 2px;
+  }
+
+  .lightink-reader-chrome-bar {
+    gap: 2px;
+    padding-left: calc(var(--lightink-titlebar-leading, 0px) + 8px);
+  }
+}
+
+@container reader-bar (max-width: 719px) {
+  .lightink-reader-chrome-bar,
+  .lightink-reader-chrome-bar[data-touch-mode] {
+    flex-wrap: nowrap;
+    overflow: visible;
+  }
+
+  .lightink-reader-chrome-tools.lightink-reader-chrome-thumb {
+    flex-wrap: nowrap !important;
+  }
+
+  .lightink-reader-chrome-more {
+    display: inline-flex;
+  }
+
+  .lightink-reader-chrome-extra {
+    display: none;
+    position: absolute;
+    z-index: 1;
+    top: calc(100% + 6px);
+    right: max(10px, var(--lightink-safe-right, 0px));
+    width: min(248px, calc(100% - 20px));
+    max-height: calc(100dvh - 126px - var(--lightink-safe-bottom, 0px) - var(--lightink-safe-top, 0px));
+    padding: 6px;
+    box-sizing: border-box;
+    gap: 2px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding: 6px;
+    background: var(--lightink-bg-elevated);
+    border: 1px solid var(--lightink-border);
+    border-radius: 13px;
+    box-shadow: 0 12px 38px rgba(0, 0, 0, .15), 0 3px 9px rgba(0, 0, 0, .07);
+    -webkit-app-region: no-drag;
+  }
+
+  .lightink-reader-chrome-more[aria-expanded='true'] + .lightink-reader-chrome-extra {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lightink-reader-chrome-bar .lightink-reader-chrome-extra button.lightink-reader-chrome-action {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    width: 100%;
+    height: auto;
+    min-height: max(42px, var(--reader-action-size));
+    padding: 6px 12px;
+    gap: 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+
+  .lightink-reader-chrome-bar .lightink-reader-chrome-extra .lightink-reader-chrome-action .lightink-reader-chrome-action-label {
+    display: block;
+    white-space: normal;
+    text-align: start;
+  }
+
+  .lightink-reader-chrome-extra .lightink-reader-chrome-badge--count {
+    margin-left: auto;
+  }
+
+  .lightink-reader-chrome-title {
+    padding-inline: 4px;
+    font-size: 14px;
+  }
+
+  .lightink-reader-chrome-drag {
     min-width: 0;
   }
+}
 
-  html:not([data-android]):not([data-touch-primary])
-    .lightink-reader-chrome-action--backToShelf {
-    justify-content: center;
-    min-width: 28px;
-    padding: 0.15rem;
-    gap: 0;
+@container reader-bar (max-width: 437px) {
+  .lightink-reader-chrome-bar:not([data-touch-mode]) {
+    padding-top: var(--lightink-titlebar-height, 40px);
+    padding-right: 10px;
+    padding-left: 8px;
+    min-height: calc(var(--lightink-titlebar-height, 40px) + 54px);
   }
 
-  html:not([data-android]):not([data-touch-primary])
-    .lightink-reader-chrome-action--backToShelf
-    .lightink-reader-chrome-action-label {
-    display: none;
-  }
-
-  html:not([data-android]):not([data-touch-primary]) .lightink-reader-chrome-tools {
-    flex-wrap: nowrap;
-    gap: 2px;
-  }
-
-  html:not([data-android]):not([data-touch-primary])
-    .lightink-reader-chrome-tools
-    .lightink-reader-chrome-action {
-    min-width: 28px;
-    padding: 0.15rem;
-    gap: 2px;
-  }
-
-  html:not([data-android]):not([data-touch-primary]) .lightink-reader-conceal-toggle {
-    padding-inline: 6px;
+  .lightink-reader-chrome-bar[data-touch-mode] .lightink-reader-chrome-tools {
+    gap: 2px !important;
   }
 }
 
-@media (max-width: 560px) {
-  html:not([data-android]):not([data-touch-primary]) .lightink-reader-chrome-title {
-    display: none;
+@container reader-bar (max-width: 359px) {
+  .lightink-reader-chrome-bar[data-touch-mode] .lightink-reader-chrome-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    padding-inline: 0;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+}
+
+@media (max-width: 437px) {
+  html:not([data-android]):not([data-touch-primary]) .lightink-reader:not([data-reading-layout='scroll']) .lightink-reader-scroll,
+  html:not([data-android]):not([data-touch-primary]) .lightink-reader[data-reading-layout='scroll'] .lightink-reader-scroll {
+    padding-top: calc(var(--lightink-titlebar-height, 40px) + 68px);
   }
 }
 

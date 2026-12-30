@@ -53,7 +53,8 @@ html[data-conceal-surface='editor'] body {
 
 /* ── R6 内容透明度：书架封面/标题（封面墙）与阅读器正文 ──
  * 只改 opacity，不改文字颜色（R6 原文）。 */
-html[data-conceal-surface='shelf'] .lightink-library-body {
+/* Keep the settings controls readable even when the user chooses 0% for books. */
+html[data-conceal-surface='shelf'] .lightink-library:not(.is-settings-mode) .lightink-library-body {
   opacity: var(--lightink-conceal-content-opacity, 1);
 }
 

@@ -239,54 +239,69 @@ html[data-touch-primary] {
   -webkit-app-region: no-drag;
 }
 
-/* ===== 纸墨工作室 §3.1：标题栏「轻墨 ☰」常驻恢复锚点 + 主题快切 ============
- * 独立覆盖条（不在 .lightink-window-titlebar 内——工作区模式下标题栏右贴，
- * 而锚点必须常驻左端）：品牌文字 0–48px 为拖拽区，☰ 按钮起点 x≥48
- * （capture 的 (8,8) 坐标点击落在拖拽区，§5.6 防劫持）。只在编辑器表面
- * 显示（app-shell.applyWorkspace 控制显隐；书架/阅读器无菜单 chrome 可恢复）。
- * 左端 gutter 由 --lightink-titlebar-leading 预留给 #lightink-toolbar /
- * #lightink-tabbar 的既有 padding 公式（theme.css），菜单/标签不被遮挡。 ==== */
-
+/* The theme action remains available when the menu row is hidden. */
 #app.is-workspace-editor {
-  /* 品牌 48 + ☰ 28 + 主题 28 + 间距 8 + 呼吸 24 = 136px。 */
-  --lightink-titlebar-leading: 136px;
+  --lightink-titlebar-leading: calc(var(--editor-leading) + var(--editor-mac));
+  --editor-leading: 182px;
+  --editor-mac: 0px;
+}
+
+#app.is-workspace-editor:has(.lightink-titlebar-anchor[data-pinned='true']) {
+  --editor-leading: 114px;
+}
+
+html:lang(zh) #app.is-workspace-editor:has(.lightink-titlebar-anchor[data-pinned='true']) {
+  --editor-leading: 86px;
 }
 
 html[data-platform='mac'] #app.is-workspace-editor {
-  /* 叠加 Mac 交通灯 78px 常量（见文件首 html[data-platform='mac']）。 */
-  --lightink-titlebar-leading: 214px;
-}
-
-html[data-platform='mac'] .lightink-titlebar-anchor {
-  /* 避让系统交通灯：锚点从 78px 起步（同 leading 常量）。 */
-  left: 78px;
+  --editor-mac: 78px;
 }
 
 .lightink-titlebar-anchor {
   position: absolute;
   top: 0;
-  left: 0;
+  left: var(--editor-mac, 0px);
+  right: calc(var(--lightink-titlebar-caption, 36px) * 3 + 20px);
   z-index: 41;
   display: flex;
   align-items: center;
   gap: 4px;
-  height: var(--lightink-titlebar-height);
-  padding: 0 8px;
+  height: max(44px, var(--lightink-titlebar-height));
+  padding: 0 0 0 14px;
   pointer-events: none;
   font-family: var(--lightink-font-ui);
+}
+
+html[data-platform='mac'] .lightink-titlebar-anchor {
+  right: 8px;
+  height: var(--lightink-titlebar-height);
+}
+
+.lightink-titlebar-anchor[data-pinned='true'] #lightink-titlebar-anchor-theme {
+  margin-inline-start: auto;
+}
+
+.lightink-titlebar-anchor-btn[hidden], .lightink-titlebar-anchor .lightink-theme-to-light, html:is([data-theme='dark'], [data-theme='midnight']) .lightink-titlebar-anchor .lightink-theme-to-dark {
+  display: none;
+}
+
+html:is([data-theme='dark'], [data-theme='midnight']) .lightink-titlebar-anchor .lightink-theme-to-light {
+  display: block;
 }
 
 .lightink-titlebar-anchor[hidden] {
   display: none !important;
 }
 
-/* 品牌文字：非交互拖拽区，宽度保证 ☰ 起点恒 ≥48px。 */
 .lightink-titlebar-brand {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   min-width: 48px;
   margin: 0;
   color: var(--lightink-fg-strong, var(--lightink-fg));
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 650;
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -295,12 +310,20 @@ html[data-platform='mac'] .lightink-titlebar-anchor {
   -webkit-app-region: drag;
 }
 
+.lightink-titlebar-brand::before {
+  content: '';
+  width: 24px;
+  height: 24px;
+  background: url('./lightink-mark.svg') center / contain no-repeat;
+  pointer-events: none;
+}
+
 .lightink-titlebar-anchor-btn {
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
   padding: 0;
   border: none;
   border-radius: var(--lightink-radius-control);
@@ -328,21 +351,60 @@ html[data-platform='mac'] .lightink-titlebar-anchor {
   outline-offset: -2px;
 }
 
-/* 主题快切四主题浮层：普通按钮列表（无 role=menu，§5.6 单菜单规则）。 */
 .lightink-titlebar-theme-flyout {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 4px);
   left: 48px;
   z-index: 42;
   display: flex;
   flex-direction: column;
-  min-width: 148px;
-  padding: 4px;
+  gap: 2px;
+  min-width: 188px;
+  max-height: calc(100dvh - 70px);
+  overflow: auto;
+  padding: 6px;
   border: 1px solid var(--lightink-border);
   border-radius: var(--lightink-radius-panel);
   background: var(--lightink-bg-elevated);
-  box-shadow: var(--lightink-shadow-pop, var(--lightink-shadow-strong));
+  box-shadow: var(--lightink-shadow-pop);
   pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.lightink-titlebar-anchor[data-pinned='true'] .lightink-titlebar-theme-flyout {
+  left: auto;
+  right: 0;
+}
+
+.lightink-titlebar-theme-item::before {
+  content: '';
+  box-sizing: border-box;
+  width: 20px;
+  height: 16px;
+  border-radius: 4px;
+  margin-right: 10px;
+  border: 1px solid var(--lightink-border);
+  background: linear-gradient(to right, var(--theme-accent) 30%, var(--theme-paper) 30%);
+}
+
+.lightink-titlebar-theme-item[data-theme-id='warm-light'] {
+  --theme-accent: #23695b;
+  --theme-paper: #fbfbf9;
+}
+
+.lightink-titlebar-theme-item[data-theme-id='cool-light'] {
+  --theme-accent: #35619c;
+  --theme-paper: #f3f5f8;
+}
+
+.lightink-titlebar-theme-item[data-theme-id='dark'] {
+  --theme-accent: #8cd1b9;
+  --theme-paper: #161d1d;
+}
+
+.lightink-titlebar-theme-item[data-theme-id='midnight'] {
+  --theme-accent: #7aa2f7;
+  --theme-paper: #11141b;
 }
 
 .lightink-titlebar-theme-item {
@@ -388,7 +450,17 @@ html[data-touch-primary] .lightink-titlebar-anchor {
 }
 
 #app.is-workspace-shelf .lightink-window-titlebar {
-  top: 6px;
+  top: calc((60px - var(--lightink-titlebar-height)) / 2);
+}
+
+@media (max-width: 860px) {
+  #app.is-workspace-shelf .lightink-window-titlebar {
+    top: calc((54px - var(--lightink-titlebar-height)) / 2);
+  }
+}
+
+#app.is-workspace-shelf:has(.lightink-library.is-settings-mode) .lightink-window-titlebar {
+  top: 0;
 }
 
 #app.is-workspace-reader.is-reader-chrome-revealed .lightink-window-titlebar {
@@ -396,30 +468,42 @@ html[data-touch-primary] .lightink-titlebar-anchor {
 }
 
 #app.is-workspace-reader:has(#lightink-main.is-companion-open) .lightink-window-titlebar {
-  top: 2px;
+  top: 8px;
   opacity: 1;
   pointer-events: auto;
 }
 
-/* R11：≤560px 窄窗（含 480×360 最小窗）压缩左端品牌文字，仅保留 ☰ 与主题快切，
-   为菜单栏与顶栏主动作腾出空间，避免与右端系统窗控碰撞重叠。 */
-@media (max-width: 560px) {
-  #app.is-workspace-editor {
-    --lightink-titlebar-leading: 76px;
+@media (max-width: 690px) {
+  #app.is-workspace-editor:has(.lightink-titlebar-anchor[data-pinned='true']), html:lang(zh) #app.is-workspace-editor:has(.lightink-titlebar-anchor[data-pinned='true']) {
+    --editor-leading: 40px;
   }
 
-  html[data-platform='mac'] #app.is-workspace-editor {
-    --lightink-titlebar-leading: 154px;
+  #app.is-workspace-editor {
+    --editor-leading: 106px;
   }
 
   .lightink-titlebar-brand {
-    display: none;
+    min-width: 24px;
+    gap: 0;
+    font-size: 0;
   }
 
   .lightink-titlebar-anchor {
-    padding: 0 4px;
-    gap: 2px;
+    padding-left: 10px;
   }
 }
+@media (max-width: 424px) {
+  .lightink-titlebar-brand {
+    gap: 7px;
+    font-size: 13px;
+  }
 
+  .lightink-titlebar-anchor {
+    right: calc(var(--lightink-titlebar-caption, 36px) * 3 + 20px);
+    height: var(--lightink-titlebar-height);
+  }
 
+  .lightink-titlebar-theme-flyout {
+    left: 0;
+  }
+}

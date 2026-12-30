@@ -93,7 +93,7 @@ export function showNoteDialog(
     textarea.setAttribute('spellcheck', 'true');
     noteField.append(noteLabel, textarea);
     body.appendChild(noteField);
-    labelModal(dialog, title, textarea);
+    labelModal(dialog, title, body.querySelector<HTMLElement>('.lightink-note-quote') ?? undefined);
 
     const footer = doc.createElement('div');
     footer.className = 'lightink-note-footer';

@@ -16,7 +16,8 @@
  *   - 官方 `:root` 页变量（6133-6138、6145-6149）收敛为本文件 `.pdfViewer` 上的
  *     定义（丢弃 `color-scheme` 与工具条/sidebar 变量，避免污染应用 `:root`）。
  *
- * 剔除：annotationEditor / annotationLayer / findbar / toolbar / print /
+ *   - annotationLayer 仅保留页面定位与命中区域。注释层不参与页面排版。
+ * 剔除：annotationEditor / findbar / toolbar / print /
  *   presentationMode / sidebar / newBadge，以及默认渲染模式用不到的
  *   spread / scrollHorizontal / scrollWrapped / singlePageView /
  *   removePageBorders / noUserSelect / dummyPage 块。
@@ -208,6 +209,37 @@
   border:var(--page-border);
   background-clip:content-box;
   background-color:var(--page-bg-color, rgb(255 255 255));
+}
+
+.pdfViewer > .page:last-child,
+.pdfViewer > .spread:last-child .page {
+  margin-bottom: 0;
+}
+
+/* pdf.js 也会为没有注释的页面插入等高的图层。让它覆盖同页画布，
+   否则最后一页会多出一整页的滚动距离，注释也会出现在下一页。 */
+.pdfViewer .page > .annotationLayer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+
+.pdfViewer .annotationLayer section {
+  position: absolute;
+  box-sizing: border-box;
+  transform-origin: 0 0;
+  user-select: none;
+}
+
+.pdfViewer .annotationLayer:not(.disabled) section {
+  pointer-events: auto;
+}
+
+.pdfViewer .annotationLayer .linkAnnotation > a {
+  position: absolute;
+  inset: 0;
 }
 
 /* 官方 6175-6183：页面 /Rotate 时层容器带 data-main-rotation（官方为全局

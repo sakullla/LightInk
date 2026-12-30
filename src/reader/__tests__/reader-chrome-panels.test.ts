@@ -375,33 +375,15 @@ describe('reader chrome panels', () => {
     }
   });
 
-  it('keeps the desktop toc item rule multi-line and scopes compact single-line ellipsis to the touch sheet', () => {
+  it('keeps long chapter titles readable, including nested rows on touch screens', () => {
     const sheet = panelsCss();
-    // 桌面浮层排版不变：基础规则不带单行省略。
-    const baseRule = sheet.match(/\.lightink-reader-toc-item\s*\{([^}]*)\}/);
-    expect(baseRule, 'base .lightink-reader-toc-item rule').toBeTruthy();
-    expect(baseRule![1]).not.toMatch(/white-space:\s*nowrap/);
-    expect(baseRule![1]).not.toMatch(/text-overflow:\s*ellipsis/);
-    // 列表是纵向 flex：行必须禁止收缩，否则整卷章节被压叠成一条线。
-    expect(baseRule![1]).toMatch(/flex:\s*0 0 auto/);
-    // 触屏 sheet：紧凑单行省略 + 列表保底高度，层级缩进变量保留。
-    expect(sheet).toMatch(
-      /\.lightink-reader-chrome-panel\.is-touch-sheet \.lightink-reader-toc-item\s*\{[^}]*white-space:\s*nowrap/,
-    );
-    expect(sheet).toMatch(
-      /\.lightink-reader-chrome-panel\.is-touch-sheet \.lightink-reader-toc-item\s*\{[^}]*overflow:\s*hidden/,
-    );
-    expect(sheet).toMatch(
-      /\.lightink-reader-chrome-panel\.is-touch-sheet \.lightink-reader-toc-item\s*\{[^}]*text-overflow:\s*ellipsis/,
-    );
-    expect(sheet).toMatch(
-      /\.lightink-reader-chrome-panel\.is-touch-sheet \.lightink-reader-toc-item\s*\{[^}]*--lightink-reader-toc-level/,
-    );
-    expect(sheet).toMatch(
-      /\.lightink-reader-chrome-panel\.is-touch-sheet \.lightink-reader-toc-list\s*\{[^}]*min-height:\s*9\.5rem/,
-    );
-    // pointer:coarse 下 44px 触控目标规则保留。
-    expect(sheet).toMatch(/@media \(pointer: coarse\)\s*\{[\s\S]*?\.lightink-reader-toc-item[^}]*min-height:\s*44px/);
+    const base = sheet.match(/\.lightink-reader-toc-item\s*\{([^}]*)\}/)?.[1];
+    expect(base).toContain('flex: 0 0 auto');
+    expect(base).toContain('overflow-wrap: anywhere');
+    expect(base).toContain('--lightink-reader-toc-level');
+    expect(sheet).toMatch(/\.is-touch-sheet \.lightink-reader-toc-item\s*\{[^}]*min-height:\s*48px/);
+    expect(sheet).not.toMatch(/\.lightink-reader-toc-item\s*\{[^}]*white-space:\s*nowrap/);
+    expect(sheet).toMatch(/\.lightink-reader-toc-list\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*auto/);
   });
 
   it('keeps the toc mode toggle hoverable and readable on dark paper', () => {
@@ -1071,11 +1053,10 @@ describe('reader chrome panels', () => {
     expect(panel.querySelectorAll('.lightink-reader-theme-page')).toHaveLength(4);
     expect(panel.querySelector('.lightink-reader-theme-specimen')?.textContent).toBe('Aa');
     expect(panel.querySelector('.lightink-reader-theme-swatch-name')?.textContent).toBe('宣纸白');
-    expect(panel.querySelector('.lightink-reader-type-preview')).not.toBeNull();
-    expect(panel.querySelector('.lightink-reader-type-hero-sample')?.textContent).toBe(
-      '春江潮水连海平，海上明月共潮生。',
-    );
-    expect(panel.querySelector('.lightink-reader-type-step-mark')?.textContent).toBe('16px');
+    expect(panel.querySelector('.lightink-reader-type-preview')).toBeNull();
+    expect(panel.querySelectorAll('.lightink-reader-theme-swatch[tabindex="0"]')).toHaveLength(1);
+    expect(panel.querySelector('.lightink-reader-theme-swatch[tabindex="0"]')?.getAttribute('aria-checked')).toBe('true');
+    expect(panel.querySelector('.lightink-reader-type-step-mark')?.textContent).toBe('18px');
     expect(panel.querySelector('.lightink-reader-type-size-track')).not.toBeNull();
     expect(panel.querySelector('.lightink-reader-type-quick')).toBeNull();
     expect(panel.querySelectorAll('.lightink-reader-type-font')).toHaveLength(4);
@@ -1138,7 +1119,7 @@ describe('reader chrome panels', () => {
     expect(onTypography).toHaveBeenCalledWith({ lineHeight: 1.5 });
   });
 
-  it('lets the size track commit a font scale step by dragging', () => {
+  it('uses a native slider, previews the new size during drag and commits once on change', () => {
     const panel = document.createElement('div');
     const onTypography = vi.fn();
     fillReaderTypographyPanel(
@@ -1150,11 +1131,22 @@ describe('reader chrome panels', () => {
       vi.fn(),
       vi.fn(),
     );
-    const track = panel.querySelector<HTMLElement>('.lightink-reader-type-size-track')!;
-    stubRect(track, { width: 240, height: 28, top: 0, left: 0 });
-    track.dispatchEvent(pointerEvent('pointerdown', { clientX: 8, clientY: 14 }));
-    track.dispatchEvent(pointerEvent('pointermove', { clientX: 8, clientY: 14 }));
-    track.dispatchEvent(pointerEvent('pointerup', { clientX: 8, clientY: 14 }));
+    const track = panel.querySelector<HTMLInputElement>('.lightink-reader-type-size-track')!;
+    expect(track.type).toBe('range');
+    expect(track.getAttribute('aria-valuetext')).toBe('18px');
+    const initial = track.value;
+    track.value = track.min;
+    track.dispatchEvent(new Event('input'));
+    expect(track.getAttribute('aria-valuetext')).toBe('14px');
+    expect(panel.querySelector('.lightink-reader-type-step-mark')?.textContent).toBe('14px');
+    expect(onTypography).not.toHaveBeenCalled();
+    track.dispatchEvent(new Event('pointercancel'));
+    expect(track.value).toBe(initial);
+    expect(track.getAttribute('aria-valuetext')).toBe('18px');
+    track.value = track.min;
+    track.dispatchEvent(new Event('input'));
+    track.dispatchEvent(new Event('change'));
+    expect(onTypography).toHaveBeenCalledTimes(1);
     expect(onTypography).toHaveBeenCalledWith({ fontScaleStep: 0.85 });
   });
 
@@ -1236,94 +1228,58 @@ describe('reader chrome panels', () => {
       /\.lightink-reader-chrome-panel\s*\{[^}]*--lightink-reader-font-scale:\s*1/,
     );
     expect(panelsCss()).toMatch(
-      /\.lightink-reader-type-track\s*\{[^}]*touch-action:\s*none/,
+      /\.lightink-reader-type-track\s*\{[^}]*touch-action:\s*pan-y/,
     );
     expect(panelsCss()).toMatch(
       /\.lightink-reader-type-tick\s*\{[^}]*pointer-events:\s*none/,
     );
     expect(panelsCss()).toMatch(
-      /\.lightink-reader-type-slider\s*\{[^}]*flex-direction:\s*column/,
-    );
-    expect(panelsCss()).toMatch(
-      /\.lightink-reader-type-preview\s*\{[^}]*display:\s*none/,
-    );
-    expect(panelsCss()).not.toMatch(
-      /\.lightink-reader-theme-page\s*\{[^}]*border-radius:\s*50%/,
-    );
-    expect(panelsCss()).not.toMatch(
-      /\.lightink-reader-theme-page\s*\{[^}]*aspect-ratio:\s*3\s*\/\s*4/,
+      /\.lightink-reader-theme-swatch\.is-active \.lightink-reader-theme-page\s*\{[^}]*box-shadow:[^;]*var\(--lightink-accent\)/,
     );
     expect(panelsCss()).toMatch(
       /\.lightink-reader-type-fonts,\s*\.lightink-reader-type-modes\s*\{[^}]*background:\s*var\(--lightink-reader-seg-track\)/,
     );
-    // 字族分段控件带活字样预览（ui-redesign §3.5 v3）：glyph 不再隐藏。
-    expect(panelsCss()).not.toMatch(
-      /\.lightink-reader-type-font-glyph\s*\{[^}]*display:\s*none/,
-    );
     expect(panelsCss()).toMatch(
-      /\.lightink-reader-chrome-panel\s*\{[^}]*box-shadow:\s*var\(--lightink-shadow-pop/,
+      /\.lightink-reader-chrome-panel\s*\{[^}]*box-shadow:/,
     );
   });
 
-  it('touch typography sheet is a short Aa menu so the book stays the preview', () => {
-    const css = panelsCss();
-    expect(css).toMatch(
-      /\.lightink-reader-chrome-panel\.is-touch-sheet\.lightink-reader-chrome-typography\s*\{[^}]*max-height:\s*min\(56vh/,
+  it('keeps basic controls accessible and preserves expanded paragraph settings on re-render', () => {
+    const panel = document.createElement('div');
+    const render = () => fillReaderTypographyPanel(
+      panel, DEFAULT_READER_TYPOGRAPHY, 'sepia', defaultReaderChromePanelCopy(),
+      vi.fn(), vi.fn(), vi.fn(),
     );
-    // Sheet is paper-coloured like the page and the footer, not the elevated tint.
-    expect(css).toMatch(
-      /\.lightink-reader-chrome-panel\.is-touch-sheet\.lightink-reader-chrome-typography\s*\{[^}]*background:\s*var\(--lightink-bg\)/,
-    );
-    expect(css).toMatch(
-      /\.is-touch-sheet\s+\.lightink-reader-type-preview\s*\{[^}]*display:\s*none/,
-    );
-    expect(css).not.toMatch(
-      /\.is-touch-sheet\s+\[data-type-section='measure'\]\s*\{[^}]*display:\s*none/,
-    );
-    expect(css).toMatch(
-      /\.is-touch-sheet\s+\.lightink-reader-theme-swatch-name\s*\{[^}]*display:\s*none/,
-    );
-    // 触屏 sheet 同样保留字族活字样预览（不再隐藏 glyph）。
-    expect(css).not.toMatch(
-      /\.is-touch-sheet\s+\.lightink-reader-type-font-glyph\s*\{[^}]*display:\s*none/,
-    );
-    expect(css).toMatch(
-      /\.is-touch-sheet\s+\.lightink-reader-type-step\s*\{[^}]*min-height:\s*44px/,
-    );
-    expect(css).toMatch(
-      /\.is-touch-sheet\s+\.lightink-reader-type-switch\s*\{[^}]*width:\s*44px/,
-    );
-  });
-
-  it('touch typography rows are label + control, with one segmented style for font/layout/spacing', () => {
-    const css = panelsCss();
-    // Section labels are visually hidden on desktop; the touch sheet shows them in a left column.
-    expect(css).toMatch(
-      /\.is-touch-sheet\s+\[data-type-section='font'\]\s+\.lightink-reader-type-label[^{]*\{[^}]*position:\s*static/,
-    );
-    expect(css).toMatch(
-      /\.is-touch-sheet\s+\[data-type-section='spacing'\]\s*\{[^}]*grid-template-columns:\s*3\.1rem/,
-    );
-    // Fonts, layout modes and the line-height track share the segmented track + active pill tokens.
-    for (const control of [
-      '\\.lightink-reader-type-fonts',
-      '\\.lightink-reader-type-modes',
-      "\\[data-type-section='spacing'\\] \\.lightink-reader-type-track",
-    ]) {
-      expect(css, control).toMatch(
-        new RegExp(`\\.is-touch-sheet\\s+${control}[^{]*\\{[^}]*background:\\s*var\\(--lightink-reader-seg-track\\)`),
-      );
+    const more = () => panel.querySelector<HTMLButtonElement>('[data-type-action=details]')!;
+    const details = () => panel.querySelector<HTMLElement>('.lightink-reader-layout-options')!;
+    render();
+    expect(more().getAttribute('aria-controls')).toBe(details().id);
+    expect(more().getAttribute('aria-expanded')).toBe('false');
+    expect(details().hidden).toBe(true);
+    for (const section of ['size', 'theme', 'font', 'layout', 'spacing']) {
+      expect(panel.querySelector('[data-type-section="' + section + '"]')!.closest('[hidden]')).toBeNull();
     }
-    expect(css).toMatch(
-      /\.is-touch-sheet\s+\.lightink-reader-type-font\.is-active,[\s\S]*?\{[^}]*background:\s*var\(--lightink-reader-seg-active\)/,
-    );
-    // Paper swatches are round chips; the active one gets an ink ring with a paper gap.
-    expect(css).toMatch(
-      /\.is-touch-sheet\s+\.lightink-reader-theme-page\s*\{[^}]*border-radius:\s*999px/,
-    );
-    expect(css).toMatch(
-      /\.is-touch-sheet\s+\.lightink-reader-theme-swatch\.is-active\s+\.lightink-reader-theme-page\s*\{[^}]*0 0 0 2\.5px var\(--lightink-bg\),\s*0 0 0 4\.5px var\(--lightink-fg\)/,
-    );
+    more().click();
+    expect(details().hidden).toBe(false);
+    render();
+    expect(more().getAttribute('aria-expanded')).toBe('true');
+    expect(details().hidden).toBe(false);
+    expect(details().querySelector('[data-type-section="measure"]')).not.toBeNull();
+    expect(details().querySelector('[data-type-section="paragraph-spacing"]')).not.toBeNull();
+    expect(details().querySelector('[data-type-section="page-margin"]')).not.toBeNull();
+    expect(details().querySelector('[role="switch"]')).not.toBeNull();
+    more().click();
+    expect(details().hidden).toBe(true);
+  });
+
+  it('keeps touch targets large while reserving space for the open book', () => {
+    const css = panelsCss();
+    expect(css).toMatch(/\.lightink-reader-chrome-panel\.is-touch-sheet\s*\{[^}]*--reader-control-height:\s*44px/);
+    expect(css).toMatch(/\.is-touch-sheet\.lightink-reader-chrome-typography\s*\{[^}]*max-height:\s*min\(66dvh/);
+    expect(css).toMatch(/\.lightink-reader-type-head\s*\{[^}]*position:\s*sticky/);
+    expect(css).toMatch(/\.lightink-reader-chrome-typography\[data-long-labels\] \.lightink-reader-type-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(css).toMatch(/\.lightink-reader-type-size-track\s*\{[^}]*height:\s*var\(--reader-control-height\)/);
+    expect(css).toMatch(/\.lightink-reader-type-switch::after\s*\{[^}]*inset:\s*-10px/);
   });
 
   it('keeps the full typography control set for flow books and unknown formats', () => {

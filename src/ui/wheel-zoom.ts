@@ -149,7 +149,8 @@ export function installWheelZoom(
         ? (document as unknown as WheelZoomAnchorSource)
         : null;
   const minIntervalMs = options.minIntervalMs ?? 80;
-  let lastStepAt = 0;
+  // Throttle only after a real step, even in the first frames after startup.
+  let lastStepAt = -Infinity;
   const onWheel: WheelListener = (event) => {
     if (!isZoom(event)) return;
     if (event.deltaY === 0) return;

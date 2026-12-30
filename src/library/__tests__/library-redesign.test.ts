@@ -9,14 +9,6 @@ function ruleBody(source: string, selector: RegExp): string {
   return source.match(new RegExp(`${selector.source}\\s*\\{([^}]*)\\}`, selector.flags))?.[1] ?? '';
 }
 
-function ruleBodiesAll(source: string, selector: RegExp): string[] {
-  const matcher = new RegExp(
-    `${selector.source}\\s*\\{([^}]*)\\}`,
-    selector.flags.includes('g') ? selector.flags : `${selector.flags}g`,
-  );
-  return Array.from(source.matchAll(matcher), (match) => match[1] ?? '');
-}
-
 /*
  * 纸墨工作室书库改造（docs/design/ui-redesign-2026-10.md §3.2–§3.4，B 包）：
  * 把本包的关键视觉决策钉进测试，防止回归。
@@ -95,28 +87,14 @@ describe('library shelf ink-studio refresh', () => {
     );
   });
 
-  it('centers the elastic search and reserves space-5 before the window controls', () => {
-    // 桌面三列网格 1fr|auto|1fr：标题贴左、搜索真居中、动作组贴右。
-    const desktopMain = ruleBody(
-      css,
-      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\) \.lightink-library-header-main/,
-    );
-    expect(desktopMain).toMatch(/display:\s*grid/);
-    expect(desktopMain).toMatch(
-      /grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, auto\) minmax\(0, 1fr\)/,
-    );
-    const desktopSearch = ruleBodiesAll(
-      css,
-      /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\) \.lightink-library-search(?![\w-])/,
-    ).join('\n');
-    expect(desktopSearch).toMatch(/justify-self:\s*center/);
-    expect(desktopSearch).toMatch(/width:\s*min\(28rem, 42vw\)/);
-    expect(
-      ruleBodiesAll(
-        css,
-        /html:not\(\[data-android\]\):not\(\[data-touch-primary\]\) \.lightink-library-header-actions/,
-      ).join('\n'),
-    ).toMatch(/justify-self:\s*end/);
+  it('lets the search field shrink before toolbar and caption controls', () => {
+    const desktopMain = ruleBody(css, /\.lightink-library-header-main/);
+    expect(desktopMain).toMatch(/display:\s*flex/);
+    expect(desktopMain).toMatch(/min-width:\s*0/);
+    const desktopSearch = ruleBody(css, /\.lightink-library-header \.lightink-library-search/);
+    expect(desktopSearch).toMatch(/flex:\s*1 1/);
+    expect(desktopSearch).toMatch(/min-width:\s*0/);
+    expect(ruleBody(css, /\.lightink-library-header-actions/)).toMatch(/margin-left:\s*auto/);
     expect(css).toMatch(
       /\.lightink-library-header\s*\{[^}]*padding-right:\s*calc\(var\(--lightink-titlebar-caption, 36px\) \* 3 \+ var\(--lightink-space-5, 24px\)\)/,
     );
@@ -136,24 +114,21 @@ describe('library shelf ink-studio refresh', () => {
     expect(cue).toMatch(/min-height:\s*var\(--lightink-control-h/);
   });
 
-  it('side-pushes the book detail at >=900px and overlays it below with a backdrop', () => {
-    // <900px：覆盖式（absolute + 背板点外即收）。
-    const overlay = ruleBody(css, /\.lightink-library-detail(?![\w-])/);
-    expect(overlay).toMatch(/position:\s*absolute/);
-    expect(overlay).toMatch(/background:\s*var\(--lightink-bg-elevated\)/);
+  it('keeps book details readable in a reserved column or a bounded foreground drawer', () => {
+    const pane = ruleBody(css, /\.lightink-library-detail(?![\w-])/);
+    expect(pane).toMatch(/position:\s*static/);
+    expect(pane).toMatch(/overflow-y:\s*auto/);
+    expect(pane).toMatch(/background:\s*var\(--lightink-bg-elevated\)/);
+    const drawer = ruleBody(css, /\.lightink-library-detail\[aria-modal='true'\]/);
+    expect(drawer).toMatch(/position:\s*fixed/);
+    expect(drawer).toMatch(/width:\s*min\(380px, 100%\)/);
+    const backdrop = ruleBody(css, /\.lightink-library-detail-backdrop:not\(\[hidden\]\)/);
+    expect(backdrop).toMatch(/background:\s*var\(--lightink-overlay\)/);
     expect(css).toMatch(
-      /@media \(max-width:\s*899\.98px\)\s*\{\s*\.lightink-library-detail-backdrop:not\(\[hidden\]\)\s*\{[^}]*display:\s*block[^}]*background:\s*var\(--lightink-overlay\)/,
+      /workarea:has\(\.lightink-library-detail:not\(\[hidden\], \[aria-modal='true'\]\)\)\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) clamp\(320px, 33%, 382px\)/,
     );
-    // >=900px：回到文档流，workArea 双列推挤。
-    const pushStart = css.indexOf('@media (min-width: 900px)');
-    expect(pushStart).toBeGreaterThan(0);
-    const push = css.slice(pushStart, css.indexOf('}', css.indexOf('grid-template-columns', pushStart)) + 1);
-    expect(push).toMatch(/\.lightink-library-detail\s*\{[^}]*position:\s*static/);
-    expect(css).toMatch(
-      /@media \(min-width:\s*900px\)\s*\{[\s\S]*?\.lightink-library\[data-library-nav='shelf'\] \.lightink-library-workarea:has\(\s*\.lightink-library-detail:not\(\[hidden\]\)\s*\)[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\) minmax\(var\(--lightink-library-detail-min\), 32%\)/,
-    );
-    // [hidden] 与关闭钮钩子（capture-ui.mjs:760-770）保留。
-    expect(css).toMatch(/\.lightink-library-detail\[hidden\]\s*\{/);
+    expect(css).toMatch(/\.lightink-library-detail-hero\s*\{[^}]*82px minmax\(0, 1fr\)/);
+    expect(css).toMatch(/\.lightink-library-detail-header\s*\{[^}]*position:\s*sticky/);
     expect(css).toMatch(/\.lightink-library-detail-close/);
   });
 
@@ -168,17 +143,15 @@ describe('library shelf ink-studio refresh', () => {
     expect(selected).toMatch(/0 0 0 3px var\(--lightink-accent-soft\)/);
   });
 
-  it('cards the manage settings groups: 40px title rows, icons, 280ms reveal, mono cache stats', () => {
-    const toggle = ruleBody(css, /\.lightink-library-manage-group-toggle(?![\w-])/);
-    expect(toggle).toMatch(/min-height:\s*var\(--lightink-control-h-lg, 40px\)/);
+  it('keeps the settings pane independently scrollable with one icon per category and mono cache stats', () => {
+    const pane = ruleBody(css, /\.lightink-settings-stage(?![\w-])/);
+    expect(pane).toMatch(/min-height:\s*0/);
+    expect(pane).toMatch(/overflow:\s*auto/);
     expect(css).toMatch(
-      /\.lightink-library-manage-group:not\(\[data-collapsed='true'\]\) > :not\(h2\)\s*\{[^}]*var\(--lightink-duration-slow, 280ms\)/,
+      /\.lightink-library-manage-anchor::before\s*\{[^}]*mask:\s*var\(--settings-anchor-icon\)/,
     );
-    expect(css).toMatch(
-      /\.lightink-library-manage-group > h2::before\s*\{[^}]*mask:\s*var\(--lightink-manage-group-icon\)/,
-    );
-    for (const group of ['appearance', 'reading', 'ai', 'storage', 'sync', 'other', 'conceal']) {
-      expect(css).toMatch(new RegExp(`\\.lightink-library-manage-group\\[data-manage-group='${group}'\\]`));
+    for (const group of ['general', 'appearance', 'reading', 'editor', 'ai', 'storage', 'sync', 'conceal', 'updates']) {
+      expect(css).toContain("[data-manage-anchor='" + group + "']");
     }
     const cacheStats = ruleBody(css, /\.lightink-library-cache-summary > span/);
     expect(cacheStats).toMatch(/font-family:\s*var\(--lightink-font-mono/);
@@ -211,23 +184,17 @@ describe('library shelf ink-studio refresh', () => {
       expect(block).toContain('--lightink-surface-overlay:');
     }
     expect(css).toMatch(/\.lightink-library\.is-settings-mode\s+\.lightink-library-nav/);
-    expect(css).toMatch(/\.lightink-library-manage-home\.lightink-settings-shell\s*\{[^}]*grid-template-columns:\s*220px/);
+    expect(css).toMatch(/\.lightink-library-manage-home\.lightink-settings-shell\s*\{[^}]*grid-template-columns:\s*var\(--settings-sidebar-width\) minmax\(0, 1fr\)/);
     expect(css).toMatch(
       /\.lightink-settings-sidebar\.lightink-library-manage-nav-bar\s*\{[^}]*grid-column:\s*1\b/,
     );
     expect(css).toMatch(/\.lightink-settings-stage\s*\{[^}]*grid-column:\s*2\b/);
-    expect(css).toMatch(
-      /@media \(max-width:\s*640px\)[\s\S]*?\.lightink-settings-sidebar\.lightink-library-manage-nav-bar\s*\{[^}]*grid-column:\s*auto/,
-    );
-    expect(css).toMatch(
-      /@media \(max-width:\s*640px\)[\s\S]*?\.lightink-settings-stage\s*\{[^}]*grid-column:\s*auto/,
-    );
-    expect(css).toMatch(
-      /@media \(max-width:\s*640px\)[\s\S]*?\.lightink-settings-sidebar \.lightink-library-manage-anchors\s*\{[^}]*flex-direction:\s*row/,
-    );
-    expect(css).toMatch(
-      /:is\(html\[data-android\], html\[data-touch-primary\]\)\s+\.lightink-settings-stage\s*\{[^}]*grid-column:\s*auto/,
-    );
+    const narrowSettings = css.slice(css.indexOf('@media (max-width: 760px) {', css.indexOf('--settings-sidebar-width:')));
+    expect(narrowSettings).toMatch(/\.lightink-settings-sidebar\.lightink-library-manage-nav-bar\s*\{[^}]*grid-column:\s*auto/);
+    expect(narrowSettings).toMatch(/\.lightink-settings-stage\s*\{[^}]*grid-column:\s*auto/);
+    expect(narrowSettings).toMatch(/\.lightink-settings-sidebar \.lightink-library-manage-anchors\s*\{[^}]*display:\s*none/);
+    expect(narrowSettings).toMatch(/\.is-choosing-section \.lightink-library-manage-anchors\s*\{[^}]*display:\s*flex/);
+    expect(css).toMatch(/:is\(html\[data-android\], html\[data-touch-primary\]\)\s+\.lightink-library\.is-settings-mode\s*\{[^}]*--settings-control-height:\s*44px/);
     // P1 回归锁：禁用不存在的 .is-nav-collapsed / .lightink-library-nav-resizer，改用真实属性与类名；
     // 常规态 .lightink-library-nav 保持 position: relative，≤720px 展开态脱离网格流为 position: absolute 抽屉
     expect(ruleBody(css, /\.lightink-library-nav(?![\w-])/)).toMatch(/position:\s*relative/);
@@ -240,32 +207,30 @@ describe('library shelf ink-studio refresh', () => {
       /@media \(max-width:\s*720px\)[\s\S]*?:not\(\[data-library-nav-collapsed='true'\]\):not\(\.is-settings-mode\)\s+\.lightink-library-nav\s*\{[^}]*position:\s*absolute/,
     );
     expect(css).toMatch(
-      /@media \(max-width:\s*560px\)[\s\S]*?\.lightink-library-header\s*\{[^}]*display:\s*flex/,
+      /@media \(max-width:\s*720px\)[\s\S]*?\.lightink-library-header\s*\{[^}]*display:\s*flex/,
     );
     expect(css).toMatch(
-      /@media \(max-width:\s*560px\)[\s\S]*?\.lightink-library-brand-label\s*\{[^}]*display:\s*none/,
+      /@media \(max-width:\s*720px\)[\s\S]*?\.lightink-library-brand-label,[^{}]*\{[^}]*display:\s*none/,
     );
-    expect(css).toMatch(/@media \(max-width:\s*560px\)[\s\S]*?\.lightink-library-header-action-label/);
-    // P2 回归锁：设置标题 flex 呈现 ::before 图标，覆盖 general/editor/updates，并清空侧栏旧阴影
+    expect(css).toMatch(/@media \(max-width:\s*860px\)[\s\S]*?\.lightink-library-header-action-label\s*\{[^}]*display:\s*none/);
+    // Section names are plain headings. Only the corresponding navigation row carries an icon.
     expect(css).toMatch(
-      /\.lightink-settings-stage\s*>\s*\.lightink-library-manage-group\s*>\s*h2\s*\{[^}]*display:\s*flex/,
+      /\.lightink-settings-stage\s*>\s*\.lightink-library-manage-group\s*>\s*h2\s*\{[^}]*font-size:\s*25px/,
     );
-    for (const group of ['general', 'editor', 'updates']) {
-      expect(css).toMatch(
-        new RegExp(`\\.lightink-library-manage-group\\[data-manage-group='${group}'\\]\\s*>\\s*h2::before`),
-      );
-    }
     expect(css).toMatch(
-      /\.lightink-settings-sidebar button\.lightink-library-manage-anchor\s*\{[^}]*box-shadow:\s*none/,
+      /\.lightink-settings-sidebar button\.lightink-library-manage-anchor[^{]*\{[^}]*box-shadow:\s*none/,
     );
   });
 
-  it('locks 2026-12 editorial studio polish: 8 jacket palettes, 3-col detail stats, 2-col organize grid, modern switches/selects, single settings header', () => {
+  it('uses eight jackets, full-width progress, paired statistics and organized actions', () => {
     for (let i = 0; i < 8; i += 1) {
       expect(css).toMatch(new RegExp(`\\.lightink-library-cover--jacket\\[data-jacket-palette='${i}'\\]`));
     }
     expect(css).toMatch(
-      /\.lightink-library-detail-stats\[data-detail-stats='true'\]\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/,
+      /\.lightink-library-detail-stats\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/,
+    );
+    expect(css).toMatch(
+      /\.lightink-library-detail-stat\[data-detail-stat='progress'\]\s*\{[^}]*grid-column:\s*1 \/ -1/,
     );
     expect(css).toMatch(
       /\.lightink-library-detail-actions-organize\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/,
@@ -277,7 +242,7 @@ describe('library shelf ink-studio refresh', () => {
       /\.lightink-library-manage-panel input\[type='checkbox'\]\s*\{[^}]*width:\s*38px[^}]*height:\s*22px[^}]*border-radius:\s*999px/,
     );
     expect(css).toMatch(
-      /\.lightink-library-manage-panel select\s*\{[^}]*appearance:\s*none[^}]*height:\s*34px/,
+      /\.lightink-library-manage-panel select\s*\{[^}]*appearance:\s*none[^}]*height:\s*var\(--settings-control-height\)/,
     );
   });
 });

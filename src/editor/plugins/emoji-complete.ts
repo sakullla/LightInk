@@ -27,12 +27,8 @@ import {
 import type { EditorView } from '@milkdown/prose/view';
 import emojilib from 'emojilib';
 
-import {
-  nextIndex,
-  placeSlashMenu,
-  scrollSlashItemIntoView,
-  slashMenuHeightForItems,
-} from './slash-menu.js';
+import { isImeComposing } from '../../ui/shortcuts.js';
+import { mountCompletionMenu, nextIndex } from './completion-menu.js';
 
 export const EMOJI_PLUGIN_KEY = new PluginKey<EmojiState>('lightink-emoji-complete');
 
@@ -190,15 +186,12 @@ function buildMenuElement(state: EmojiState, view: EditorView): HTMLElement {
   const el = document.createElement('div');
   el.className = 'lightink-slash-menu lightink-emoji-menu';
   el.setAttribute('role', 'listbox');
+  el.setAttribute('aria-label', 'Emoji');
   el.setAttribute('data-lightink-emoji-menu', '');
-  list.forEach((candidate, index) => {
+  list.forEach((candidate) => {
     const item = document.createElement('button');
     item.type = 'button';
     item.className = 'lightink-slash-menu__item lightink-emoji-menu__item';
-    if (index === state.selectedIndex) {
-      item.className += ' lightink-slash-menu__item--active';
-      item.setAttribute('aria-selected', 'true');
-    }
     item.setAttribute('role', 'option');
     // 图标与文案分列：emoji 单字符放固定宽 glyph，避免与长 label 挤在一起被裁切。
     const glyph = document.createElement('span');
@@ -208,125 +201,15 @@ function buildMenuElement(state: EmojiState, view: EditorView): HTMLElement {
     const label = document.createElement('span');
     label.className = 'lightink-slash-menu__label lightink-emoji-menu__label';
     label.textContent = candidate.name.replace(/_/g, ' ');
-    const hint = document.createElement('span');
-    hint.className = 'lightink-slash-menu__hint lightink-emoji-menu__hint';
-    hint.textContent = `:${candidate.name}:`;
-    item.append(glyph, label, hint);
-    item.addEventListener('mousedown', (event) => event.preventDefault());
+    item.title = `:${candidate.name}:`;
+    item.append(glyph, label);
     item.addEventListener('click', () => commitEmoji(view, candidate));
     el.appendChild(item);
   });
   return el;
 }
 
-function applySelectedIndex(menu: HTMLElement, selectedIndex: number): void {
-  const items = menu.querySelectorAll<HTMLElement>('.lightink-emoji-menu__item');
-  items.forEach((item, index) => {
-    const active = index === selectedIndex;
-    item.classList.toggle('lightink-slash-menu__item--active', active);
-    if (active) {
-      item.setAttribute('aria-selected', 'true');
-      scrollSlashItemIntoView(menu, item);
-    } else {
-      item.removeAttribute('aria-selected');
-    }
-  });
-}
-
-/** 工厂导出：headless 测试可直接挂到 EditorState（无 EditorView 时不建 DOM）。 */
 export function createEmojiCompletePlugin(): Plugin<EmojiState> {
-  let editorView: EditorView | null = null;
-  let menuEl: HTMLElement | null = null;
-  /** Identity of the open list (not selection) — rebuild only when this changes. */
-  let listKey = '';
-  /** Last applied highlight index. */
-  let lastSelected = -1;
-  /** Last placed geometry so arrow keys do not re-layout. */
-  let lastPlacementKey = '';
-  /** Suppress recursive scroll sync while we adjust menu.scrollTop. */
-  let ignoreScroll = false;
-
-  const removeMenu = (): void => {
-    if (menuEl !== null) {
-      menuEl.remove();
-      menuEl = null;
-    }
-    listKey = '';
-    lastSelected = -1;
-    lastPlacementKey = '';
-  };
-
-  const positionMenu = (
-    view: EditorView,
-    emoji: EmojiState,
-    el: HTMLElement,
-    force = false,
-  ): void => {
-    let coords: { left: number; top: number; bottom: number };
-    try {
-      coords = view.coordsAtPos(emoji.colonPos);
-    } catch {
-      coords = view.coordsAtPos(view.state.selection.from);
-    }
-    const placementKey = `${emoji.colonPos}|${Math.round(coords.left)}|${Math.round(coords.bottom)}|${window.innerWidth}x${window.innerHeight}`;
-    if (!force && placementKey === lastPlacementKey) {
-      return;
-    }
-    const itemCount = el.querySelectorAll('.lightink-emoji-menu__item').length;
-    const naturalH =
-      itemCount > 0
-        ? slashMenuHeightForItems(itemCount)
-        : slashMenuHeightForItems(1);
-    const width = Math.max(el.offsetWidth || 0, 220);
-    const placement = placeSlashMenu(
-      { left: coords.left, top: coords.top, bottom: coords.bottom },
-      { width, height: naturalH },
-      { width: window.innerWidth, height: window.innerHeight },
-    );
-    el.style.position = 'fixed';
-    el.style.left = `${Math.round(placement.left)}px`;
-    el.style.top = `${Math.round(placement.top)}px`;
-    el.style.zIndex = '10050';
-    el.style.maxHeight = `${placement.maxHeight}px`;
-    el.style.overflowY = 'auto';
-    el.dataset.flip = placement.flipUp ? 'up' : 'down';
-    lastPlacementKey = placementKey;
-  };
-
-  const syncMenu = (view: EditorView, opts: { forcePlace?: boolean } = {}): void => {
-    const emoji = EMOJI_PLUGIN_KEY.getState(view.state);
-    if (emoji === undefined || !emoji.open) {
-      removeMenu();
-      return;
-    }
-    // Rebuild only when the filtered list changes — never on selectedIndex alone.
-    const nextListKey = `${emoji.colonPos}|${emoji.query}`;
-    if (menuEl === null || nextListKey !== listKey) {
-      removeMenu();
-      menuEl = buildMenuElement(emoji, view);
-      document.body.appendChild(menuEl);
-      listKey = nextListKey;
-      lastSelected = -1;
-      lastPlacementKey = '';
-      positionMenu(view, emoji, menuEl, true);
-      applySelectedIndex(menuEl, emoji.selectedIndex);
-      lastSelected = emoji.selectedIndex;
-      return;
-    }
-    if (opts.forcePlace) {
-      positionMenu(view, emoji, menuEl, true);
-    }
-    if (emoji.selectedIndex !== lastSelected) {
-      ignoreScroll = true;
-      applySelectedIndex(menuEl, emoji.selectedIndex);
-      lastSelected = emoji.selectedIndex;
-      // Release on next frame so our own scrollTop write does not re-enter sync.
-      requestAnimationFrame(() => {
-        ignoreScroll = false;
-      });
-    }
-  };
-
   return new Plugin<EmojiState>({
     key: EMOJI_PLUGIN_KEY,
     state: {
@@ -336,7 +219,7 @@ export function createEmojiCompletePlugin(): Plugin<EmojiState> {
     props: {
       handleKeyDown(view: EditorView, event: KeyboardEvent): boolean {
         const emoji = EMOJI_PLUGIN_KEY.getState(view.state);
-        if (emoji === undefined || !emoji.open) return false;
+        if (!emoji?.open || view.editable === false || view.composing || isImeComposing(event)) return false;
         if (event.key === 'Escape') {
           // 取消：不动文档（`:query` 保留，输入不受影响），仅记住触发文本。
           view.dispatch(view.state.tr.setMeta(EMOJI_PLUGIN_KEY, { cancel: true }));
@@ -363,39 +246,13 @@ export function createEmojiCompletePlugin(): Plugin<EmojiState> {
         return false;
       },
     },
-    view(view: EditorView) {
-      editorView = view;
-      const onScroll = (event: Event): void => {
-        if (ignoreScroll || editorView === null) return;
-        // Ignore scrolls that originate inside the menu itself.
-        if (menuEl !== null && event.target instanceof Node && menuEl.contains(event.target)) {
-          return;
-        }
-        // Editor/window scroll: only re-place, do not rebuild.
-        syncMenu(editorView, { forcePlace: true });
-      };
-      const onResize = (): void => {
-        if (editorView !== null) syncMenu(editorView, { forcePlace: true });
-      };
-      // Capture scroll from nested editor scroller (#lightink-editor-area).
-      window.addEventListener('scroll', onScroll, true);
-      window.addEventListener('resize', onResize);
-      // Initial sync in case the doc already has a `:query` trigger.
-      queueMicrotask(() => {
-        if (editorView !== null) syncMenu(editorView);
+    view(view) {
+      return mountCompletionMenu(view, {
+        state: () => EMOJI_PLUGIN_KEY.getState(view.state),
+        anchor: (emoji) => emoji.colonPos,
+        render: (emoji) => buildMenuElement(emoji, view),
+        move: (delta) => view.dispatch(view.state.tr.setMeta(EMOJI_PLUGIN_KEY, { delta })),
       });
-      return {
-        update(v) {
-          editorView = v;
-          syncMenu(v);
-        },
-        destroy() {
-          window.removeEventListener('scroll', onScroll, true);
-          window.removeEventListener('resize', onResize);
-          removeMenu();
-          editorView = null;
-        },
-      };
     },
   });
 }

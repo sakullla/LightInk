@@ -19,7 +19,7 @@ import type { TableToolbarLabels } from './plugins/table-toolbar.js';
 import type { TocLabels } from './plugins/toc.js';
 
 export interface EditorLabelPayloads {
-  formatToolbarTitles?: Partial<Record<FormatToolId, string>>;
+  formatToolbarTitles?: Partial<Record<FormatToolId | 'toolbar', string>>;
   keyboardFormatBarTitles?: Partial<Record<KeyboardFormatToolId, string>>;
   codeChromeLabels?: CodeChromeLabels;
   mathEditTitle?: string;

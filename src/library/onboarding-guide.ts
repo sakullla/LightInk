@@ -10,13 +10,14 @@
  * （照抄 `'lightink:open-manage'` 先例，由 main.ts 监听后回书架重开）。
  *
  * 载体沿用 modal-focus 一次性对话框语言（同 showCheatsheet / 配置向导）：
- * 背景 inert、焦点圈定、Esc / 遮罩 / × / 跳过 / 开始使用 / 两个动作按钮，
+ * 背景 inert、焦点圈定、Esc / 遮罩 / × / 先看书架 / 导入 / 添加书源 / 打开编辑器，
  * 任何关闭路径都写完成标记——「跳过、完成或执行任一动作」都算已引导。
  * 文案由 library-view 的 LABELS 字典提供（`OnboardingGuideLabels` 子集形状），
  * 持有 getter 即获得 retranslate 覆盖。
  */
 
 import { adoptDialogSurfaceTheme, inferDialogThemeHost } from '../ui/confirm-dialog.js';
+import { createIcon, type IconName } from '../ui/icons.js';
 import { labelModal, mountModalFocus } from '../ui/modal-focus.js';
 
 /** 完成标记（设备本地；存在即视为已引导，值不参与判断）。 */
@@ -42,13 +43,13 @@ export interface OnboardingGuideLabels {
   readonly start: string;
 }
 
-const CAPABILITY_LABEL_KEYS: readonly (keyof OnboardingGuideLabels)[] = [
-  'capabilityImport',
-  'capabilitySources',
-  'capabilityEdit',
-  'capabilityRead',
-  'capabilityExport',
-  'capabilityStealth',
+const CAPABILITIES: readonly [keyof OnboardingGuideLabels, IconName][] = [
+  ['capabilityImport', 'book'],
+  ['capabilitySources', 'cloud'],
+  ['capabilityRead', 'bookmark'],
+  ['capabilityEdit', 'edit'],
+  ['capabilityExport', 'download'],
+  ['capabilityStealth', 'moon'],
 ];
 
 /** 读完成标记；存储不可用（隐私模式等）按未引导处理。 */
@@ -78,6 +79,8 @@ export interface OnboardingGuideOptions {
   readonly onImport: () => void;
   /** 「添加书源」动作（接线既有 source form 流程）。 */
   readonly onAddSource: () => void;
+  /** Only desktops with an editor offer a writing shortcut. */
+  readonly onStartWriting?: () => void;
 }
 
 export interface OnboardingGuideHandle {
@@ -117,7 +120,7 @@ export function openOnboardingGuide(
   const dismiss = doc.createElement('button');
   dismiss.type = 'button';
   dismiss.className = 'lightink-modal-dismiss';
-  dismiss.textContent = '×';
+  dismiss.append(createIcon(doc, 'close'));
   dismiss.dataset.onboardingAction = 'dismiss';
   head.append(title, dismiss);
 
@@ -125,18 +128,29 @@ export function openOnboardingGuide(
   body.className = 'lightink-onboarding-body';
   const intro = doc.createElement('p');
   intro.className = 'lightink-onboarding-intro';
-  const capabilitiesTitle = doc.createElement('h3');
+  const capabilitiesTitle = doc.createElement('button');
+  capabilitiesTitle.type = 'button';
   capabilitiesTitle.className = 'lightink-onboarding-section-title';
+  capabilitiesTitle.setAttribute('aria-expanded', 'false');
   const capabilities = doc.createElement('ul');
   capabilities.className = 'lightink-onboarding-capabilities';
+  capabilities.hidden = true;
+  capabilities.id = 'lightink-onboarding-features';
+  capabilitiesTitle.setAttribute('aria-controls', capabilities.id);
+  capabilitiesTitle.addEventListener('click', () => {
+    capabilities.hidden = !capabilities.hidden;
+    capabilitiesTitle.setAttribute('aria-expanded', String(!capabilities.hidden));
+    if (!capabilities.hidden) capabilities.scrollIntoView?.({ block: 'nearest' });
+  });
   const capabilityItems = new Map<string, HTMLLIElement>();
-  for (const key of CAPABILITY_LABEL_KEYS) {
+  for (const [key] of CAPABILITIES) {
+    if (key === 'capabilityEdit' && options.onStartWriting === undefined) continue;
     const item = doc.createElement('li');
     item.dataset.capability = key.replace(/^capability/, '').toLowerCase();
     capabilities.appendChild(item);
     capabilityItems.set(key, item);
   }
-  body.append(intro, capabilitiesTitle, capabilities);
+  body.append(intro);
 
   // 推荐动作：与空书架引导卡同一对动作，导入为主按钮。
   const actions = doc.createElement('div');
@@ -149,7 +163,7 @@ export function openOnboardingGuide(
   importBtn.type = 'button';
   importBtn.className = 'lightink-modal-btn lightink-modal-btn--primary lightink-onboarding-import';
   importBtn.dataset.onboardingAction = 'import';
-  actions.append(addSourceBtn, importBtn);
+  actions.append(importBtn, addSourceBtn);
 
   const footer = doc.createElement('div');
   footer.className = 'lightink-modal-actions lightink-onboarding-footer';
@@ -161,9 +175,10 @@ export function openOnboardingGuide(
   startBtn.type = 'button';
   startBtn.className = 'lightink-modal-btn lightink-onboarding-start';
   startBtn.dataset.onboardingAction = 'start';
-  footer.append(skipBtn, startBtn);
+  if (options.onStartWriting !== undefined) actions.appendChild(startBtn);
+  footer.append(capabilitiesTitle, skipBtn);
 
-  dialog.append(head, body, actions, footer);
+  dialog.append(head, body, actions, footer, capabilities);
   overlay.appendChild(dialog);
   labelModal(dialog, title, intro);
 
@@ -192,7 +207,10 @@ export function openOnboardingGuide(
 
   dismiss.addEventListener('click', close);
   skipBtn.addEventListener('click', close);
-  startBtn.addEventListener('click', close);
+  startBtn.addEventListener('click', () => {
+    close();
+    options.onStartWriting?.();
+  });
   importBtn.addEventListener('click', () => runAction('import'));
   addSourceBtn.addEventListener('click', () => runAction('add-source'));
   overlay.addEventListener('pointerdown', (event) => {
@@ -208,17 +226,17 @@ export function openOnboardingGuide(
     dismiss.setAttribute('aria-label', l.skip);
     dismiss.title = l.skip;
     intro.textContent = l.intro;
-    capabilitiesTitle.textContent = l.capabilitiesTitle;
-    for (const key of CAPABILITY_LABEL_KEYS) {
+    capabilitiesTitle.replaceChildren(createIcon(doc, 'chevronRight'), l.capabilitiesTitle);
+    for (const [key, icon] of CAPABILITIES) {
       const item = capabilityItems.get(key);
       if (item !== undefined) {
-        item.textContent = l[key];
+        item.replaceChildren(createIcon(doc, icon), l[key]);
       }
     }
-    addSourceBtn.textContent = l.addSourceAction;
-    importBtn.textContent = l.importAction;
-    skipBtn.textContent = l.skip;
-    startBtn.textContent = l.start;
+    addSourceBtn.replaceChildren(createIcon(doc, 'cloud'), l.addSourceAction);
+    importBtn.replaceChildren(createIcon(doc, 'plus'), l.importAction);
+    skipBtn.replaceChildren(l.skip, createIcon(doc, 'arrowRight'));
+    startBtn.replaceChildren(createIcon(doc, 'edit'), l.start);
   }
 
   render();

@@ -6,8 +6,34 @@
  */
 
 export interface CheatBinding {
+  group?: string;
   label: string;
   shortcut: string;
+}
+
+function searchText(raw: string): string {
+  return raw.toLowerCase()
+    .replace(/⌘|command|cmd|control/g, 'ctrl')
+    .replace(/⌥|option/g, 'alt')
+    .replace(/⇧/g, 'shift')
+    .replace(/⇥/g, 'tab')
+    .replace(/[+\s]/g, '');
+}
+
+export function groupShortcuts(
+  bindings: readonly CheatBinding[],
+  query: string,
+): Map<string, CheatBinding[]> {
+  const result = new Map<string, CheatBinding[]>();
+  const term = searchText(query);
+  for (const binding of bindings) {
+    const name = binding.group ?? '';
+    if (term && ![name, binding.label, binding.shortcut].some((value) => searchText(value).includes(term))) continue;
+    const group = result.get(name) ?? [];
+    group.push(binding);
+    result.set(name, group);
+  }
+  return result;
 }
 
 /** 渲染快捷键速查表为 <ul>。 */

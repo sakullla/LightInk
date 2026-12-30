@@ -7,25 +7,23 @@
  * row-length change reopens or closes the second column.
  */
 
-import {
-  DEFAULT_FONT_SCALE,
-  FONT_SCALE_STEPS,
-  snapFontScale,
-  type FontScaleStep,
-} from '../ui/font-scale.js';
+import { FONT_SCALE_STEPS, snapFontScale } from '../ui/font-scale.js';
 import {
   DEFAULT_READING_MEASURE_REM,
   type ReadingColumnLayoutOptions,
 } from '../ui/reading-layout.js';
 
 export const READER_TYPOGRAPHY_STORAGE_KEY = 'lightink.reader.typography';
+/** Matches --lightink-reader-body-size on both desktop and touch screens. */
+export const READER_BASE_SIZE_PX = 16;
+export const DEFAULT_READER_FONT_SCALE = 1.125;
 
 /** Existing flow body stack (`reader.css` / theme tokens). */
 export const READER_FONT_FAMILY_PRESETS = {
   body: 'var(--lightink-font-body)',
   sans: 'var(--lightink-font-ui)',
   serif:
-    '"Palatino Linotype", Palatino, "Iowan Old Style", "Songti SC", "STSong", "Noto Serif SC", Georgia, serif',
+    '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", STSong, SimSun, serif',
   mono: 'var(--lightink-font-mono)',
 } as const;
 
@@ -40,12 +38,20 @@ export const DEFAULT_READER_FONT_FAMILY = READER_FONT_FAMILY_PRESETS.body;
  */
 export const READER_QUICK_SIZE_STEPS = [0.9375, 1, 1.0625] as const;
 
-const READER_EXTRA_SIZE_STEPS = [0.9375, 1.0625] as const;
+const READER_EXTRA_SIZE_STEPS = [0.9375, 1.0625, 1.1875] as const;
+// Older settings used 0.925 for 15px. Keep accepting the value when loading
+// and give it the same stop as 0.9375 in both the slider and the stepper.
+const READER_SIZE_STEPS = [...FONT_SCALE_STEPS.filter((step) => step !== 0.925), ...READER_EXTRA_SIZE_STEPS]
+  .sort((a, b) => a - b);
+
+export function readerFontSizeLabel(step: number): string {
+  return `${Math.round(step * READER_BASE_SIZE_PX)}px`;
+}
 
 /** Quick-tier px label at the 16px reader baseline (15 / 16 / 17px). */
 export function readerQuickSizeLabelPx(step: number): string | null {
   const index = (READER_QUICK_SIZE_STEPS as readonly number[]).indexOf(step);
-  return index >= 0 ? `${Math.round(READER_QUICK_SIZE_STEPS[index]! * 16)}px` : null;
+  return index >= 0 ? readerFontSizeLabel(READER_QUICK_SIZE_STEPS[index]!) : null;
 }
 
 /**
@@ -54,7 +60,7 @@ export function readerQuickSizeLabelPx(step: number): string | null {
  */
 export function snapReaderFontScale(value: number): number {
   if (!Number.isFinite(value)) {
-    return DEFAULT_FONT_SCALE;
+    return DEFAULT_READER_FONT_SCALE;
   }
   let best: number = snapFontScale(value);
   let bestDist = Math.abs(best - value);
@@ -137,7 +143,7 @@ export interface ReaderTypography {
 
 export const DEFAULT_READER_TYPOGRAPHY: ReaderTypography = {
   fontFamily: DEFAULT_READER_FONT_FAMILY,
-  fontScaleStep: DEFAULT_FONT_SCALE,
+  fontScaleStep: DEFAULT_READER_FONT_SCALE,
   lineHeight: DEFAULT_READER_LINE_HEIGHT,
   measureRem: DEFAULT_READER_MEASURE_REM,
   paragraphSpacing: DEFAULT_READER_PARAGRAPH_SPACING,
@@ -345,30 +351,30 @@ export function readerTypographyColumnOptions(
 
 export function readerTypographyFontSizePx(
   typography: ReaderTypography,
-  basePx = 16,
+  basePx = READER_BASE_SIZE_PX,
 ): number {
-  const base = Number.isFinite(basePx) && basePx > 0 ? basePx : 16;
-  return base * normalizeReaderTypography(typography).fontScaleStep;
+  const base = Number.isFinite(basePx) && basePx > 0 ? basePx : READER_BASE_SIZE_PX;
+  return Math.round(base * normalizeReaderTypography(typography).fontScaleStep);
 }
 
-export function readerFontScaleSteps(): readonly FontScaleStep[] {
-  return FONT_SCALE_STEPS;
+export function readerFontScaleSteps(): readonly number[] {
+  return READER_SIZE_STEPS;
 }
 
 /** Next discrete reader size step; does not read or write `lightink.fontScale`. */
-export function stepReaderFontScale(current: number, direction: 1 | -1): FontScaleStep {
-  const snapped = snapFontScale(current);
-  const idx = FONT_SCALE_STEPS.indexOf(snapped);
-  const next = Math.min(FONT_SCALE_STEPS.length - 1, Math.max(0, idx + direction));
-  return FONT_SCALE_STEPS[next]!;
+export function stepReaderFontScale(current: number, direction: 1 | -1): number {
+  const snapped = snapReaderFontScale(current);
+  const idx = READER_SIZE_STEPS.findIndex((step) => readerFontSizeLabel(step) === readerFontSizeLabel(snapped));
+  const next = Math.min(READER_SIZE_STEPS.length - 1, Math.max(0, idx + direction));
+  return READER_SIZE_STEPS[next]!;
 }
 
 export function nextReaderFontScaleStep(
   current: number,
   action: 'in' | 'out' | 'reset',
-): FontScaleStep {
+): number {
   if (action === 'reset') {
-    return DEFAULT_FONT_SCALE;
+    return DEFAULT_READER_FONT_SCALE;
   }
   return stepReaderFontScale(current, action === 'in' ? 1 : -1);
 }

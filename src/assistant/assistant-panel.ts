@@ -11,6 +11,10 @@ import './assistant-panel.css';
 
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { MessageKey } from '../i18n/messages.js';
+import { createIcon } from '../ui/icons.js';
+import { hasActiveModalOverlay, isImeComposing } from '../ui/shortcuts.js';
+import { containTabKey } from '../ui/modal-focus.js';
+import { createConversationList } from './conversation-list.js';
 import { writeClipboardText } from '../ui/clipboard.js';
 import { concealSheet, revealSheet } from '../ui/touch/sheet-transition.js';
 import {
@@ -36,7 +40,6 @@ import {
   createAssistantConversation,
   deleteAssistantConversation,
   emptyAssistantHistoryStore,
-  formatAssistantConversationTime,
   parseAssistantHistoryStore,
   serializeAssistantHistoryStore,
   setAssistantConversationMessages,
@@ -172,10 +175,6 @@ const ASSISTANT_STOP_ICON =
 /** 回到底部图标（下箭头）：消息区右下角的小圆浮动钮（R7）。 */
 const ASSISTANT_JUMP_BOTTOM_ICON =
   '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3.5v9"/><path d="M3.9 8.4 8 12.5l4.1-4.1"/></svg>';
-
-/** 新建会话图标（加号）：面板头部一级入口（ADR-10 / R2）。 */
-const ASSISTANT_NEW_CONVERSATION_ICON =
-  '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 3.5v9"/><path d="M3.5 8h9"/></svg>';
 
 /** 工具调用卡图标（扳手）：sunken 卡片头部的前置图标，颜色随四态变化（§3.13）。 */
 const ASSISTANT_TOOL_ICON =
@@ -353,6 +352,7 @@ function persistableMessages(list: readonly PanelMessage[]): AssistantHistoryMes
     return {
       ...entry,
       ...(message.action !== undefined ? { action: message.action } : {}),
+      ...(message.confirmation ? { confirmation: message.confirmation } : {}),
       ...(message.contextTruncated === true ? { contextTruncated: true } : {}),
       ...(message.error !== undefined ? { error: message.error } : {}),
       ...(toolBlocks.length > 0 ? { toolBlocks } : {}),
@@ -955,6 +955,8 @@ export interface AssistantSurfaceDeps {
   unpin?: (panel: HTMLElement) => void;
   /** 触屏触摸优先：sheet 过渡与打开时的聚焦策略。 */
   touchMode?: () => boolean;
+  /** Let the host also restore its toolbar state when the assistant dismisses itself. */
+  requestClose?: () => void;
 }
 
 export interface AssistantPanelDeps {
@@ -1240,6 +1242,9 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
 
   const root = document.createElement('aside');
   root.className = 'lightink-reader-assistant-panel';
+  root.dataset.assistantSurface = deps.showQuote === false ? 'library'
+    : deps.showPermissionMode === false ? 'editor' : 'reader';
+  root.tabIndex = -1;
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-modal', 'false');
   root.setAttribute('aria-label', t('reader.assistant.title'));
@@ -1252,14 +1257,15 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
   title.textContent = t('reader.assistant.title');
   const close = document.createElement('button');
   close.type = 'button';
-  close.className = 'lightink-reader-assistant-close lightink-reader-sidebar-close';
-  close.textContent = '×';
+  close.className = 'lightink-reader-assistant-close';
+  close.append(createIcon(document, 'close'));
   close.setAttribute('aria-label', t('annotation.closeSidebar'));
   close.setAttribute('title', t('annotation.closeSidebar'));
   const historyToggle = document.createElement('button');
   historyToggle.type = 'button';
   historyToggle.className = 'lightink-reader-assistant-history-toggle';
-  historyToggle.textContent = t('reader.assistant.history');
+  historyToggle.append(createIcon(document, 'history'));
+  historyToggle.setAttribute('aria-label', t('reader.assistant.history'));
   historyToggle.setAttribute('title', t('reader.assistant.history'));
   historyToggle.setAttribute('aria-expanded', 'false');
   // 头部一级「新建会话」（ADR-10 / R2）：常驻图标按钮，语义与列表内按钮一致。
@@ -1267,11 +1273,10 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
   newConversationButton.type = 'button';
   newConversationButton.className = 'lightink-reader-assistant-new';
   newConversationButton.dataset.assistantNewConversation = 'true';
-  newConversationButton.innerHTML = ASSISTANT_NEW_CONVERSATION_ICON;
+  newConversationButton.append(createIcon(document, 'plus'));
   newConversationButton.setAttribute('aria-label', t('reader.assistant.newConversation'));
   newConversationButton.setAttribute('title', t('reader.assistant.newConversation'));
-  head.prepend(historyToggle);
-  head.append(title, newConversationButton, close);
+  head.append(title, historyToggle, newConversationButton, close);
   const permissionStorage = (): AssistantPermissionStorage | null => {
     if (deps.permissionStorage !== undefined) {
       return deps.permissionStorage;
@@ -1289,20 +1294,17 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
   /** 权限菜单的 document 级外部点击收起监听；destroy 时移除。 */
   let removeModeMenuOutsideDismiss: (() => void) | null = null;
 
-  const historyPane = document.createElement('div');
-  historyPane.className = 'lightink-reader-assistant-history';
-  historyPane.hidden = true;
-  const historyNew = document.createElement('button');
-  historyNew.type = 'button';
-  historyNew.className = 'lightink-reader-assistant-history-new';
-  historyNew.dataset.assistantHistoryNew = 'true';
-  historyNew.textContent = t('reader.assistant.historyNew');
-  const historyEmpty = document.createElement('p');
-  historyEmpty.className = 'lightink-reader-assistant-history-empty';
-  historyEmpty.textContent = t('reader.assistant.historyEmpty');
-  const historyList = document.createElement('ul');
-  historyList.className = 'lightink-reader-assistant-history-list';
-  historyPane.append(historyNew, historyEmpty, historyList);
+  const conversations = createConversationList(document, {
+    t,
+    title: (entry) => conversationListTitle(entry),
+    open: (id) => {
+      switchConversation(id);
+      focusCurrentPane();
+    },
+    remove: (id) => removeConversation(id),
+    start: () => startNewConversation(true),
+  });
+  const historyPane = conversations.element;
 
   const guide = document.createElement('div');
   guide.className = 'lightink-reader-assistant-guide';
@@ -1319,7 +1321,9 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
   settingsButton.type = 'button';
   settingsButton.className = 'lightink-reader-assistant-settings';
   settingsButton.textContent = t('reader.assistant.advancedSettings');
-  guide.append(guideHint, wizardButton, settingsButton);
+  const guideTitle = document.createElement('h2');
+  guideTitle.textContent = t('reader.assistant.setupTitle');
+  guide.append(createIcon(document, 'sparkles'), guideTitle, guideHint, wizardButton, settingsButton);
 
   const main = document.createElement('div');
   main.className = 'lightink-reader-assistant-main';
@@ -1416,7 +1420,9 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     : deps.showPermissionMode === false
       ? 'reader.assistant.welcomeDocument'
       : 'reader.assistant.welcomeChapter');
-  welcome.append(welcomeTitle, welcomeHint);
+  const welcomeIcon = createIcon(document, root.dataset.assistantSurface === 'library' ? 'library'
+    : root.dataset.assistantSurface === 'editor' ? 'edit' : 'book');
+  welcome.append(welcomeIcon, welcomeTitle, welcomeHint);
   const jumpBottom = document.createElement('button');
   jumpBottom.type = 'button';
   jumpBottom.className = 'lightink-reader-assistant-jump-bottom';
@@ -1496,16 +1502,15 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
   const composerBar = document.createElement('div');
   composerBar.className = 'lightink-reader-assistant-composer-bar';
 
-  // 权限模式选择：composer 工具栏左侧紧凑触发器 + 上弹三选项菜单（ADR-5 / R5）。
-  // 保留 role=radio/radiogroup 语义、data-assistant-mode 与 localStorage 持久化；
-  // showPermissionMode=false（编辑器）时触发器与菜单都不渲染。
+  // Browsing the menu must not change the permissions of outstanding requests.
+  let hideModeMenu = (_focus = false): boolean => false;
   if (deps.showPermissionMode === true) {
     const modeWrap = document.createElement('div');
     modeWrap.className = 'lightink-reader-assistant-mode-wrap';
     const modeTrigger = document.createElement('button');
     modeTrigger.type = 'button';
     modeTrigger.className = 'lightink-reader-assistant-mode-trigger';
-    modeTrigger.setAttribute('aria-haspopup', 'true');
+    modeTrigger.setAttribute('aria-haspopup', 'menu');
     modeTrigger.setAttribute('aria-expanded', 'false');
     modeTrigger.setAttribute('title', t('reader.assistant.permissionMode'));
     // 模式色标（§3.13）：审阅/自动 = info 蓝点，YOLO = warning 琥珀点，随 paintMode 切换。
@@ -1521,15 +1526,23 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     modeTrigger.append(modeDot, modeTriggerLabel, modeChevron);
     const modeMenu = document.createElement('div');
     modeMenu.className = 'lightink-reader-assistant-mode-menu';
-    modeMenu.setAttribute('role', 'radiogroup');
+    modeMenu.setAttribute('role', 'menu');
     modeMenu.setAttribute('aria-label', t('reader.assistant.permissionMode'));
     modeMenu.hidden = true;
     const setModeMenuOpen = (open: boolean): void => {
       modeMenu.hidden = !open;
       modeTrigger.setAttribute('aria-expanded', open ? 'true' : 'false');
       if (open) {
+        const { top } = modeTrigger.getBoundingClientRect();
+        modeMenu.style.maxHeight = Math.max(90, top - root.getBoundingClientRect().top - 12) + 'px';
         modeButtons.get(permissionMode)?.focus();
       }
+    };
+    hideModeMenu = (focus = false): boolean => {
+      if (modeMenu.hidden) return false;
+      setModeMenuOpen(false);
+      if (focus) modeTrigger.focus({ preventScroll: true });
+      return true;
     };
     const modeButtons = new Map<AssistantPermissionMode, HTMLButtonElement>();
     const paintMode = (): void => {
@@ -1546,7 +1559,7 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
       // YOLO 会未经确认直接写入：触发器整体切 warning 语气，与色标同步。
       modeTrigger.classList.toggle('is-yolo', permissionMode === 'yolo');
     };
-    const selectMode = (mode: AssistantPermissionMode, focus = false): void => {
+    const selectMode = (mode: AssistantPermissionMode): void => {
       if (permissionMode !== mode) {
         permissionMode = mode;
         saveAssistantPermissionMode(permissionStorage(), mode);
@@ -1555,22 +1568,22 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
         }
       }
       paintMode();
-      if (focus) {
-        modeButtons.get(mode)?.focus();
-      }
     };
     for (const mode of ASSISTANT_PERMISSION_MODES) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'lightink-reader-assistant-mode-option';
       button.dataset.assistantMode = mode;
-      button.setAttribute('role', 'radio');
-      button.textContent = t(permissionModeLabel(mode));
+      button.setAttribute('role', 'menuitemradio');
+      const hint = document.createElement('small');
+      hint.textContent = t(mode === 'review' ? 'reader.assistant.reviewHint'
+        : mode === 'auto' ? 'reader.assistant.autoHint' : 'reader.assistant.yoloHint');
+      button.append(t(permissionModeLabel(mode)), hint);
       button.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
         selectMode(mode);
-        setModeMenuOpen(false);
+        hideModeMenu(true);
       });
       modeButtons.set(mode, button);
       modeMenu.appendChild(button);
@@ -1581,10 +1594,18 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
       setModeMenuOpen(modeMenu.hidden);
     });
     // ARIA radiogroup 键盘契约:方向键在选项间移动并选中(环绕),Home/End 跳首尾。
+    modeTrigger.addEventListener('keydown', (event) => {
+      if (isImeComposing(event) || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setModeMenuOpen(true);
+    });
     modeMenu.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') {
-        setModeMenuOpen(false);
-        modeTrigger.focus();
+      if (isImeComposing(event)) return;
+      if (event.key === 'Escape' || event.key === 'Tab') {
+        if (event.key === 'Escape') event.preventDefault();
+        event.stopPropagation();
+        hideModeMenu(true);
         return;
       }
       const modes = ASSISTANT_PERMISSION_MODES;
@@ -1607,7 +1628,7 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
       }
       event.preventDefault();
       event.stopPropagation();
-      selectMode(modes[next]!, true);
+      modeButtons.get(modes[next]!)?.focus();
     });
     // 点击菜单外即收起:挂在 document 捕获阶段——面板 root 的 pointerdown
     // stopPropagation 只挡冒泡,捕获监听照样收到面板内外的按下;destroy 时移除。
@@ -1623,8 +1644,10 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     };
     if (typeof document !== 'undefined') {
       document.addEventListener('pointerdown', onDocumentPointerDown, true);
+      document.addEventListener('focusin', onDocumentPointerDown, true);
       removeModeMenuOutsideDismiss = () => {
         document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+        document.removeEventListener('focusin', onDocumentPointerDown, true);
         removeModeMenuOutsideDismiss = null;
       };
     }
@@ -1790,7 +1813,7 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
 
   const resizeInput = (): void => {
     input.style.height = 'auto';
-    input.style.height = `${input.scrollHeight}px`;
+    if (input.scrollHeight > 0) input.style.height = `${input.scrollHeight}px`;
   };
 
   /** 焦点回到 composer 输入区（header 新建会话等显式操作后调用）。 */
@@ -1990,7 +2013,8 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
       button.type = 'button';
       button.className = `lightink-reader-assistant-${kind}`;
       button.dataset.assistantActionKind = kind;
-      button.textContent = label;
+      const icon = kind === 'copy' ? 'copy' : kind === 'continue' ? 'arrowRight' : 'refresh';
+      button.append(createIcon(document, icon), label);
       button.setAttribute('aria-label', label);
       // 复制不改变会话，编辑期间保可用（草稿已受保护）；其余操作与编辑互斥。
       button.disabled = streaming || (sessionChanging && editingIndex !== null);
@@ -2065,8 +2089,12 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     button.type = 'button';
     button.className = 'lightink-reader-assistant-edit';
     button.dataset.assistantActionKind = 'edit';
-    button.textContent = t('reader.assistant.edit');
-    button.setAttribute('aria-label', t('reader.assistant.edit'));
+    const label = document.createElement('span');
+    label.className = 'lightink-sr-only';
+    label.textContent = t('reader.assistant.edit');
+    button.append(createIcon(document, 'edit'), label);
+    button.title = label.textContent;
+    button.setAttribute('aria-label', label.textContent);
     // 确认批次在途（pendingBusy）与编辑态同为会话级互斥：确认完成后会续跑
     // runStream，不能让此时新输入的草稿被静默清掉。
     button.disabled = streaming || editingIndex !== null || pendingBusy;
@@ -2089,6 +2117,18 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     }
     if (message.action !== undefined) {
       bubble.dataset.action = message.action;
+    }
+    if (message.role === 'user' && message.confirmation) {
+      // Preserve the full continuation for the model, but keep operational
+      // instructions out of the user's speech and edit controls.
+      const { detail, failed } = message.confirmation;
+      bubble.className = 'lightink-reader-assistant-message is-receipt';
+      bubble.classList.toggle('is-error', failed);
+      bubble.dataset.role = 'confirmation';
+      bubble.setAttribute('role', 'status');
+      bubble.append(createIcon(document, failed ? 'info' : 'check'),
+        t(failed ? 'reader.assistant.receiptFailed' : 'reader.assistant.receiptSuccess', { detail }));
+      return bubble;
     }
     if (message.role === 'user') {
       const split = splitQuotedUserContent(message.content);
@@ -2120,7 +2160,7 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
           editDraft = editor.value;
         });
         editor.addEventListener('keydown', (event) => {
-          if (event.isComposing) {
+          if (isImeComposing(event)) {
             return;
           }
           if (event.key === 'Enter' && !event.shiftKey) {
@@ -2240,7 +2280,8 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
       saveButton.className = 'lightink-reader-assistant-save';
       const saved = savedAnswers.has(message.createdAt);
       saveButton.disabled = saved;
-      saveButton.textContent = saved ? t('reader.assistant.saved') : t('reader.assistant.saveAnnotation');
+      saveButton.append(createIcon(document, saved ? 'check' : 'bookmark'),
+        saved ? t('reader.assistant.saved') : t('reader.assistant.saveAnnotation'));
       saveButton.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -2249,10 +2290,10 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
         }
         savedAnswers.add(message.createdAt);
         saveButton.disabled = true;
-        saveButton.textContent = t('reader.assistant.saved');
+        saveButton.replaceChildren(createIcon(document, 'check'), t('reader.assistant.saved'));
         deps.saveAnnotation(message.content.trim());
       });
-      bubble.appendChild(saveButton);
+      (actions ?? bubble).appendChild(saveButton);
     }
     return bubble;
   };
@@ -2284,12 +2325,17 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
 
   const renderMessages = (): void => {
     streamingText = null;
+    root.classList.toggle('is-empty', messages.length === 0);
     if (messages.length === 0) {
+      welcome.append(actions);
       messagesHost.replaceChildren(welcome);
-      scrollMessagesBottom(true);
+      messagesHost.scrollTop = 0;
+      stickToBottom = true;
+      jumpBottom.hidden = true;
       return;
     }
     // 编辑草稿与光标由面板状态承接：整表重建前先抄回，重建后回填并恢复焦点。
+    if (actions.parentElement !== main) main.insertBefore(actions, contextBar);
     let editSelection: { start: number; end: number } | null = null;
     if (editingIndex !== null) {
       const current = messagesHost.querySelector<HTMLTextAreaElement>(
@@ -2452,9 +2498,10 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
       checkbox.className = 'lightink-reader-assistant-pending-check';
       checkbox.dataset.assistantPendingCheck = entry.item.id;
       checkbox.checked = entry.included;
-      checkbox.setAttribute('aria-label', t('reader.assistant.pendingInclude'));
+      checkbox.setAttribute('aria-label', t('reader.assistant.pendingInclude') + ' · ' + entry.item.summary);
       checkbox.addEventListener('change', () => {
         entry.included = checkbox.checked;
+        updatePendingControls();
       });
       const summary = document.createElement('span');
       summary.className = 'lightink-reader-assistant-pending-summary';
@@ -2484,17 +2531,27 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     return item;
   };
 
+  const updatePendingControls = (): void => {
+    const waiting = pendingQueue.filter((entry) => entry.status === 'pending');
+    const selected = waiting.filter((entry) => entry.included).length;
+    const all = selected === waiting.length;
+    const locked = pendingBusy || editingIndex !== null;
+    pendingTitle.textContent = all
+      ? t('reader.assistant.pendingCount', { n: String(waiting.length) })
+      : t('reader.assistant.pendingSelection', { n: String(selected), rest: String(waiting.length - selected) });
+    confirmAllButton.textContent = t(waiting.length === 1 ? 'reader.assistant.pendingConfirm'
+      : all ? 'reader.assistant.pendingConfirmAll' : 'reader.assistant.pendingConfirmSelected');
+    rejectAllButton.textContent = t(waiting.length === 1 ? 'reader.assistant.pendingReject' : 'reader.assistant.pendingRejectAll');
+    confirmAllButton.disabled = locked || selected === 0;
+    rejectAllButton.disabled = locked || waiting.length === 0;
+  };
+
   const renderPendingConfirmations = (): void => {
     const wasHidden = pendingSection.hidden;
-    const waiting = pendingQueue.filter((entry) => entry.status === 'pending').length;
-    pendingTitle.textContent = t('reader.assistant.pendingCount', { n: String(waiting) });
     pendingSection.hidden = pendingQueue.length === 0;
     pendingList.replaceChildren(...pendingQueue.map((entry) => renderPendingItem(entry)));
-    // 编辑态与身份切换一样是会话级互斥：编辑期间不允许确认/拒绝待确认写入。
-    const locked = pendingBusy || editingIndex !== null;
-    confirmAllButton.disabled = locked || waiting === 0;
-    rejectAllButton.disabled = locked || waiting === 0;
-    // 卡片在消息流内新出现时滚到它，避免被流出的正文顶出视口。
+    updatePendingControls();
+
     if (wasHidden && !pendingSection.hidden) {
       scrollMessagesBottom(true);
     }
@@ -2600,6 +2657,7 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     const now = Date.now();
     messages.push({
       role: 'user',
+      confirmation: { failed, detail: clipStoredText(detail, 600) },
       content: t(
         failed ? 'reader.assistant.confirmFailedContinue' : 'reader.assistant.confirmedContinue',
         { detail },
@@ -2844,11 +2902,6 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     renderPendingConfirmations();
   };
 
-  const historyLocale = (): string =>
-    typeof document !== 'undefined' && document.documentElement.lang.trim() !== ''
-      ? document.documentElement.lang
-      : 'zh-CN';
-
   const conversationListTitle = (conversation: AssistantConversation): string => {
     const derived = assistantConversationTitle(conversation.messages);
     if (derived !== '') {
@@ -2878,65 +2931,17 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     historyPane.hidden = !open;
     root.classList.toggle('is-history', open);
     historyToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    historyToggle.textContent = open
-      ? t('reader.assistant.historyBack')
-      : t('reader.assistant.history');
-    historyToggle.setAttribute(
-      'title',
-      open ? t('reader.assistant.historyBack') : t('reader.assistant.history'),
-    );
-    title.textContent = open ? t('reader.assistant.history') : t('reader.assistant.title');
-    if (open) {
-      renderHistoryList();
-    }
+    const label = t(open ? 'reader.assistant.historyBack' : 'reader.assistant.history');
+    historyToggle.replaceChildren(createIcon(document, open ? 'arrowLeft' : 'history'));
+    historyToggle.setAttribute('title', label);
+    historyToggle.setAttribute('aria-label', label);
+    title.textContent = t(open ? 'reader.assistant.history' : 'reader.assistant.title');
+    conversations.reset();
+    if (open) renderHistoryList();
   };
 
   const renderHistoryList = (): void => {
-    const conversations = listedConversations();
-    historyEmpty.hidden = conversations.length > 0;
-    historyList.replaceChildren();
-    for (const conversation of conversations) {
-      const item = document.createElement('li');
-      item.className = 'lightink-reader-assistant-history-item';
-      item.dataset.assistantHistoryId = conversation.id;
-      if (conversation.id === store.activeId) {
-        item.classList.add('is-active');
-      }
-      const openButton = document.createElement('button');
-      openButton.type = 'button';
-      openButton.className = 'lightink-reader-assistant-history-open';
-      const name = document.createElement('span');
-      name.className = 'lightink-reader-assistant-history-title';
-      name.textContent = conversationListTitle(conversation);
-      const meta = document.createElement('time');
-      meta.className = 'lightink-reader-assistant-history-time';
-      meta.dateTime = new Date(conversation.updatedAt).toISOString();
-      meta.textContent = formatAssistantConversationTime(
-        conversation.updatedAt,
-        Date.now(),
-        historyLocale(),
-      );
-      openButton.append(name, meta);
-      openButton.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        switchConversation(conversation.id);
-      });
-      const deleteButton = document.createElement('button');
-      deleteButton.type = 'button';
-      deleteButton.className = 'lightink-reader-assistant-history-delete';
-      deleteButton.dataset.assistantHistoryDelete = conversation.id;
-      deleteButton.textContent = '×';
-      deleteButton.setAttribute('aria-label', t('reader.assistant.historyDelete'));
-      deleteButton.setAttribute('title', t('reader.assistant.historyDelete'));
-      deleteButton.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        removeConversation(conversation.id);
-      });
-      item.append(openButton, deleteButton);
-      historyList.appendChild(item);
-    }
+    conversations.update(listedConversations(), store.activeId);
   };
 
   const renderQuoteChip = (): void => {
@@ -3097,6 +3102,9 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
   };
 
   const applyConfiguredView = (): void => {
+    const shouldFocus = !root.hidden && (document.activeElement === root ||
+      (aiConfigured && guide.contains(document.activeElement)) ||
+      (!aiConfigured && main.contains(document.activeElement)));
     guide.hidden = aiConfigured;
     main.hidden = !aiConfigured;
     historyToggle.hidden = !aiConfigured;
@@ -3106,9 +3114,13 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     }
     syncComposer();
     syncContextBar();
+    if (!root.hidden) resizeInput();
+    if (shouldFocus) focusCurrentPane();
   };
 
+  let configEpoch = 0;
   const refreshConfig = async (): Promise<void> => {
+    const epoch = ++configEpoch;
     const fetchConfig = deps.fetchConfig ?? invokeAiTranslateConfig;
     let next: AiTranslateConfig;
     try {
@@ -3116,9 +3128,7 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     } catch {
       next = { configured: false, missing: [] };
     }
-    if (disposed.value) {
-      return;
-    }
+    if (disposed.value || epoch !== configEpoch) return;
     aiConfigured = next.configured;
     aiMissing = next.missing;
     applyConfiguredView();
@@ -3864,7 +3874,7 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     }
   });
   input.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) {
+    if (event.key !== 'Enter' || event.shiftKey || isImeComposing(event)) {
       return;
     }
     event.preventDefault();
@@ -3994,17 +4004,13 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
   close.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
-    closePanel();
+    dismissPanel();
   });
   historyToggle.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
     setHistoryOpen(historyPane.hidden);
-  });
-  historyNew.addEventListener('click', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    startNewConversation();
+    focusCurrentPane();
   });
   newConversationButton.addEventListener('click', (event) => {
     event.preventDefault();
@@ -4019,6 +4025,7 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
   settingsButton.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
+    closePanel();
     deps.openSettings();
   });
 
@@ -4075,7 +4082,80 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     pinPanel();
   };
 
+  let returnTo: HTMLElement | null = null;
+  let observer: ResizeObserver | null = null;
+  const focusCurrentPane = (): void => {
+    if (root.hidden || disposed.value || hasActiveModalOverlay()) return;
+    if (surfaceTouchMode()) root.focus({ preventScroll: true });
+    else if (!aiConfigured) wizardButton.focus({ preventScroll: true });
+    else if (!historyPane.hidden) conversations.focus();
+    else if (editingIndex === null) focusComposerInput();
+  };
+
+  const dismissPanel = (): void => {
+    if (surface.requestClose) surface.requestClose();
+    else closePanel();
+  };
+
+  const onPanelKey = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented || root.hidden || isImeComposing(event)) return;
+    const inside = event.target instanceof Node && root.contains(event.target);
+    if (!inside && event.target !== document && event.target !== document.body) return;
+    if (hasActiveModalOverlay()) return;
+    if (event.key === 'Tab' && (surfaceTouchMode() || window.innerWidth <= 640)) {
+      containTabKey(event, root);
+    }
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (hideModeMenu(true)) return;
+    if (!historyPane.hidden) {
+      if (conversations.dismissStep()) return;
+      setHistoryOpen(false);
+      focusCurrentPane();
+    } else if (editingIndex !== null) {
+      cancelEditAt(editingIndex);
+    } else {
+      dismissPanel();
+    }
+  };
+
+  const watchNavigation = (): void => {
+    window.addEventListener('keydown', onPanelKey, true);
+    if (typeof ResizeObserver === 'undefined' || observer) return;
+    observer = new ResizeObserver(() => {
+      if (root.hidden || disposed.value) return;
+      if (!surfaceTouchMode()) pinPanel();
+      resizeInput();
+      if (messages.length > 0 && stickToBottom) scrollMessagesBottom();
+    });
+    observer.observe(deps.host());
+    observer.observe(root);
+  };
+  const releaseNavigation = (): void => {
+    window.removeEventListener('keydown', onPanelKey, true);
+    observer?.disconnect();
+    observer = null;
+    if ((root.contains(document.activeElement) || document.activeElement === document.body)
+      && returnTo?.isConnected && !hasActiveModalOverlay()) {
+      const trigger = returnTo;
+      trigger.focus({ preventScroll: true });
+      // Releasing the reserved width can bring a toolbar action out of overflow.
+      window.requestAnimationFrame?.(() => {
+        if (root.hidden && (document.activeElement === document.body || root.contains(document.activeElement))
+            && !hasActiveModalOverlay()) {
+          trigger.focus({ preventScroll: true });
+        }
+      });
+    }
+    returnTo = null;
+  };
+
   const openPanel = (): void => {
+    if (root.hidden || !root.hasAttribute('data-open')) {
+      returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setHistoryOpen(false);
+    }
     root.hidden = false;
     positionPanel();
     watchTheme();
@@ -4087,21 +4167,17 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     renderPendingConfirmations();
     resizeInput();
     revealSheet(root);
-    if (!surfaceTouchMode()) {
-      try {
-        input.focus({ preventScroll: true });
-      } catch {
-        input.focus();
-      }
-    }
+    watchNavigation();
+    focusCurrentPane();
   };
 
   const closePanel = (): void => {
-    historyPane.hidden = true;
-    historyToggle.setAttribute('aria-expanded', 'false');
+    setHistoryOpen(false);
+    hideModeMenu();
+    themeObserver?.disconnect();
+    themeObserver = null;
     if (surfaceTouchMode()) {
-      themeObserver?.disconnect();
-      themeObserver = null;
+      releaseNavigation();
       concealSheet(root, () => {
         root.hidden = true;
         unpinPanel();
@@ -4110,9 +4186,9 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     }
     delete root.dataset.open;
     root.hidden = true;
-    themeObserver?.disconnect();
-    themeObserver = null;
     unpinPanel();
+    // Docking can move the reader trigger into More. Restore the full bar first.
+    releaseNavigation();
   };
 
   void refreshConfig();
@@ -4132,6 +4208,7 @@ export function createAssistantPanel(deps: AssistantPanelDeps): AssistantPanel {
     },
     destroy() {
       disposed.value = true;
+      releaseNavigation();
       streaming = false;
       streamingIndex = null;
       stopRequested = true;

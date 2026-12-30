@@ -572,10 +572,7 @@ describe('chrome-shell radius token consumers', () => {
       /\.lightink-library button,\s*\.lightink-library input,\s*\.lightink-library select\s*\{[^}]*border-radius:\s*var\(--lightink-radius-control\)/,
     );
     expect(libraryCss).toMatch(
-      /\.lightink-library-group-modal \.lightink-modal-dialog\s*\{[^}]*border-radius:\s*var\(--lightink-radius-dialog\)/,
-    );
-    expect(libraryCss).toMatch(
-      /\.lightink-library-source-modal \.lightink-modal-dialog\s*\{[^}]*border-radius:\s*var\(--lightink-radius-dialog\)/,
+      /:is\(\.lightink-library-group-modal, \.lightink-library-source-modal\) \.lightink-modal-dialog\s*\{[^}]*border-radius:\s*var\(--lightink-radius-dialog\)/,
     );
     expect(libraryCss).toMatch(
       /\.lightink-library-cache-limit-modal \.lightink-modal-dialog\s*\{[^}]*border-radius:\s*var\(--lightink-radius-dialog\)/,
@@ -586,8 +583,9 @@ describe('chrome-shell radius token consumers', () => {
     expect(assistantCss).toMatch(
       /\.lightink-reader-assistant-panel\s*\{[^}]*border-radius:\s*var\(--lightink-radius-dialog\)/,
     );
+    // The notebook is docked against the reading pane, with a single divider.
     expect(annotationCss).toMatch(
-      /\.lightink-reader-sidebar\s*\{[^}]*border-radius:\s*var\(--lightink-radius-panel\)/,
+      /\.lightink-reader-sidebar\s*\{[^}]*border-left:\s*1px solid var\(--lightink-border\)[^}]*border-radius:\s*0;/,
     );
     expect(lookupCss).toMatch(
       /\.lightink-reader-lookup-panel\s*\{[^}]*border-radius:\s*var\(--lightink-radius-panel\)/,

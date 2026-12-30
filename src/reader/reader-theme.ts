@@ -24,6 +24,9 @@ export interface ReaderThemeTokens {
   /** 标题/强调（比 ink 更进一步；查词词条等浮层强调用）。 */
   readonly inkStrong: string;
   readonly muted: string;
+  readonly accent: string;
+  readonly accentInk: string;
+  readonly accentContrast: string;
   readonly border: string;
   /** 荧光笔底色（纸主题分档：浅纸偏亮黄、深纸压暗）。 */
   readonly highlight: string;
@@ -41,7 +44,10 @@ export const READER_THEMES: readonly ReaderThemeTokens[] = [
     sunken: '#F4F2EC',
     ink: '#1F1D1A',
     inkStrong: '#12110F',
-    muted: '#7B756C',
+    muted: '#626D68',
+    accent: '#23695B',
+    accentInk: '#1B574B',
+    accentContrast: '#FFFFFF',
     border: 'rgba(28, 25, 23, 0.09)',
     highlight: '#e8d28a',
     highlightInk: '#5f521c',
@@ -49,12 +55,15 @@ export const READER_THEMES: readonly ReaderThemeTokens[] = [
   },
   {
     id: 'sepia',
-    page: '#F7F1E5',
-    elevated: '#FCF8F0',
-    sunken: '#EFE7D6',
-    ink: '#3A2E20',
+    page: '#F8F4EA',
+    elevated: '#FFFDF7',
+    sunken: '#F1EBDC',
+    ink: '#39332A',
     inkStrong: '#241B11',
-    muted: '#82715C',
+    muted: '#706453',
+    accent: '#88522C',
+    accentInk: '#69401F',
+    accentContrast: '#FFFFFF',
     border: 'rgba(58, 46, 32, 0.11)',
     highlight: '#e3c96e',
     highlightInk: '#574f1f',
@@ -67,7 +76,10 @@ export const READER_THEMES: readonly ReaderThemeTokens[] = [
     sunken: '#17181B',
     ink: '#DCD9D2',
     inkStrong: '#F0EEEA',
-    muted: '#8E8B84',
+    muted: '#ACA9A2',
+    accent: '#E7B179',
+    accentInk: '#F2C497',
+    accentContrast: '#2A2016',
     border: 'rgba(255, 255, 255, 0.09)',
     highlight: '#8a7430',
     highlightInk: '#f0e2ac',
@@ -80,7 +92,10 @@ export const READER_THEMES: readonly ReaderThemeTokens[] = [
     sunken: '#0D0F14',
     ink: '#D5DBE6',
     inkStrong: '#EDF1F8',
-    muted: '#7E8799',
+    muted: '#A0ADBF',
+    accent: '#93C8DB',
+    accentInk: '#B1DAE9',
+    accentContrast: '#10242D',
     border: 'rgba(255, 255, 255, 0.08)',
     highlight: '#7d7440',
     highlightInk: '#eadfa9',
@@ -179,14 +194,7 @@ export function saveReaderTheme(
   return next;
 }
 
-/**
- * Inline custom properties `applyReaderTheme` writes onto a theme root.
- *
- * 名单纪律（ui-redesign-2026-10 §2.3 修订版）：只有被纸主题**内联覆盖**的
- * 主题级令牌才进这份名单——highlight/-ink/sunken/fg-strong 四个本可继承
- * 应用主题，但纸色分档必须改写它们（暗纸压暗、浅纸偏亮黄），因此随纸
- * 主题内联提供并在此登记，`resetReaderTheme` 借同一份名单对称清除。
- */
+/** Shared by the reader, its portaled panels and cleanup on tab changes. */
 export const READER_THEME_INLINE_VARS = [
   '--lightink-bg',
   '--lightink-bg-elevated',
@@ -195,6 +203,13 @@ export const READER_THEME_INLINE_VARS = [
   '--lightink-fg-strong',
   '--lightink-muted',
   '--lightink-border',
+  '--lightink-border-strong',
+  '--lightink-accent',
+  '--lightink-accent-ink',
+  '--lightink-accent-contrast',
+  '--lightink-accent-soft',
+  '--lightink-focus-ring',
+  '--lightink-selection',
   '--lightink-highlight',
   '--lightink-highlight-ink',
 ] as const;
@@ -213,6 +228,13 @@ export function applyReaderTheme(root: ReaderThemeRoot, theme: ReaderThemeId): R
   root.style.setProperty('--lightink-fg-strong', tokens.inkStrong);
   root.style.setProperty('--lightink-muted', tokens.muted);
   root.style.setProperty('--lightink-border', tokens.border);
+  root.style.setProperty('--lightink-border-strong', 'color-mix(in srgb, var(--lightink-fg) 24%, transparent)');
+  root.style.setProperty('--lightink-accent', tokens.accent);
+  root.style.setProperty('--lightink-accent-ink', tokens.accentInk);
+  root.style.setProperty('--lightink-accent-contrast', tokens.accentContrast);
+  root.style.setProperty('--lightink-accent-soft', 'color-mix(in srgb, var(--lightink-accent) 12%, transparent)');
+  root.style.setProperty('--lightink-focus-ring', 'color-mix(in srgb, var(--lightink-accent) 64%, transparent)');
+  root.style.setProperty('--lightink-selection', 'color-mix(in srgb, var(--lightink-accent) 26%, transparent)');
   root.style.setProperty('--lightink-highlight', tokens.highlight);
   root.style.setProperty('--lightink-highlight-ink', tokens.highlightInk);
   root.style.colorScheme = tokens.colorScheme;

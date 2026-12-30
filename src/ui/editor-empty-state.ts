@@ -5,6 +5,7 @@
  * workspace, preventing a dead blank canvas after closing the last tab (`Ctrl+W`).
  */
 
+import { createIcon } from './icons.js';
 import { abbreviatePath, pathBaseName, pathDirName } from './app-shell.js';
 
 export interface EditorEmptyStateLabels {
@@ -49,11 +50,14 @@ export function createEditorEmptyState(
   const root = doc.createElement('div');
   root.className = 'lightink-editor-empty';
   root.hidden = true;
+  root.setAttribute('role', 'region');
+  root.setAttribute('aria-labelledby', 'lightink-editor-start');
 
   const card = doc.createElement('div');
   card.className = 'lightink-editor-empty__card';
 
   const titleEl = doc.createElement('h2');
+  titleEl.id = 'lightink-editor-start';
   titleEl.className = 'lightink-editor-empty__title';
 
   const hintEl = doc.createElement('p');
@@ -68,7 +72,7 @@ export function createEditorEmptyState(
   const newLabel = doc.createElement('span');
   const newKbd = doc.createElement('kbd');
   newKbd.className = 'lightink-editor-empty__kbd';
-  newBtn.append(newLabel, newKbd);
+  newBtn.append(createIcon(doc, 'plus'), newLabel, newKbd);
   newBtn.addEventListener('click', () => deps.onNew());
 
   const openBtn = doc.createElement('button');
@@ -77,7 +81,7 @@ export function createEditorEmptyState(
   const openLabel = doc.createElement('span');
   const openKbd = doc.createElement('kbd');
   openKbd.className = 'lightink-editor-empty__kbd';
-  openBtn.append(openLabel, openKbd);
+  openBtn.append(createIcon(doc, 'folder'), openLabel, openKbd);
   openBtn.addEventListener('click', () => deps.onOpen());
 
   actionsRow.append(newBtn, openBtn);
@@ -86,7 +90,7 @@ export function createEditorEmptyState(
   recentsSection.className = 'lightink-editor-empty__recents';
   recentsSection.hidden = true;
 
-  const recentsTitle = doc.createElement('div');
+  const recentsTitle = doc.createElement('h3');
   recentsTitle.className = 'lightink-editor-empty__recents-title';
 
   const recentsList = doc.createElement('div');
@@ -104,8 +108,10 @@ export function createEditorEmptyState(
     hintEl.textContent = L.hint;
     newLabel.textContent = L.newDoc;
     newKbd.textContent = L.newShortcut;
+    newBtn.title = `${L.newDoc} · ${L.newShortcut}`;
     openLabel.textContent = L.openDoc;
     openKbd.textContent = L.openShortcut;
+    openBtn.title = `${L.openDoc} · ${L.openShortcut}`;
     recentsTitle.textContent = L.recentHeading;
   }
 
@@ -131,7 +137,7 @@ export function createEditorEmptyState(
             const name = doc.createElement('span');
             name.className = 'lightink-editor-empty__recent-name';
             name.textContent = pathBaseName(path);
-            item.appendChild(name);
+            item.append(createIcon(doc, 'document'), name);
             const dir = pathDirName(path);
             if (dir !== '') {
               const dirSpan = doc.createElement('span');
@@ -164,6 +170,9 @@ export function createEditorEmptyState(
       root.hidden = false;
       if (root.parentElement !== host) {
         host.appendChild(root);
+        if (doc.activeElement === doc.body && root.getClientRects().length > 0) {
+          newBtn.focus({ preventScroll: true });
+        }
       }
       loadRecents();
     },

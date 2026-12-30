@@ -133,6 +133,10 @@ body {
   font: inherit;
   line-height: var(--lightink-reader-line-height, 1.8);
   -webkit-touch-callout: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  line-break: strict;
+  overflow-wrap: anywhere;
 }
 /* R5 受控覆盖出版商正文样式：p/li/dd/blockquote 稳定响应用户的字号、行距、
    段间距、首行缩进与对齐偏好，同时显式保护标题、代码、表格与插图结构。 */
@@ -149,6 +153,8 @@ body p {
   margin-bottom: var(--lightink-reader-paragraph-spacing, 0.65em) !important;
   text-align: var(--lightink-reader-text-align, left) !important;
   text-indent: var(--lightink-reader-text-indent, 0) !important;
+  orphans: 2;
+  widows: 2;
 }
 body li,
 body dd {
@@ -169,14 +175,16 @@ figcaption {
   text-align: center !important;
 }
 h1, h2, h3, h4, h5, h6 {
-  font-weight: 600;
-  line-height: 1.35;
-  text-align: center;
+  font-weight: 650;
+  line-height: 1.45;
+  text-align: start;
   text-indent: 0 !important;
+  text-wrap: balance;
+  break-after: avoid;
 }
-h1 { font-size: 1.18em; margin: 1.8em 0 1em; }
-h2 { font-size: 1.06em; margin: 1.6em 0 0.85em; }
-h3 { font-size: 1em; margin: 1.4em 0 0.7em; }
+h1 { font-size: 1.5em; margin: 1.5em 0 1em; }
+h2 { font-size: 1.3em; margin: 1.5em 0 0.85em; }
+h3 { font-size: 1.12em; margin: 1.4em 0 0.7em; }
 pre, code, kbd, samp {
   font-family: var(--lightink-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace) !important;
   text-indent: 0 !important;
@@ -225,6 +233,38 @@ html[data-reading-layout='scroll'] body::-webkit-scrollbar {
 }
 html[data-reading-layout='scroll'] [data-reader-split-heading] {
   display: none !important;
+}
+/* Style the original block in place. Its text offsets are used for selection and annotations. */
+html[data-reading-layout='paginated'] [data-reader-split-heading] {
+  font-family: var(--lightink-reader-font-family, inherit) !important;
+  font-size: clamp(1.2em, 1.55em, 38px) !important;
+  font-weight: 650 !important;
+  line-height: 1.4 !important;
+  text-align: start !important;
+  text-indent: 0 !important;
+  text-wrap: balance;
+  margin: 0 0 min(1.15em, 5vh) !important;
+  padding: min(1.6em, 7vh) 0 0 !important;
+  break-after: avoid;
+  break-inside: avoid;
+}
+html[data-reading-layout='paginated'] [data-reader-split-heading]::before {
+  content: '';
+  display: block;
+  width: 1.25em;
+  height: 2px;
+  border-radius: 2px;
+  margin-bottom: 0.65em;
+  background: var(--lightink-accent, currentColor);
+}
+@media (max-height: 380px) {
+  html[data-reading-layout='paginated'] [data-reader-split-heading] {
+    padding-top: 0 !important;
+    margin-bottom: 0.6em !important;
+  }
+  html[data-reading-layout='paginated'] [data-reader-split-heading]::before {
+    display: none;
+  }
 }
 html[data-reading-layout='paginated'] {
   box-sizing: border-box;
@@ -366,6 +406,14 @@ mark.lightink-reader-highlight[data-annotation-kind='note']::after {
   font-size: 0.7em;
   margin-left: 0.15em;
   opacity: 0.8;
+}
+/* Native inactive selections otherwise become dark text on grey when the
+   assistant or the note field takes focus outside the chapter frame. */
+@media (forced-colors: none) {
+  ::selection {
+    color: var(--lightink-fg);
+    background-color: color-mix(in srgb, var(--lightink-accent, #88522c) 26%, var(--lightink-bg));
+  }
 }
 /* 搜索命中随主题：--lightink-selection/--lightink-accent 由 applyFlowTypography
    从宿主透传（iframe 是独立文档，变量不会继承），与宿主滚动区/PDF 文本层命中色
@@ -1116,7 +1164,6 @@ export function applyFlowTypography(
   const ink = computed.color || computed.getPropertyValue('--lightink-fg').trim() || 'inherit';
   const selection = computed.getPropertyValue('--lightink-selection').trim();
   const accent = computed.getPropertyValue('--lightink-accent').trim();
-  const monoFont = computed.getPropertyValue('--lightink-font-mono').trim();
   applyReaderTypography(frameDocument.documentElement, typography);
   frameDocument.documentElement.style.setProperty('--lightink-bg', paper);
   frameDocument.documentElement.style.setProperty('--lightink-fg', ink);
@@ -1126,8 +1173,11 @@ export function applyFlowTypography(
   if (accent !== '') {
     frameDocument.documentElement.style.setProperty('--lightink-accent', accent);
   }
-  if (monoFont !== '') {
-    frameDocument.documentElement.style.setProperty('--lightink-font-mono', monoFont);
+  // Custom properties stop at the document boundary, including the body and sans presets.
+  for (const token of ['--lightink-font-body', '--lightink-font-ui', '--lightink-font-mono']) {
+    const value = computed.getPropertyValue(token).trim();
+    if (value) frameDocument.documentElement.style.setProperty(token, value);
+    else frameDocument.documentElement.style.removeProperty(token);
   }
   frameDocument.documentElement.style.background = paper;
   frameDocument.documentElement.style.color = ink;
@@ -1135,7 +1185,8 @@ export function applyFlowTypography(
   frameDocument.body.style.color = ink;
   frameDocument.body.style.background = paper;
   frameDocument.body.style.fontFamily = resolveReaderFontFamily(typography.fontFamily);
-  frameDocument.body.style.fontSize = `calc(${computed.fontSize} * ${typography.fontScaleStep})`;
+  frameDocument.body.style.fontSize =
+    readerTypographyFontSizePx(typography, Number.parseFloat(computed.fontSize)) + 'px';
   frameDocument.body.style.lineHeight = String(typography.lineHeight);
   if (hostHasTouchFlags(root)) {
     frameDocument.body.style.setProperty('-webkit-touch-callout', 'none');

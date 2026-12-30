@@ -26,6 +26,8 @@ import {
   type HighlightLanguage,
 } from './code-languages.js';
 import { writeClipboardText } from '../../ui/clipboard.js';
+import { isImeComposing } from '../../ui/shortcuts.js';
+import { createIcon } from '../../ui/icons.js';
 
 export { ensureHighlightLanguage, isHighlightLanguageLoaded } from './code-languages.js';
 
@@ -258,9 +260,12 @@ export let LANG_FILTER_PLACEHOLDER = 'Filter languages…';
 export let LANG_EMPTY_FILTER_LABEL = 'No matching language';
 export let MERMAID_LANGUAGE_LABEL = 'Flowchart';
 export let MATH_LANGUAGE_LABEL = 'Formula';
+let languageLabel = 'Code language';
+let nextPickerId = 0;
 const COPY_FEEDBACK_MS = 1500;
 
 export interface CodeChromeLabels {
+  language?: string;
   copy?: string;
   copied?: string;
   plain?: string;
@@ -272,6 +277,7 @@ export interface CodeChromeLabels {
 
 /** Apply localized chrome labels for code blocks (copy / language picker). */
 export function setCodeChromeLabels(labels: CodeChromeLabels): void {
+  if (labels.language !== undefined) languageLabel = labels.language;
   if (labels.copy !== undefined) COPY_LABEL = labels.copy;
   if (labels.copied !== undefined) COPIED_LABEL = labels.copied;
   if (labels.plain !== undefined) PLAIN_LANGUAGE_LABEL = labels.plain;
@@ -297,14 +303,13 @@ export function createCopyButton(): HTMLButtonElement {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = COPY_BUTTON_CLASS;
-  btn.textContent = COPY_LABEL;
-  btn.setAttribute('aria-label', COPY_LABEL);
-  btn.setAttribute('title', COPY_LABEL);
+  setCopiedState(btn, false);
+  btn.setAttribute('aria-live', 'polite');
   return btn;
 }
 
 export function setCopiedState(btn: HTMLButtonElement, copied: boolean): void {
-  btn.textContent = copyButtonLabel(copied);
+  btn.replaceChildren(createIcon(btn.ownerDocument, copied ? 'check' : 'copy'), copyButtonLabel(copied));
   btn.className = copyButtonClassName(copied);
   btn.setAttribute('aria-label', copyButtonLabel(copied));
 }
@@ -384,8 +389,6 @@ export function createLanguagePicker(options: LanguagePickerOptions = {}): Langu
   let open = false;
   let activeIndex = 0;
   let filtered: Array<{ value: string; label: string }> = [];
-  let ignoreOutsideCloseUntil = 0;
-  let focusTimer: ReturnType<typeof setTimeout> | null = null;
 
   const root = doc.createElement('div');
   root.className = LANG_PICKER_CLASS;
@@ -393,10 +396,9 @@ export function createLanguagePicker(options: LanguagePickerOptions = {}): Langu
   const trigger = doc.createElement('button');
   trigger.type = 'button';
   trigger.className = LANG_TRIGGER_CLASS;
-  trigger.setAttribute('aria-label', '代码语言');
   trigger.setAttribute('aria-haspopup', 'listbox');
   trigger.setAttribute('aria-expanded', 'false');
-  trigger.setAttribute('title', '代码语言');
+  trigger.setAttribute('title', languageLabel);
 
   // Portaled panel: lives on document.body so nothing inside the editor clips it.
   const panel = doc.createElement('div');
@@ -421,19 +423,20 @@ export function createLanguagePicker(options: LanguagePickerOptions = {}): Langu
   const list = doc.createElement('div');
   list.className = LANG_LIST_CLASS;
   list.setAttribute('role', 'listbox');
-  list.setAttribute('aria-label', '代码语言');
+  list.id = `lightink-languages-${nextPickerId++}`;
+  list.setAttribute('aria-label', languageLabel);
+  filter.setAttribute('role', 'combobox');
+  filter.setAttribute('aria-controls', list.id);
+  filter.setAttribute('aria-autocomplete', 'list');
+  trigger.setAttribute('aria-controls', list.id);
 
   panel.appendChild(filter);
   panel.appendChild(list);
   root.appendChild(trigger);
 
-  const portalParent: HTMLElement | null =
-    typeof doc.body !== 'undefined' && doc.body !== null
-      ? (doc.body as HTMLElement)
-      : null;
-
   const syncTrigger = (): void => {
     trigger.textContent = languageDisplayLabel(value);
+    trigger.setAttribute('aria-label', `${languageLabel} · ${trigger.textContent}`);
   };
 
   const buildItems = (query: string): Array<{ value: string; label: string }> => {
@@ -448,237 +451,164 @@ export function createLanguagePicker(options: LanguagePickerOptions = {}): Langu
   };
 
   const positionPanel = (): void => {
-    if (typeof trigger.getBoundingClientRect !== 'function') {
-      return;
-    }
+    if (!open || !doc.defaultView) return;
     const rect = trigger.getBoundingClientRect();
-    const style = (panel as HTMLElement).style;
-    if (style === undefined) {
-      return;
-    }
-    const viewportW =
-      typeof window !== 'undefined' ? window.innerWidth : 800;
-    const viewportH =
-      typeof window !== 'undefined' ? window.innerHeight : 600;
-    const width = Math.min(260, Math.max(200, viewportW - 16));
-    let left = rect.left;
-    if (left + width > viewportW - 8) {
-      left = Math.max(8, viewportW - width - 8);
-    }
-    // Prefer below the trigger; flip above when near the bottom.
-    const below = rect.bottom + 6;
-    const estimatedHeight = 280;
-    const top =
-      below + estimatedHeight > viewportH - 8
-        ? Math.max(8, rect.top - estimatedHeight - 6)
-        : below;
-    style.left = `${Math.round(left)}px`;
-    style.top = `${Math.round(top)}px`;
-    style.width = `${Math.round(width)}px`;
+    const { innerWidth: w, innerHeight: h } = doc.defaultView;
+    const width = Math.min(262, w - 16);
+    const below = h - rect.bottom - 14;
+    const above = rect.top - 14;
+    const flip = below < 270 && above > below;
+    const height = Math.min(340, Math.max(130, flip ? above : below), h - 16);
+    panel.style.width = `${width}px`;
+    // Fit whole rows even when the font size or available space changes.
+    const row = (list.firstElementChild as HTMLElement | null)?.offsetHeight ?? 0;
+    const rest = panel.offsetHeight - list.offsetHeight;
+    const rows = row > 0 ? Math.floor((height - rest) / row) : 0;
+    panel.style.maxHeight = `${rows > 0 ? rest + row * rows : height}px`;
+    panel.style.left = `${Math.round(Math.max(8, Math.min(rect.left, w - width - 8)))}px`;
+    const top = flip ? rect.top - panel.offsetHeight - 6 : rect.bottom + 6;
+    panel.style.top = `${Math.round(Math.max(8, Math.min(top, h - panel.offsetHeight - 8)))}px`;
   };
 
-  const renderList = (): void => {
+  const setActive = (index: number): void => {
+    list.children[activeIndex]?.classList.remove(LANG_OPTION_ACTIVE_CLASS);
+    activeIndex = index;
+    const active = list.children[index] as HTMLElement | undefined;
+    if (!active) {
+      filter.removeAttribute('aria-activedescendant');
+      return;
+    }
+    active.classList.add(LANG_OPTION_ACTIVE_CLASS);
+    filter.setAttribute('aria-activedescendant', active.id);
+    const bottom = active.offsetTop + active.offsetHeight;
+    if (active.offsetTop < list.scrollTop) list.scrollTop = active.offsetTop;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+  };
+
+  const renderList = (preferCurrent = false): void => {
     filtered = buildItems(filter.value);
     list.replaceChildren();
     if (filtered.length === 0) {
       const empty = doc.createElement('div');
       empty.className = `${LANG_OPTION_CLASS} ${LANG_OPTION_EMPTY_CLASS}`;
+      empty.setAttribute('role', 'status');
       empty.textContent = LANG_EMPTY_FILTER_LABEL;
       list.appendChild(empty);
-      activeIndex = -1;
-      return;
-    }
-    if (activeIndex < 0 || activeIndex >= filtered.length) {
-      const selectedIdx = filtered.findIndex((item) => item.value === value);
-      activeIndex = selectedIdx >= 0 ? selectedIdx : 0;
     }
     filtered.forEach((item, index) => {
-      const btn = doc.createElement('button');
-      btn.type = 'button';
-      btn.className = LANG_OPTION_CLASS;
-      btn.setAttribute('role', 'option');
-      btn.setAttribute('data-value', item.value);
-      btn.textContent = item.label;
-      btn.setAttribute('aria-selected', item.value === value ? 'true' : 'false');
-      if (index === activeIndex) {
-        btn.classList.add(LANG_OPTION_ACTIVE_CLASS);
-      }
-      // mousedown + preventDefault keeps focus on the filter and avoids
-      // document outside-close racing the selection.
-      btn.addEventListener('mousedown', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        choose(item.value);
-      });
-      list.appendChild(btn);
+      const button = doc.createElement('button');
+      button.type = 'button';
+      button.tabIndex = -1;
+      button.className = LANG_OPTION_CLASS;
+      button.id = `${list.id}-${index}`;
+      button.setAttribute('role', 'option');
+      button.setAttribute('data-value', item.value);
+      button.textContent = item.label;
+      button.setAttribute('aria-selected', String(item.value === value));
+      button.addEventListener('mousedown', (event) => event.preventDefault());
+      button.addEventListener('click', () => choose(item.value));
+      list.appendChild(button);
     });
-    const activeEl = list.children[activeIndex] as HTMLElement | undefined;
-    activeEl?.scrollIntoView({ block: 'nearest' });
+    positionPanel();
+    list.scrollTop = 0;
+    const selected = preferCurrent ? filtered.findIndex((item) => item.value === value) : 0;
+    const current = list.children[selected] as HTMLElement | undefined;
+    if (selected > 0 && current?.offsetHeight) {
+      const half = Math.floor(list.clientHeight / current.offsetHeight / 2);
+      list.scrollTop = current.offsetTop - half * current.offsetHeight;
+    }
+    setActive(filtered.length > 0 ? Math.max(0, selected) : -1);
   };
 
-  const detachPanel = (): void => {
-    if (panel.parentNode !== null) {
-      panel.parentNode.removeChild(panel);
-    }
-    panel.hidden = true;
-  };
+  function closeOutside(event: Event): void {
+    const target = event.target as Node | null;
+    if (!root.contains(target) && !panel.contains(target)) setOpen(false);
+  }
 
-  const setOpen = (next: boolean): void => {
-    if (open === next) {
-      return;
-    }
+  function reposition(event: Event): void {
+    if (event.target instanceof Node && panel.contains(event.target)) return;
+    if (!trigger.getClientRects().length) setOpen(false);
+    else positionPanel();
+  }
+
+  function setOpen(next: boolean): void {
+    if (open === next) return;
     open = next;
     root.classList.toggle(LANG_PICKER_OPEN_CLASS, open);
-    trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (focusTimer !== null) {
-      clearTimeout(focusTimer);
-      focusTimer = null;
-    }
+    trigger.setAttribute('aria-expanded', String(open));
+    filter.setAttribute('aria-expanded', String(open));
+    panel.hidden = !open;
     if (open) {
-      // Suppress outside-close for this opening gesture (~next tick + a bit).
-      ignoreOutsideCloseUntil = Date.now() + 120;
       filter.value = '';
-      activeIndex = 0;
-      renderList();
-      if (portalParent !== null && panel.parentNode !== portalParent) {
-        portalParent.appendChild(panel);
-      }
-      panel.hidden = false;
-      positionPanel();
-      focusTimer = setTimeout(() => {
-        focusTimer = null;
-        if (!open) return;
-        filter.focus();
-        if (typeof filter.select === 'function') {
-          filter.select();
-        }
-      }, 0);
+      doc.body.appendChild(panel);
+      renderList(true);
+      filter.focus({ preventScroll: true });
+      doc.addEventListener('pointerdown', closeOutside, true);
+      doc.addEventListener('focusin', closeOutside, true);
+      doc.defaultView?.addEventListener('resize', reposition);
+      doc.defaultView?.addEventListener('scroll', reposition, true);
     } else {
-      detachPanel();
+      doc.removeEventListener('pointerdown', closeOutside, true);
+      doc.removeEventListener('focusin', closeOutside, true);
+      doc.defaultView?.removeEventListener('resize', reposition);
+      doc.defaultView?.removeEventListener('scroll', reposition, true);
+      panel.remove();
     }
-  };
+  }
 
-  const choose = (next: string): void => {
-    const normalized = languageSelectValue(next) || (next === '' ? '' : next);
-    const accepted =
-      normalized === '' || languages.includes(normalized) ? normalized : value;
+  function choose(next: string): void {
+    const normalized = languageSelectValue(next) || next;
+    const accepted = normalized === '' || languages.includes(normalized) ? normalized : value;
     const changed = accepted !== value;
     value = accepted;
     syncTrigger();
     setOpen(false);
-    if (changed) {
-      options.onChange?.(value);
-    }
-  };
+    if (changed) options.onChange?.(value);
+    trigger.focus({ preventScroll: true });
+  }
 
-  /** True when mousedown already handled the gesture (skip click fallback). */
-  let handledByMouseDown = false;
-  const onTriggerMouseDown = (event: Event): void => {
-    // mousedown (not click): complete open before any later click handlers.
-    // preventDefault keeps ProseMirror from taking the gesture.
-    event.preventDefault();
+  trigger.addEventListener('mousedown', (event) => event.preventDefault());
+  trigger.addEventListener('click', (event) => {
     event.stopPropagation();
-    handledByMouseDown = true;
     setOpen(!open);
-  };
-  const onTriggerClick = (event: Event): void => {
-    event.preventDefault();
-    event.stopPropagation();
-    // Fallback only when mousedown was swallowed by the host/editor.
-    if (handledByMouseDown) {
-      handledByMouseDown = false;
-      return;
-    }
-    setOpen(!open);
-  };
-  const onFilterInput = (): void => {
-    activeIndex = 0;
-    renderList();
-  };
-  const onFilterKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === 'ArrowDown') {
+  });
+  trigger.addEventListener('keydown', (event) => {
+    if (!isImeComposing(event) && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       event.preventDefault();
-      if (filtered.length === 0) return;
-      activeIndex = (activeIndex + 1) % filtered.length;
-      renderList();
-      return;
+      setOpen(true);
     }
-    if (event.key === 'ArrowUp') {
+  });
+  filter.addEventListener('input', () => renderList());
+  filter.addEventListener('keydown', (event) => {
+    if (isImeComposing(event)) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      if (filtered.length === 0) return;
-      activeIndex = (activeIndex - 1 + filtered.length) % filtered.length;
-      renderList();
-      return;
-    }
-    if (event.key === 'Enter') {
+      if (filtered.length > 0) {
+        setActive((activeIndex + (event.key === 'ArrowDown' ? 1 : -1) + filtered.length) % filtered.length);
+      }
+    } else if (event.key === 'Enter') {
       event.preventDefault();
       const item = filtered[activeIndex];
-      if (item !== undefined) {
-        choose(item.value);
-      }
-      return;
-    }
-    if (event.key === 'Escape') {
+      if (item) choose(item.value);
+    } else if (event.key === 'Escape' || event.key === 'Tab') {
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
-      trigger.focus();
+      trigger.focus({ preventScroll: true });
     }
-  };
-  const onDocMouseDown = (event: Event): void => {
-    if (!open) return;
-    if (Date.now() < ignoreOutsideCloseUntil) return;
-    const target = event.target;
-    if (!(target instanceof Node)) return;
-    if (root.contains(target) || panel.contains(target)) return;
-    setOpen(false);
-  };
-  const onWindowReposition = (): void => {
-    if (open) positionPanel();
-  };
-
-  trigger.addEventListener('mousedown', onTriggerMouseDown);
-  trigger.addEventListener('click', onTriggerClick);
-  filter.addEventListener('input', onFilterInput);
-  filter.addEventListener('keydown', onFilterKeyDown);
-  // Bubble (not capture): open handler on the trigger runs first on its target.
-  doc.addEventListener('mousedown', onDocMouseDown);
-  if (typeof window !== 'undefined') {
-    window.addEventListener('resize', onWindowReposition);
-    window.addEventListener('scroll', onWindowReposition, true);
-  }
-
+  });
   syncTrigger();
-
   return {
     element: root,
-    getValue(): string {
-      return value;
-    },
+    getValue: () => value,
     setValue(next: string): void {
-      value = languageSelectValue(next);
+      const normalized = languageSelectValue(next);
+      if (normalized === value) return;
+      value = normalized;
       syncTrigger();
-      if (open) {
-        renderList();
-      }
+      if (open) renderList(true);
     },
-    destroy(): void {
-      setOpen(false);
-      if (focusTimer !== null) {
-        clearTimeout(focusTimer);
-        focusTimer = null;
-      }
-      trigger.removeEventListener('mousedown', onTriggerMouseDown);
-      trigger.removeEventListener('click', onTriggerClick);
-      filter.removeEventListener('input', onFilterInput);
-      filter.removeEventListener('keydown', onFilterKeyDown);
-      doc.removeEventListener('mousedown', onDocMouseDown);
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('resize', onWindowReposition);
-        window.removeEventListener('scroll', onWindowReposition, true);
-      }
-      detachPanel();
-    },
+    destroy: () => setOpen(false),
   };
 }
 

@@ -291,6 +291,35 @@ describe('createCommandPalette modal lifecycle and keyboard interactions', () =>
     palette.destroy();
   });
 
+  it('keeps the filtered selection stable under a stationary pointer and shares the mode toggle with >', () => {
+    const palette = createCommandPalette({
+      doc: document,
+      getLabels: () => LABELS,
+      getItems: (mode) => sampleItems().filter((item) => mode === 'quick' || item.category === 'commands'),
+    });
+    palette.open('quick');
+    const input = document.querySelector<HTMLInputElement>('.lightink-palette-input')!;
+    const toggle = document.querySelector<HTMLButtonElement>('.lightink-palette-commands')!;
+    const list = document.querySelector<HTMLElement>('.lightink-palette-list')!;
+    const active = (): string | undefined => list.querySelector<HTMLElement>('.is-active')?.dataset.paletteItemId;
+    list.querySelector('[data-palette-item-id="book:dune"]')!.dispatchEvent(new MouseEvent('mouseenter'));
+    expect(active()).toBe('tab:1');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
+    expect(active()).toBe('book:dune');
+    list.scrollTop = 420;
+    input.value = '> 主题';
+    input.dispatchEvent(new Event('input'));
+    expect(list.scrollTop).toBe(0);
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    toggle.click();
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('主题');
+    toggle.click();
+    expect(active()).toBe('cmd:theme');
+    palette.destroy();
+  });
+
   it('guards Arrow/Home/End/Enter/Escape during IME composition (isComposing or keyCode 229)', () => {
     const runFirst = vi.fn();
     const palette = createCommandPalette({

@@ -44,7 +44,7 @@ describe('resolveDefaultId（Enter / 默认聚焦）', () => {
     expect(resolveDefaultId(SPEC)).toBe('save');
   });
 
-  it('无 primary 取首个按钮', () => {
+  it('无 primary 取首个非危险按钮', () => {
     expect(
       resolveDefaultId({
         buttons: [
@@ -53,6 +53,12 @@ describe('resolveDefaultId（Enter / 默认聚焦）', () => {
         ],
       }),
     ).toBe('a');
+  });
+
+  it('never defaults to deletion, even if it is the only available action', () => {
+    const remove = { id: 'remove', label: '删除', kind: 'danger' } as const;
+    expect(resolveDefaultId({ buttons: [remove, SPEC.buttons[2]!] })).toBe('cancel');
+    expect(resolveDefaultId({ buttons: [remove] })).toBeNull();
   });
 
   it('无按钮返回 null', () => {
@@ -84,6 +90,19 @@ describe('resolveCancelId（Esc / 遮罩）', () => {
 });
 
 describe('showConfirmDialog 工厂形态', () => {
+  it('focuses cancel on removal and ignores repeated, composing or unrelated Enter presses', async () => {
+    const result = showConfirmDialog(document, { ...SPEC, buttons: SPEC.buttons.slice(1) });
+    const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+    expect(document.activeElement?.textContent).toBe('取消');
+    const enter = { key: 'Enter', bubbles: true, cancelable: true };
+    document.dispatchEvent(new KeyboardEvent('keydown', enter));
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { ...enter, repeat: true }));
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { ...enter, isComposing: true }));
+    expect(dialog.isConnected).toBe(true);
+    dialog.querySelector<HTMLButtonElement>('.lightink-modal-btn--danger')!.click();
+    await expect(result).resolves.toBe('discard');
+  });
+
   it('导出为函数', () => {
     expect(typeof showConfirmDialog).toBe('function');
   });
@@ -399,6 +418,25 @@ function ensureTestStorage(): Storage {
 }
 
 describe('archive password dialog', () => {
+  it('submits from the visible Open button, including a retry after an empty attempt', async () => {
+    const result = showArchivePasswordDialog(document, {
+      displayName: 'secret.cbz',
+      retry: false,
+      t: (key, vars) => translate('zh-CN', key, vars),
+    });
+    const input = document.querySelector<HTMLInputElement>('#lightink-archive-password')!;
+    const submit = document.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    expect(submit.form).toBe(input.form);
+    submit.click();
+    expect(document.activeElement).toBe(input);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    input.value = '  key  ';
+    input.dispatchEvent(new Event('input'));
+    expect(input.hasAttribute('aria-invalid')).toBe(false);
+    submit.click();
+    await expect(result).resolves.toBe('  key  ');
+  });
+
   it('returns the password without writing browser storage', async () => {
     const storage = ensureTestStorage();
     storage.clear();

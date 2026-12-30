@@ -1,9 +1,11 @@
+import { bindToolbarNavigation } from '../../ui/toolbar-navigation.js';
 import { labelModal, mountModalFocus } from '../../ui/modal-focus.js';
 
 export interface MermaidViewerLabels {
   readonly diagram: string;
   readonly zoomIn: string;
   readonly zoomOut: string;
+  readonly actualSize: string;
   readonly fit: string;
   readonly expand: string;
   readonly close: string;
@@ -16,12 +18,13 @@ export const DEFAULT_MERMAID_VIEWER_LABELS: MermaidViewerLabels = {
   diagram: '流程图',
   zoomIn: '放大',
   zoomOut: '缩小',
+  actualSize: '原始大小',
   fit: '适应窗口',
   expand: '全屏查看',
   close: '关闭',
   edit: '编辑流程图源码',
   hint: 'Ctrl + 滚轮缩放 · 拖拽平移 · 双击编辑',
-  modalHint: '滚轮缩放 · 拖拽平移 · 方向键移动',
+  modalHint: '双击查看细节 · 拖动或用方向键移动',
 };
 
 export interface MermaidSize {
@@ -97,7 +100,9 @@ export function zoomMermaidTransform(
   nextScale: number,
   point: { readonly x: number; readonly y: number },
 ): MermaidTransform {
-  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, nextScale));
+  // Extremely wide graphs can fit below MIN_SCALE. Zooming out must never enlarge one.
+  const floor = Math.min(current.scale, MIN_SCALE);
+  const scale = Math.min(MAX_SCALE, Math.max(floor, nextScale));
   if (!Number.isFinite(scale) || current.scale <= 0) return current;
   const ratio = scale / current.scale;
   return {
@@ -192,13 +197,14 @@ export function createMermaidViewer(
   hint.textContent = modal ? labels.modalHint : labels.hint;
   const controls = doc.createElement('div');
   controls.className = 'lightink-mermaid-controls';
-  controls.setAttribute('role', 'group');
+  controls.setAttribute('role', 'toolbar');
+  bindToolbarNavigation(controls);
   controls.setAttribute('aria-label', labels.diagram);
 
   const zoomOut = makeButton(doc, 'zoom-out', labels.zoomOut, '−');
-  const percent = doc.createElement('output');
-  percent.className = 'lightink-mermaid-percent';
-  percent.setAttribute('aria-live', 'off');
+  const percent = makeButton(doc, 'actual', labels.actualSize, '');
+  percent.classList.add('lightink-mermaid-percent');
+  percent.setAttribute('aria-keyshortcuts', '1');
   const zoomIn = makeButton(doc, 'zoom-in', labels.zoomIn, '+');
   const fitButton = makeButton(doc, 'fit', labels.fit, ICONS.fit);
   controls.append(zoomOut, percent, zoomIn, fitButton);
@@ -218,7 +224,7 @@ export function createMermaidViewer(
   viewport.tabIndex = 0;
   viewport.contentEditable = 'false';
   viewport.setAttribute('role', 'region');
-  viewport.setAttribute('aria-label', `${labels.diagram}。${labels.hint}`);
+  viewport.setAttribute('aria-label', `${labels.diagram} · ${hint.textContent}`);
   const canvas = doc.createElement('div');
   canvas.className = 'lightink-mermaid-canvas';
   canvas.appendChild(svg);
@@ -232,7 +238,11 @@ export function createMermaidViewer(
   let dragPointer: number | null = null;
   let dragStart = { x: 0, y: 0, panX: 0, panY: 0 };
   const pointers = new Map<number, { x: number; y: number }>();
-  let pinch: { distance: number; scale: number } | null = null;
+  let pinch: {
+    distance: number;
+    transform: MermaidTransform;
+    center: { x: number; y: number };
+  } | null = null;
 
   const viewportSize = (): MermaidSize => ({
     width: viewport.clientWidth,
@@ -250,13 +260,15 @@ export function createMermaidViewer(
     canvas.style.transform = `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`;
     percent.value = `${Math.round(transform.scale * 100)}%`;
     percent.textContent = percent.value;
+    percent.setAttribute('aria-label', `${percent.value} · ${labels.actualSize}`);
     viewport.dataset.zoomed = fitted ? 'false' : 'true';
     viewport.style.touchAction = modal || !fitted ? 'none' : 'pan-y';
   };
   const syncInlineHeight = (): void => {
     if (modal || viewport.clientWidth <= 0) return;
-    const ratioHeight = viewport.clientWidth * natural.height / natural.width + FIT_PADDING * 2;
-    const height = Math.round(Math.min(540, Math.max(220, ratioHeight)));
+    const width = Math.min(viewport.clientWidth - FIT_PADDING * 2, natural.width);
+    const ratioHeight = width * natural.height / natural.width + FIT_PADDING * 2;
+    const height = Math.round(Math.min(540, Math.max(156, ratioHeight)));
     if (Number.parseFloat(viewport.style.height) !== height) {
       viewport.style.height = `${height}px`;
     }
@@ -272,6 +284,21 @@ export function createMermaidViewer(
     fitted = false;
     paint();
   };
+  const actualSize = (): void => {
+    if (!fitted) {
+      setScale(1);
+      return;
+    }
+    // Lead with the first nodes of a dense diagram so the reading order is clear.
+    const { width, height } = viewportSize();
+    transform = {
+      scale: 1,
+      x: natural.width - width > PAN_EDGE ? (natural.width - width) / 2 + FIT_PADDING : 0,
+      y: natural.height - height > PAN_EDGE ? (natural.height - height) / 2 + FIT_PADDING : 0,
+    };
+    fitted = false;
+    paint();
+  };
   const zoomBy = (factor: number, point?: { x: number; y: number }): void => {
     setScale(transform.scale * factor, point);
   };
@@ -283,8 +310,10 @@ export function createMermaidViewer(
 
   zoomOut.addEventListener('click', () => zoomBy(1 / 1.25));
   zoomIn.addEventListener('click', () => zoomBy(1.25));
+  percent.addEventListener('click', actualSize);
   fitButton.addEventListener('click', fit);
-  controls.querySelector('[data-mermaid-action="expand"]')?.addEventListener('click', () => {
+  controls.querySelector<HTMLElement>('[data-mermaid-action="expand"]')?.addEventListener('click', (event) => {
+    (event.currentTarget as HTMLElement).focus({ preventScroll: true });
     options.onExpand?.();
   });
   controls.querySelector('[data-mermaid-action="edit"]')?.addEventListener('click', () => {
@@ -302,9 +331,10 @@ export function createMermaidViewer(
     zoomBy(factor, localPoint(event));
   };
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.keyCode === 229) return;
     if (event.key === '+' || event.key === '=') zoomBy(1.25);
     else if (event.key === '-' || event.key === '_') zoomBy(1 / 1.25);
+    else if (event.key === '1') actualSize();
     else if (event.key === '0' || event.key.toLowerCase() === 'f') fit();
     else if (event.key === 'ArrowLeft') panBy(48, 0);
     else if (event.key === 'ArrowRight') panBy(-48, 0);
@@ -315,11 +345,15 @@ export function createMermaidViewer(
     event.stopPropagation();
   };
   const onDblClick = (event: MouseEvent): void => {
-    if (options.onEdit === undefined) return;
+    if (!modal && !options.onEdit) return;
     event.preventDefault();
     event.stopPropagation();
-    options.onEdit();
+    if (!modal) options.onEdit?.();
+    else if (!fitted) fit();
+    else setScale(Math.max(1, transform.scale * 2), localPoint(event));
   };
+  const midpoint = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    localPoint({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 });
   const onPointerDown = (event: PointerEvent): void => {
     if (event.button !== 0 && event.pointerType !== 'touch') return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -327,7 +361,12 @@ export function createMermaidViewer(
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       if (a !== undefined && b !== undefined) {
-        pinch = { distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), scale: transform.scale };
+        pinch = {
+          distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+          transform,
+          center: midpoint(a, b),
+        };
+        delete viewport.dataset.panning;
         dragging = false;
         dragPointer = null;
       }
@@ -349,7 +388,12 @@ export function createMermaidViewer(
       const [a, b] = [...pointers.values()];
       if (a !== undefined && b !== undefined) {
         const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-        setScale(pinch.scale * distance / pinch.distance, localPoint(event));
+        const { transform: start, center } = pinch;
+        const next = zoomMermaidTransform(start, start.scale * distance / pinch.distance, center);
+        const current = midpoint(a, b);
+        transform = { ...next, x: next.x + current.x - center.x, y: next.y + current.y - center.y };
+        fitted = false;
+        paint();
       }
       event.preventDefault();
       return;
@@ -366,7 +410,17 @@ export function createMermaidViewer(
     event.stopPropagation();
   };
   const onPointerEnd = (event: PointerEvent): void => {
-    pointers.delete(event.pointerId);
+    if (!pointers.delete(event.pointerId)) return;
+    if (pointers.size === 1 && pinch) {
+      const remaining = pointers.entries().next().value;
+      if (remaining) {
+        const [pointerId, point] = remaining;
+        dragPointer = pointerId;
+        dragStart = { ...point, panX: transform.x, panY: transform.y };
+        dragging = true;
+        viewport.dataset.panning = 'true';
+      }
+    }
     if (pointers.size < 2) pinch = null;
     if (dragPointer === event.pointerId) {
       dragging = false;

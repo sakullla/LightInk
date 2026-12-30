@@ -235,12 +235,17 @@ export function isModalTarget(target: unknown): boolean {
   return false;
 }
 
-/**
- * 键盘翻页（方向键/Space/PageUp/PageDown）应忽略的事件目标：目标位于打开的应用
- * 模态，或位于输入框/可编辑内容（input/textarea/select/contenteditable）时不劫持。
- */
+/** Arrow keys and Space belong to the focused control before document paging. */
 export function pagingShouldIgnoreTarget(target: unknown): boolean {
-  return isModalTarget(target) || isEditableTarget(target);
+  if (isModalTarget(target) || isEditableTarget(target)) return true;
+  const el = target as {
+    tagName?: string;
+    closest?: (selector: string) => unknown;
+  } | null;
+  return el?.tagName?.toUpperCase() === 'BUTTON' || Boolean(el?.closest?.(
+    'button, a[href], summary, [role="button"], [role="menu"], [role="menubar"], ' +
+    '[role="listbox"], [role="tablist"], [role="separator"], [role="radiogroup"], [role="slider"]',
+  ));
 }
 
 /**

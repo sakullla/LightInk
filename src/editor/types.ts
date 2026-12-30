@@ -126,6 +126,8 @@ export interface CursorPosition {
 
 /** 光标处链接的信息（R7/R3 链接查询）。 */
 export interface CursorLink {
+  readonly from: number;
+  readonly to: number;
   readonly href: string;
   readonly text: string;
 }
@@ -166,9 +168,10 @@ export interface EditorInstance {
    * Apply / replace a link over the current selection.
    * - When selection is non-empty: wrap it (optionally replace text with `text`).
    * - When selection is empty: insert `text` (or href) as a linked run.
+   * - With an explicit target, replace that run or remove its mark (href = null).
    * After applying, storedMarks drop the link so further typing is plain.
    */
-  setLink(href: string, text?: string): void;
+  setLink(href: string | null, text?: string, target?: CursorLink | null): void;
   /**
    * 在当前选区插入图片节点（url 为文档相对引用 `assets/<name>.<ext>`）。
    * schema 无 image 节点或未就绪时为空操作。供「插入图片」本地文件选择流程使用。

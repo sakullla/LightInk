@@ -81,7 +81,9 @@ import {
   readStoredOutlineWidth,
   type OutlineView,
 } from './outline/outline-view.js';
+import { bindOutlinePanel, type OutlinePanel } from './outline/outline-panel.js';
 import {
+  headingSourceOffset,
   outlineLocationFromReader,
   resolveActiveHeadingAnchorByLine,
   resolveActiveHeadingAnchorByTops,
@@ -549,6 +551,7 @@ function applyLocaleChrome(): void {
   setAppDisplayName(i18n.t('app.name'));
   setEditorLabels({
     formatToolbarTitles: {
+      toolbar: i18n.t('format.toolbar'),
       bold: i18n.t('format.bold'),
       italic: i18n.t('format.italic'),
       strikethrough: i18n.t('format.strikethrough'),
@@ -574,6 +577,7 @@ function applyLocaleChrome(): void {
       redo: i18n.t('edit.redo'),
     },
     codeChromeLabels: {
+      language: i18n.t('code.language'),
       copy: i18n.t('code.copy'),
       copied: i18n.t('code.copied'),
       plain: i18n.t('code.plain'),
@@ -588,6 +592,7 @@ function applyLocaleChrome(): void {
       diagram: i18n.t('mermaid.diagram'),
       zoomIn: i18n.t('mermaid.zoomIn'),
       zoomOut: i18n.t('mermaid.zoomOut'),
+      actualSize: i18n.t('mermaid.actualSize'),
       fit: i18n.t('mermaid.fit'),
       expand: i18n.t('mermaid.expand'),
       close: i18n.t('mermaid.close'),
@@ -697,6 +702,7 @@ let focusWriting = false;
 let lastWritingTabId: string | null = null;
 // T7：大纲视图在 TabManager 之后创建（见下），回调触发时必然已赋值。
 let outline: OutlineView;
+let outlinePanel: OutlinePanel | undefined;
 // T5/R3：字数状态栏在 TabManager 之后创建（见下），菜单回调用 ?. 短路。
 let statusBar: StatusBar;
 let editorEmptyState: EditorEmptyStateHandle | null = null;
@@ -1353,7 +1359,7 @@ function readerConcealBarLabels(): ReaderConcealBarLabels {
     alwaysOnTop: i18n.t('conceal.alwaysOnTop'),
     miniWindow: i18n.t('conceal.miniWindow'),
     clickThrough: i18n.t('conceal.clickThrough'),
-    needsTransparent: i18n.t('conceal.needsTransparent'),
+    needsTransparent: i18n.t('conceal.readerNeedsTransparent'),
     clickThroughHint: i18n.t('conceal.clickThroughHint'),
     bossKeyActive: i18n.t('conceal.bossKeyActive'),
   };
@@ -1556,6 +1562,9 @@ let applyingWorkspaceSurfaces = false;
 let externalChangeTimer: number | null = null;
 /** 跟踪上次记录的活动标签 kind；markdown↔reader 切换时重建菜单结构。 */
 let lastActiveMenuKind: 'markdown' | 'reader' | null = null;
+let findPanel: FindReplacePanel | null = null;
+let findOwner: MarkdownTabState | null = null;
+let sourceFindActive = -1;
 
 /**
  * 活动 markdown 标签：reader 标签活动时返回 null，编辑器动作据此系统性空转。
@@ -1798,6 +1807,7 @@ let outlineVisibilityBeforeLibrary: import('./outline/outline-view.js').OutlineV
 function setLibraryVisibility(visible: boolean): void {
   if (outline === undefined) return;
   if (visible) {
+    outlinePanel?.close();
     if (outline.visibility !== 'hidden') {
       outlineVisibilityBeforeLibrary = outline.visibility;
       outline.setVisibility('hidden');
@@ -1909,6 +1919,12 @@ function syncMarkdownReaderChrome(): void {
   const tab = activeMarkdownTab();
   if (!markdownOpenAsReader() || tab === null) {
     disposeMarkdownReaderChrome();
+    // Touch laptops can enter the full editor from the shelf. Their Markdown
+    // tabs mount read-only for immersive reading, including recovered drafts.
+    if (tab && isImmersiveMarkdownPlatform()) {
+      const editable = workspace.surface === 'editor';
+      if (tab.editor.isEditable() !== editable) tab.editor.setEditable(editable);
+    }
     return;
   }
   const host = tab.hostElement;
@@ -2060,6 +2076,7 @@ function applyWorkspaceState(state: WorkspaceSnapshot = workspace.snapshot()): v
         revealEditorMarkdownTab();
         const tab = activeMarkdownTab();
         if (tab) {
+          if (isImmersiveMarkdownPlatform()) syncMarkdownReaderChrome();
           shell.editorArea.scrollTop = manager.getScrollPosition(tab.id);
           focusActiveEditor();
         }
@@ -2114,6 +2131,7 @@ function onLibraryVisibilityChange(visible: boolean): void {
 }
 
 workspace.subscribe((state) => {
+  if (state.surface === 'shelf') findPanel?.close();
   if (state.surface !== 'reader' && companionNotes?.isOpen()) {
     void companionNotes.close();
   }
@@ -2765,6 +2783,24 @@ function insertElement(id: InsertElementId): void {
   tab.editor.setMarkdown(insertElementMarkdown(tab.editor.getMarkdown(), id));
 }
 
+function editLink(initial: { text: string; href: string }) {
+  return showLinkDialog(document, {
+    title: i18n.t(initial.href ? 'dialog.link.edit' : 'dialog.link.add'),
+    initialText: initial.text.replace(/[\r\n]+/g, ' '),
+    initialHref: initial.href,
+    confirmLabel: i18n.t('dialog.link.apply'),
+    labels: {
+      text: i18n.t('dialog.link.textLabel'),
+      textPlaceholder: i18n.t('dialog.link.textPlaceholder'),
+      href: i18n.t('dialog.link.hrefLabel'),
+      hrefPlaceholder: i18n.t('dialog.link.hrefPlaceholder'),
+      hrefRequired: i18n.t('dialog.link.hrefRequired'),
+      remove: i18n.t('dialog.link.remove'),
+      cancel: i18n.t('dialog.cancel'),
+    },
+  });
+}
+
 /** Insert → Link / shortcut: themed dialog for display text + URL. */
 async function insertLinkViaDialog(): Promise<void> {
   const tab = activeMarkdownTab();
@@ -2774,29 +2810,20 @@ async function insertLinkViaDialog(): Promise<void> {
   const inSource = sourceView !== undefined && sourceView.isSourceMode;
   const existing = !inSource ? tab.editor.getLinkAtCursor() : null;
 
-  const result = await showLinkDialog(document, {
-    title: existing !== null ? i18n.t('dialog.link.edit') : i18n.t('dialog.link.add'),
-    initialText: existing?.text ?? '',
-    initialHref: existing?.href ?? '',
-    confirmLabel: i18n.t('dialog.link.apply'),
-    labels: {
-      text: i18n.t('dialog.link.textLabel'),
-      textPlaceholder: i18n.t('dialog.link.textPlaceholder'),
-      href: i18n.t('dialog.link.hrefLabel'),
-      hrefPlaceholder: i18n.t('dialog.link.hrefPlaceholder'),
-      cancel: i18n.t('dialog.cancel'),
-    },
+  const source = inSource ? activeSourceTextarea() : null;
+  const result = await editLink(existing ?? {
+    text: source
+      ? source.value.slice(source.selectionStart, source.selectionEnd)
+      : tab.editor.getSelectedText?.() ?? '',
+    href: '',
   });
-  if (result === null) return;
-
-  const md = formatLinkMarkdown(result.text, result.href);
-  if (md === '') return;
+  if (!result) return;
 
   if (inSource && sourceView !== undefined) {
-    sourceView.insertSnippetAtCursor(md);
+    const md = formatLinkMarkdown(result.text, result.href);
+    if (md) sourceView.insertSnippetAtCursor(md);
   } else {
-    // setLink wraps the current selection or inserts a linked run at the caret.
-    tab.editor.setLink(result.href, result.text);
+    tab.editor.setLink(result.remove ? null : result.href, result.text, existing);
   }
 }
 
@@ -2910,6 +2937,7 @@ function toggleFocusWriting(): void {
 
 function toggleEditorOutline(): void {
   if (focusWriting && workspace.surface === 'editor') toggleFocusWriting();
+  else if (workspace.surface === 'editor' && outlinePanel) outlinePanel.toggle(true);
   else outline.toggleCollapse();
 }
 
@@ -3352,6 +3380,7 @@ shell = createAppShell(
     canResetCustomTheme: () =>
       themeService.isCustomThemeActive || themeService.customThemePath !== null,
     onToggleOutline: toggleEditorOutline,
+    onToggleOutlinePanel: () => outlinePanel?.toggle(),
     onToggleFocusWriting: toggleFocusWriting,
     isFocusWriting: () => focusWriting,
     // T7/R10：整窗 WYSIWYG ↔ 源码模式切换。
@@ -3528,7 +3557,7 @@ function resolveCompanionBookContext(): { bookId: string; bookTitle: string } | 
   const tab = activeReaderTab();
   if (tab === null) return null;
   const meta = readerBookMetaByTabId.get(tab.id);
-  const bookTitle = sanitizeCompanionBookTitle(meta?.bookTitle || tab.title);
+  const bookTitle = sanitizeCompanionBookTitle(tab.reader.loadedTitle || meta?.bookTitle || tab.title);
   const bookId =
     resolvePortableBookIdForTab(tab) ??
     `reader-session:${tab.target.kind === 'remote' ? tab.target.itemId : tab.title}`;
@@ -3575,7 +3604,7 @@ companionNotes = createCompanionNotesController({
     (manager?.tabList ?? [])
       .filter((t): t is MarkdownTabState => t.kind === 'markdown')
       .map((t) => {
-        commitSourceMode(t.id);
+        // Tab rendering is read-only, including while a source edit is syncing.
         return {
           id: t.id,
           title: t.title,
@@ -3583,7 +3612,7 @@ companionNotes = createCompanionNotesController({
           dirty: t.dirty,
           markdown: (() => {
             try {
-              return t.editor.getMarkdown();
+              return sourceViews.get(t.id)?.sourceText ?? t.editor.getMarkdown();
             } catch {
               return '';
             }
@@ -3738,39 +3767,57 @@ function toggleChromePinnedWithOutline(): void {
   scheduleReadingColumnSync();
 }
 
-function applySynchronizedPreferences(): void {
-  themeService.refreshFromStorage();
-
-  i18n.setLocale(loadLocale(syncableStorage));
-  refreshLocalizedSurfaces();
-
-  fontScale.setScale(loadFontScale(syncableStorage));
-  setReadingLayout(loadReadingLayout(syncableStorage));
-  shell.refreshReaderPreferences();
-  for (const tab of manager.tabList) {
-    if (tab.kind === 'reader') tab.reader.refreshPreferences?.();
+/** A background pull can arrive during a menu click or while reading. Rebuilding
+ * unrelated controls discards focus, open menus and the current page position. */
+function applySynchronizedPreferences(changed: ReadonlySet<string>): void {
+  if (changed.has('lightink.theme') || changed.has('lightink.theme.customCss')) {
+    themeService.refreshFromStorage();
   }
-
-  autosave?.setEnabled(loadAutosaveEnabled(syncableStorage));
-  statusBar?.setVisible(loadStatusBarVisible(syncableStorage));
-  outline?.setWidth(readStoredOutlineWidth(syncableStorage) ?? OUTLINE_WIDTH_DEFAULT);
-
-  // R11：远端偏好合并后同步刷新编辑器纸卡模式与书架已保存筛选。
-  applyPaperCardToOpenHosts(resolvePaperCardEnabled(syncableStorage));
-  libraryView?.refreshSavedFilters();
-
-  applyReaderPrefs(document.documentElement, loadReaderPrefs(syncableStorage));
-
-  const chrome = loadChromePinPrefs(syncableStorage);
-  const pinned = chrome.menu && chrome.tabs;
-  if (shell.isChromePinned() !== pinned) {
-    shell.setChromePinned(pinned);
-    if (!pinned && outline.visibility !== 'hidden') {
-      outlineVisibilityBeforeImmersive = outline.visibility;
-      outline.setVisibility('hidden');
-    } else if (pinned && outlineVisibilityBeforeImmersive !== null) {
-      outline.setVisibility(outlineVisibilityBeforeImmersive);
-      outlineVisibilityBeforeImmersive = null;
+  if (changed.has('lightink.locale')) {
+    const next = loadLocale(syncableStorage);
+    if (i18n.locale !== next) {
+      i18n.setLocale(next);
+      refreshLocalizedSurfaces();
+    }
+  }
+  if (changed.has('lightink.library.theme')) {
+    const theme = loadLibraryTheme(syncableStorage);
+    if (libraryView) applyLibraryTheme(libraryView.element, theme);
+    document.dispatchEvent(new CustomEvent('lightink:library-theme', { detail: theme }));
+  }
+  if (changed.has('lightink.library.navCollapsed')) libraryView?.refreshNavigationPreference();
+  if (changed.has('lightink.library.savedFilters.v1')) libraryView?.refreshSavedFilters();
+  if (changed.has('lightink.fontScale')) fontScale.setScale(loadFontScale(syncableStorage));
+  if (changed.has('lightink.reading.layout')) setReadingLayout(loadReadingLayout(syncableStorage));
+  if (changed.has('lightink.reader.prefs')) {
+    applyReaderPrefs(document.documentElement, loadReaderPrefs(syncableStorage));
+  }
+  if ([...changed].some((key) => key.startsWith('lightink.reader.') && !key.startsWith('lightink.reader.progress.'))) {
+    shell.refreshReaderPreferences();
+    for (const tab of manager.tabList) {
+      if (tab.kind === 'reader') tab.reader.refreshPreferences?.();
+    }
+  }
+  if (changed.has('lightink.autosave.enabled')) autosave?.setEnabled(loadAutosaveEnabled(syncableStorage));
+  if (changed.has('lightink.statusBar.visible')) statusBar?.setVisible(loadStatusBarVisible(syncableStorage));
+  if (changed.has('lightink.outlineWidth')) {
+    outline?.setWidth(readStoredOutlineWidth(syncableStorage) ?? OUTLINE_WIDTH_DEFAULT);
+  }
+  if (changed.has('lightink.editorPaperCard')) {
+    applyPaperCardToOpenHosts(resolvePaperCardEnabled(syncableStorage));
+  }
+  if (changed.has('lightink.chrome.pinned')) {
+    const chrome = loadChromePinPrefs(syncableStorage);
+    const pinned = chrome.menu && chrome.tabs;
+    if (shell.isChromePinned() !== pinned) {
+      shell.setChromePinned(pinned);
+      if (!pinned && outline.visibility !== 'hidden') {
+        outlineVisibilityBeforeImmersive = outline.visibility;
+        outline.setVisibility('hidden');
+      } else if (pinned && outlineVisibilityBeforeImmersive !== null) {
+        outline.setVisibility(outlineVisibilityBeforeImmersive);
+        outlineVisibilityBeforeImmersive = null;
+      }
     }
   }
   syncNativeWindowChrome();
@@ -3823,7 +3870,7 @@ async function confirmClose(tab: { title: string }): Promise<CloseChoice> {
 function renderTabBar(): void {
   pruneSourceViews();
   pruneMarkdownAnnotations();
-  companionNotes?.refreshTabs();
+  if (companionNotes?.isOpen()) companionNotes.refreshTabs();
   for (const tab of manager.tabList) {
     if (tab.kind === 'markdown') {
       annotationHostFor(tab);
@@ -4279,6 +4326,7 @@ manager = new TabManager({
   // T3/R3：切换完成后恢复目标 markdown 标签的滚动位置（reader 自有分页跳过）。
   onTabSwitched: () => {
     const tab = manager?.activeTab ?? null;
+    if (findOwner && findOwner.id !== tab?.id) findPanel?.close();
     if (tab?.kind === 'markdown') lastWritingTabId = tab.id;
     if (focusWriting && !manager.tabList.some((item) => item.kind === 'markdown')) {
       focusWriting = false;
@@ -4329,10 +4377,19 @@ manager = new TabManager({
       applyMarkdownDocumentLayout(document.documentElement, readingLayout);
       syncReadingColumns();
       editorScroller.scrollTop = manager.getScrollPosition(tab.id);
-      findPanel?.setEditable(tab.editor.isEditable());
       scheduleOutlineLocationSync();
+      // Switching or closing a tab replaces the focused tab button. Resume typing
+      // unless the tab strip, a dialog or another control took focus intentionally.
+      queueMicrotask(() => {
+        if (workspace.surface !== 'editor' || manager?.activeTab !== tab ||
+            document.activeElement !== document.body || hasActiveModalOverlay()) return;
+        const source = activeSourceTextarea();
+        if (source) source.focus({ preventScroll: true });
+        else activeFindView()?.focus();
+      });
     }
     syncMarkdownReaderChrome();
+    if (tab.kind === 'markdown') findPanel?.setEditable(tab.editor.isEditable());
     syncNativeWindowChrome();
   },
   // T4/R2：编辑器内点折叠三角切换后，立即刷新大纲的折叠标记态。
@@ -4421,22 +4478,7 @@ editorScroller.addEventListener(
 );
 
 // Format toolbar / context menu: themed link editor (text + href).
-setFormatToolbarLinkEditor(async (initial) => {
-  const result = await showLinkDialog(document, {
-    title: initial.href ? i18n.t('dialog.link.edit') : i18n.t('dialog.link.add'),
-    initialText: initial.text,
-    initialHref: initial.href,
-    confirmLabel: i18n.t('dialog.link.apply'),
-    labels: {
-      text: i18n.t('dialog.link.textLabel'),
-      textPlaceholder: i18n.t('dialog.link.textPlaceholder'),
-      href: i18n.t('dialog.link.hrefLabel'),
-      hrefPlaceholder: i18n.t('dialog.link.hrefPlaceholder'),
-      cancel: i18n.t('dialog.cancel'),
-    },
-  });
-  return result;
-});
+setFormatToolbarLinkEditor(editLink);
 
 // Slash `/image` uses the same file-picker path as Insert → Image.
 setSlashImageHandler(() => insertImageFromFile());
@@ -4446,6 +4488,19 @@ setSlashImageHandler(() => insertImageFromFile());
 // onActiveContentChanged 回调防抖驱动（切换标签/活动标签内容变化）。
 outline = createOutlineView({
   storage: syncableStorage,
+  inSourceMode: () => activeSourceTextarea() !== null,
+  onRequestClose: () => outlinePanel?.close(true) ?? false,
+  onJump: () => outlinePanel?.close(true),
+  jumpToSourceHeading: (anchor) => {
+    const ta = activeSourceTextarea();
+    if (!ta) return;
+    const offset = headingSourceOffset(ta.value, anchor);
+    if (offset === undefined) return;
+    ta.focus({ preventScroll: true });
+    requireFindReplace().showSourceMatch(ta, { start: offset, end: offset }, true);
+    if (offset === 0) editorScroller.scrollTop = 0;
+    scheduleOutlineLocationSync();
+  },
   getActiveHost: () => manager.activeTab?.hostElement ?? null,
   getActiveMarkdown: () => {
     const tab = activeMarkdownTab();
@@ -4453,7 +4508,7 @@ outline = createOutlineView({
       return null;
     }
     try {
-      return tab.editor.getMarkdown();
+      return activeSourceTextarea()?.value ?? tab.editor.getMarkdown();
     } catch {
       return null;
     }
@@ -4497,7 +4552,9 @@ outline = createOutlineView({
     const tops = headings.map((el) =>
       el.offsetParent === null ? null : el.getBoundingClientRect().top,
     );
-    const anchor = resolveActiveHeadingAnchorByTops(tops, threshold);
+    const atEnd = editorScroller.scrollTop > 1 &&
+      editorScroller.scrollHeight - editorScroller.scrollTop - editorScroller.clientHeight < 2;
+    const anchor = resolveActiveHeadingAnchorByTops(tops, atEnd ? scrollerRect.bottom : threshold);
     return anchor === undefined ? {} : { anchor };
   },
   // T4/R2：大纲↔编辑器折叠双向联动（序号口径与 buildOutline anchor 一致）。
@@ -4506,9 +4563,14 @@ outline = createOutlineView({
     activeMarkdownTab()?.editor.toggleFoldAtOrdinal(ordinal);
   },
   t: (key) => i18n.t(key),
-  onVisibilityChange: () => scheduleReadingColumnSync(),
+  onVisibilityChange: () => {
+    outlinePanel?.sync();
+    scheduleOutlineLocationSync();
+    scheduleReadingColumnSync();
+  },
 });
 shell.outlineSidebar.appendChild(outline.root);
+outlinePanel = bindOutlinePanel(outline, shell.outlineSidebar, shell.outlineButton);
 
 editorEmptyState = createEditorEmptyState(shell.editorArea, {
   labels: () => ({
@@ -4723,6 +4785,7 @@ function ensureLibraryView(): LibraryView {
         }),
     // R3：桌面、Android 与触屏手机共用 LibraryView 的书库助手打开任务流。
     onOpenAssistant: () => ensureShelfAssistant().open(),
+    onToggleShelfTheme: () => applyShelfTheme(nextToggledShelfTheme(loadLibraryTheme(syncableStorage))),
     // R6：书架顶栏命令面板入口（与 Ctrl+Shift+P 共用）。
     onOpenCommandPalette: () => openCommandPalette('commands'),
     formatShortcut: (combo) => formatShortcutLabel(combo, isMac),
@@ -5145,6 +5208,33 @@ document.addEventListener(OPEN_HELP_GUIDE_EVENT, () => {
   helpGuideDialog?.destroy();
   helpGuideDialog = openHelpGuide(document, {
     labels: () => buildHelpGuideLabels((key, vars) => i18n.t(key, vars)),
+    translate: (key, vars) => i18n.t(key, vars),
+    actions: {
+      import: [{
+        label: 'palette.cmd.importBooks',
+        run: async () => {
+          if (await importLocalLibraryItem() === null) return;
+          workspace.enterReaderHome();
+          await ensureLibraryView().show();
+        },
+      }],
+      sources: [{
+        label: 'help.guide.addSource',
+        run: () => {
+          workspace.enterReaderHome();
+          void ensureLibraryView().openSourceSetup();
+        },
+      }],
+      ai: [{ label: 'help.guide.aiSettings', run: () => void openUnifiedSettings('ai') }],
+      sync: [{ label: 'palette.cmd.openSync', run: openWebDavSyncPanel }],
+      stealth: isAndroidApp ? [] : [
+        { label: 'help.guide.stealthSettings', run: () => void openUnifiedSettings('conceal') },
+      ],
+      export: workspace.surface === 'editor' && activeMarkdownTab() !== null ? [
+        { label: 'file.exportHtml', run: () => void runActiveExport('html') },
+        { label: 'file.exportPdf', run: () => void runActiveExport('pdf') },
+      ] : [],
+    },
   });
 });
 
@@ -5168,6 +5258,7 @@ function buildCommandPaletteLabels(): CommandPaletteLabels {
     empty: i18n.t('palette.empty'),
     loading: i18n.t('palette.loading'),
     hint: i18n.t('palette.hint'),
+    commandFilter: i18n.t('palette.commandFilter'),
     closeLabel: i18n.t('dialog.close'),
     categories: {
       tabs: i18n.t('palette.category.tabs'),
@@ -5683,8 +5774,8 @@ applicationStateSync = new ApplicationStateSync({
   // 首个后台同步延后，避免网络往返与冷启动关键路径争用；本地改动仍即时进入脏集。
   initialDelayMs: 2000,
   eventTarget: window,
-  onStorageApplied: () => {
-    applySynchronizedPreferences();
+  onStorageApplied: (_records, changed) => {
+    applySynchronizedPreferences(changed);
   },
   onRecordsApplied: async (records) => {
     await applySyncedAnnotations(records);
@@ -5699,10 +5790,12 @@ applicationStateSync = new ApplicationStateSync({
     // present the backend error without interrupting editing.
     console.warn('[lightink/sync] automatic state sync failed', error);
   },
-  onSettled: ({ ok, error }) => {
+  onSettled: ({ ok, status, error }) => {
     if (syncPanelOpen) return; // 面板打开时由面板状态行呈现结果。
     if (ok) {
-      appToast('success', i18n.t('sync.backgroundCompleted'));
+      if (status?.state === 'success' && (status.uploaded > 0 || status.downloaded > 0 || status.conflicts > 0)) {
+        appToast('success', i18n.t('sync.backgroundCompleted'));
+      }
       return;
     }
     const friendly = friendlyError(error, {
@@ -5848,8 +5941,11 @@ function showVersionsForActive(): void {
         const target = manager.tabList.find((candidate) => candidate.id === id) ?? null;
         return target !== null && isMarkdownTab(target) ? target : null;
       },
-      getContent: (target) => target.editor.getMarkdown(),
-      setContent: (target, content) => target.editor.setMarkdown(content),
+      getContent: (target) => sourceViews.get(target.id)?.sourceText ?? target.editor.getMarkdown(),
+      setContent: (target, content) => {
+        target.editor.setMarkdown(content);
+        sourceViews.get(target.id)?.syncFromExternal(content);
+      },
       listVersions: (path) => invoke<VersionMeta[]>('list_versions', { filePath: path }),
       readVersion: (path, id) =>
         invoke<string>('read_version', { filePath: path, versionId: id }),
@@ -5864,6 +5960,17 @@ function showVersionsForActive(): void {
     }),
     {
       title: i18n.t('dialog.versions.title'),
+      fileName: tab.title,
+      cancel: i18n.t('dialog.cancel'),
+      retry: i18n.t('dialog.retry'),
+      saveFailed: i18n.t('dialog.versions.saveFailed'),
+      saved: i18n.t('dialog.versions.saved'),
+      restoreFailed: i18n.t('dialog.versions.restoreFailed'),
+      confirm: i18n.t('dialog.versions.confirm'),
+      apply: i18n.t('dialog.versions.apply'),
+      listFailed: i18n.t('dialog.versions.listFailed'),
+      unchanged: i18n.t('dialog.versions.unchanged'),
+      diffHint: i18n.t('dialog.versions.diffHint'),
       loading: i18n.t('dialog.loading'),
       pick: i18n.t('dialog.versions.pick'),
       empty: i18n.t('dialog.versions.empty'),
@@ -5880,9 +5987,9 @@ function showVersionsForActive(): void {
           removed: String(removed),
         }),
       justNow: i18n.t('dialog.justNow'),
-      minutesAgo: (n) => i18n.t('dialog.minutesAgo', { n: String(n) }),
-      hoursAgo: (n) => i18n.t('dialog.hoursAgo', { n: String(n) }),
-      daysAgo: (n) => i18n.t('dialog.daysAgo', { n: String(n) }),
+      minutesAgo: (n) => n === 1 ? i18n.t('dialog.minuteAgo') : i18n.t('dialog.minutesAgo', { n: String(n) }),
+      hoursAgo: (n) => n === 1 ? i18n.t('dialog.hourAgo') : i18n.t('dialog.hoursAgo', { n: String(n) }),
+      daysAgo: (n) => n === 1 ? i18n.t('dialog.dayAgo') : i18n.t('dialog.daysAgo', { n: String(n) }),
     },
   );
 }
@@ -5985,7 +6092,12 @@ function toggleActiveSourceMode(): void {
     focusActiveEditor();
     return;
   }
+  if (findPanel?.isOpen()) {
+    clearFindHighlights();
+    runFindQuery(findPanel.getQuery());
+  }
   statusBar.refresh(getActiveStatusSnapshot);
+  outline.refreshNow();
   scheduleOutlineLocationSync();
 }
 /** 源码态下把活动标签的 textarea 源码同步回编辑器（供保存/大纲读取一致）。 */
@@ -6032,10 +6144,6 @@ function selectAllActive(): void {
 //     替换以保留原生 undo，不用 setRangeText；input 事件经 source-view 既有
 //     refreshFromTextarea 同步回文档）。
 // ---------------------------------------------------------------------------
-
-let findPanel: FindReplacePanel | null = null;
-/** 源码模式当前命中下标（WYSIWYG 的当前项由插件状态维护）。 */
-let sourceFindActive = -1;
 
 function findPanelLabels(): FindReplaceLabels {
   return {
@@ -6112,9 +6220,12 @@ function ensureFindPanel(): FindReplacePanel {
     onPrev: () => stepFind(-1),
     onReplace: (replacement) => runReplaceCurrent(replacement),
     onReplaceAll: (replacement) => runReplaceAll(replacement),
+    onResize: revealCurrentMatch,
     onClose: () => {
+      const restore = findOwner?.id === manager.activeTabId && workspace.surface !== 'shelf';
       clearFindHighlights();
-      focusActiveEditor();
+      findOwner = null;
+      if (restore) focusActiveEditor();
     },
   });
   // 挂到 #lightink-main（非滚动容器）而非 editor-area：上一处/下一处滚动
@@ -6128,92 +6239,15 @@ function syncFindPanelStatus(total: number, active: number): void {
   findPanel?.setStatus(total, active);
 }
 
-/**
- * 源码模式：选中命中并滚动到可见。
- * 用 mirror 测量命中纵向位置（pre-wrap 下按硬换行 × 行高会偏，上一处/下一处
- * 都可能滚到错误行）。
- */
-function selectSourceMatch(
-  ta: HTMLTextAreaElement,
-  match: { start: number; end: number },
-): void {
-  ta.focus();
-  ta.setSelectionRange(match.start, match.end);
-  scrollTextareaMatchIntoView(ta, match.start);
-}
-
-/**
- * 按命中字符偏移把源码命中滚到可见区（中部偏上）。
- * 源码表面与 WYSIWYG 共用 #lightink-editor-area 滚动；不再滚 textarea 自身。
- */
-function scrollTextareaMatchIntoView(ta: HTMLTextAreaElement, offset: number): void {
-  const style = window.getComputedStyle(ta);
-  const lineHeight = Number.parseFloat(style.lineHeight) || 20;
-  const mirror = document.createElement('div');
-  mirror.setAttribute('aria-hidden', 'true');
-  const mirrorStyle = mirror.style;
-  mirrorStyle.position = 'absolute';
-  mirrorStyle.visibility = 'hidden';
-  mirrorStyle.pointerEvents = 'none';
-  mirrorStyle.whiteSpace = 'pre-wrap';
-  mirrorStyle.wordBreak = style.wordBreak || 'break-word';
-  mirrorStyle.overflowWrap = style.overflowWrap || 'break-word';
-  mirrorStyle.font = style.font;
-  mirrorStyle.fontFamily = style.fontFamily;
-  mirrorStyle.fontSize = style.fontSize;
-  mirrorStyle.fontWeight = style.fontWeight;
-  mirrorStyle.fontStyle = style.fontStyle;
-  mirrorStyle.letterSpacing = style.letterSpacing;
-  mirrorStyle.lineHeight = style.lineHeight;
-  mirrorStyle.tabSize = style.tabSize;
-  mirrorStyle.boxSizing = style.boxSizing;
-  mirrorStyle.padding = style.padding;
-  mirrorStyle.border = style.border;
-  mirrorStyle.width = `${ta.clientWidth}px`;
-  // 末尾放 marker 测偏移高度。
-  const before = ta.value.slice(0, Math.max(0, Math.min(offset, ta.value.length)));
-  mirror.textContent = before;
-  const marker = document.createElement('span');
-  marker.textContent = '​';
-  mirror.appendChild(marker);
-  document.body.appendChild(mirror);
-  const topInTextarea = marker.offsetTop;
-  mirror.remove();
-
-  const scroller =
-    ta.ownerDocument.getElementById('lightink-editor-area') ??
-    findNearestScrollContainer(ta);
-  if (scroller === null) {
-    // 无外层滚动容器时回落：尽量滚 textarea 自身（测试/无壳层环境）。
-    const viewH = ta.clientHeight;
-    const desired = Math.max(0, topInTextarea - Math.min(viewH * 0.35, 3 * lineHeight));
-    const maxScroll = Math.max(0, ta.scrollHeight - viewH);
-    ta.scrollTop = Math.min(desired, maxScroll);
+function revealCurrentMatch(): void {
+  const ta = activeSourceTextarea();
+  if (ta !== null) {
+    const matches = collectSourceMatches(ta.value, findPanel?.getQuery() ?? '', currentFindMatchCase());
+    requireFindReplace().showSourceMatch(ta, matches[sourceFindActive], true);
     return;
   }
-
-  // textarea 相对滚动容器的文档偏移 + 命中在 textarea 内的偏移。
-  const taRect = ta.getBoundingClientRect();
-  const scRect = scroller.getBoundingClientRect();
-  const absoluteTop = scroller.scrollTop + (taRect.top - scRect.top) + topInTextarea;
-  const viewH = scroller.clientHeight;
-  const desired = Math.max(0, absoluteTop - Math.min(viewH * 0.35, 3 * lineHeight));
-  const maxScroll = Math.max(0, scroller.scrollHeight - viewH);
-  scroller.scrollTop = Math.min(desired, maxScroll);
-}
-
-/** 最近 overflow 可滚祖先（源码查找滚动回落）。 */
-function findNearestScrollContainer(fromEl: HTMLElement): HTMLElement | null {
-  let el: HTMLElement | null = fromEl.parentElement;
-  while (el !== null && el !== fromEl.ownerDocument.body) {
-    const computed = el.ownerDocument.defaultView?.getComputedStyle(el);
-    const oy = computed?.overflowY ?? '';
-    if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') {
-      return el;
-    }
-    el = el.parentElement;
-  }
-  return null;
+  const view = activeFindView();
+  if (view) requireFindReplace().scrollActiveMatchIntoView(view);
 }
 
 function currentFindMatchCase(): boolean {
@@ -6225,8 +6259,7 @@ function runFindQuery(query: string, matchCase = currentFindMatchCase()): void {
   if (ta !== null) {
     const matches = collectSourceMatches(ta.value, query, matchCase);
     sourceFindActive = matches.length > 0 ? 0 : -1;
-    const first = matches[0];
-    if (first !== undefined) selectSourceMatch(ta, first);
+    requireFindReplace().showSourceMatch(ta, matches[0], true);
     syncFindPanelStatus(matches.length, sourceFindActive);
     return;
   }
@@ -6257,6 +6290,7 @@ function refreshFindOnContentChange(): void {
     const matches = collectSourceMatches(ta.value, query, matchCase);
     if (matches.length === 0) {
       sourceFindActive = -1;
+      requireFindReplace().clearSourceMatch();
       syncFindPanelStatus(0, -1);
       return;
     }
@@ -6266,6 +6300,7 @@ function refreshFindOnContentChange(): void {
     } else if (sourceFindActive >= matches.length) {
       sourceFindActive = matches.length - 1;
     }
+    requireFindReplace().showSourceMatch(ta, matches[sourceFindActive], false);
     syncFindPanelStatus(matches.length, sourceFindActive);
     return;
   }
@@ -6288,13 +6323,14 @@ function stepFind(dir: 1 | -1): void {
     const matches = collectSourceMatches(ta.value, query, matchCase);
     if (matches.length === 0) {
       sourceFindActive = -1;
+      requireFindReplace().clearSourceMatch();
       syncFindPanelStatus(0, -1);
       return;
     }
     // 与 WYSIWYG nextMatchIndex 同口径：active=-1 时 prev→末、next→首。
     sourceFindActive = nextMatchIndex(matches.length, sourceFindActive, dir);
     const match = matches[sourceFindActive];
-    if (match !== undefined) selectSourceMatch(ta, match);
+    requireFindReplace().showSourceMatch(ta, match, true);
     syncFindPanelStatus(matches.length, sourceFindActive);
     return;
   }
@@ -6316,12 +6352,18 @@ function replaceSourceRange(
   end: number,
   text: string,
 ): void {
-  ta.focus();
+  const control = document.activeElement;
+  ta.focus({ preventScroll: true });
   ta.setSelectionRange(start, end);
-  const ok = document.execCommand('insertText', false, text);
-  if (!ok) {
-    ta.setRangeText(text, start, end, 'end');
-    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  try {
+    if (!document.execCommand('insertText', false, text)) {
+      ta.setRangeText(text, start, end, 'end');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  } finally {
+    if (control instanceof HTMLElement && findPanel?.element.contains(control)) {
+      control.focus({ preventScroll: true });
+    }
   }
 }
 
@@ -6344,7 +6386,7 @@ function runReplaceCurrent(replacement: string): void {
         ? -1
         : Math.min(Math.max(sourceFindActive, 0), next.length - 1);
     const current = next[sourceFindActive];
-    if (current !== undefined) selectSourceMatch(ta, current);
+    requireFindReplace().showSourceMatch(ta, current, true);
     syncFindPanelStatus(next.length, sourceFindActive);
     return;
   }
@@ -6361,13 +6403,10 @@ function runReplaceAll(replacement: string): void {
   const ta = activeSourceTextarea();
   if (ta !== null) {
     const matches = collectSourceMatches(ta.value, query, matchCase);
-    // 自后向前替换，位置不被前序替换带偏；每次 insertText 均为原生可撤销步。
-    for (let i = matches.length - 1; i >= 0; i -= 1) {
-      const match = matches[i];
-      if (match !== undefined) replaceSourceRange(ta, match.start, match.end, replacement);
-    }
-    sourceFindActive = -1;
-    syncFindPanelStatus(collectSourceMatches(ta.value, query, matchCase).length, -1);
+    // One native edit gives Replace All a single undo step, even in Markdown source.
+    const patch = requireFindReplace().sourceReplacement(ta.value, matches, replacement);
+    if (patch) replaceSourceRange(ta, patch.start, patch.end, patch.text);
+    runFindQuery(query, matchCase);
     return;
   }
   const view = activeFindView();
@@ -6379,8 +6418,9 @@ function runReplaceAll(replacement: string): void {
 
 function clearFindHighlights(): void {
   sourceFindActive = -1;
-  const view = activeFindView();
-  if (view !== null) clearFindReplace(view);
+  requireFindReplace().clearSourceMatch();
+  const view = findOwner ? findReplaceViewForHost(findOwner.hostElement) : null;
+  if (view && !view.isDestroyed) clearFindReplace(view);
 }
 
 /**
@@ -6422,8 +6462,10 @@ function openFindPanel(withReplace = false): void {
   const tab = activeMarkdownTab();
   if (tab === null) return;
   const panel = ensureFindPanel();
+  const navigating = panel.isOpen() && panel.element.contains(document.activeElement);
+  findOwner = tab;
   panel.setEditable(tab.editor.isEditable());
-  const seed = selectionForFindSeed();
+  const seed = navigating ? '' : selectionForFindSeed();
   if (seed !== '') {
     panel.setQuery(seed);
   }
@@ -6432,7 +6474,8 @@ function openFindPanel(withReplace = false): void {
   } else {
     panel.open();
   }
-  runFindQuery(panel.getQuery(), panel.isMatchCase());
+  if (navigating) revealCurrentMatch();
+  else runFindQuery(panel.getQuery(), panel.isMatchCase());
 }
 
 /** 编辑菜单「替换…」/ Ctrl+H：展开替换行打开面板。 */
@@ -6468,7 +6511,7 @@ document.addEventListener(
     }
     const isReplaceChord =
       (!event.altKey && key === 'h') || (isMac && event.altKey && key === 'f');
-    if (isReplaceChord && activeMarkdownTab() !== null) {
+    if (isReplaceChord && workspace.surface !== 'shelf' && activeMarkdownTab() !== null) {
       event.preventDefault();
       openReplacePanel();
     }
@@ -6593,17 +6636,18 @@ document.addEventListener('keydown', (event) => {
 
 function handleFocusWritingEscape(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)
-      || !focusWriting || workspace.surface !== 'editor' || hasActiveModalOverlay()) return;
+      || workspace.surface !== 'editor' || hasActiveModalOverlay()) return;
   if (findPanel?.isOpen()) findPanel.close();
-  else toggleFocusWriting();
+  else if (focusWriting) toggleFocusWriting();
+  else return;
   event.preventDefault();
 }
 
 // ProseMirror's base keymap selects the parent node on Escape. Keep that
 // shortcut from swallowing the writing-mode exit when no popup owns the key.
 editorScroller.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || !focusWriting || !(event.target instanceof Element)
-      || !event.target.closest('.ProseMirror')) return;
+  if (event.key !== 'Escape' || (!focusWriting && !findPanel?.isOpen()) ||
+      !(event.target instanceof Element) || !event.target.closest('.ProseMirror, .lightink-source-editor')) return;
   if (activeAnnotationController()?.isSidebarVisible() ||
       document.querySelector('.lightink-slash-menu, .lightink-menu-trigger[aria-expanded="true"], .lightink-context-menu')) return;
   handleFocusWritingEscape(event);
@@ -6629,7 +6673,8 @@ if (!isTouchPrimary) {
   document.addEventListener(
     'keydown',
     (event) => {
-      if (event.ctrlKey || event.metaKey || event.altKey || !isReadingNavKey(event.key)) {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          event.ctrlKey || event.metaKey || event.altKey || !isReadingNavKey(event.key)) {
         return;
       }
       // 打开应用模态，或焦点在输入框/可编辑内容（正文 contenteditable、源码 textarea、
@@ -6734,23 +6779,10 @@ function showEditorContextMenu(x: number, y: number): void {
       italic: () => tab.editor.toggleMark('emphasis'),
       link: () => {
         void (async () => {
-          const cursorLink = tab.editor.getLinkAtCursor() ?? link;
-          const result = await showLinkDialog(document, {
-            title:
-              cursorLink !== null ? i18n.t('dialog.link.edit') : i18n.t('dialog.link.add'),
-            initialText: cursorLink?.text ?? '',
-            initialHref: cursorLink?.href ?? '',
-            confirmLabel: i18n.t('dialog.link.apply'),
-            labels: {
-              text: i18n.t('dialog.link.textLabel'),
-              textPlaceholder: i18n.t('dialog.link.textPlaceholder'),
-              href: i18n.t('dialog.link.hrefLabel'),
-              hrefPlaceholder: i18n.t('dialog.link.hrefPlaceholder'),
-              cancel: i18n.t('dialog.cancel'),
-            },
-          });
-          if (result !== null) {
-            tab.editor.setLink(result.href, result.text);
+          const target = link ?? tab.editor.getLinkAtCursor();
+          const result = await editLink(target ?? { text: tab.editor.getSelectedText?.() ?? '', href: '' });
+          if (result) {
+            tab.editor.setLink(result.remove ? null : result.href, result.text, target);
           }
         })();
       },
@@ -6871,10 +6903,32 @@ shell.tabBar.addEventListener('contextmenu', (event) => {
 
 /** 快捷键速查表数据源（R5）：从注册表派生标签→组合键（随语言/平台）。 */
 function getShortcutBindings(): CheatBinding[] {
-  return shortcuts.entries().map(({ action, combo }) => ({
-    label: i18n.t(`shortcut.${action}`),
-    shortcut: formatShortcutLabel(combo, isMac),
-  }));
+  const files = i18n.t('help.keys.files');
+  const navigation = i18n.t('help.keys.navigation');
+  const editing = i18n.t('help.keys.edit');
+  const view = i18n.t('help.keys.view');
+  const bindings = shortcuts.entries().map(({ action, combo }): CheatBinding => {
+    const group = ['new', 'open', 'close-tab', 'save', 'save-as', 'quick-switcher'].includes(action)
+      ? files
+      : ['insert-link', 'insert-image', 'toggle-source-mode'].includes(action)
+        ? editing
+        : ['command-palette', 'next-tab', 'prev-tab', 'toggle-outline',
+          'toggle-menu-chrome', 'toggle-tabs-chrome', 'toggle-chrome-pin'].includes(action)
+          ? navigation
+          : view;
+    return {
+      group,
+      label: i18n.t(`shortcut.${action}`),
+      shortcut: formatShortcutLabel(combo, isMac),
+    };
+  });
+  // These are dispatched by the editor and search handlers outside ShortcutRegistry.
+  bindings.push(
+    { group: editing, label: i18n.t('find.placeholder'), shortcut: formatShortcutLabel('Ctrl+F', isMac) },
+    { group: editing, label: i18n.t('find.replace'), shortcut: formatShortcutLabel(isMac ? 'Ctrl+Alt+F' : 'Ctrl+H', isMac) },
+    { group: editing, label: i18n.t('help.keys.format'), shortcut: formatShortcutLabel('Alt+F10', isMac) },
+  );
+  return bindings;
 }
 
 /** Protect native title-bar, system-menu, and shortcut initiated application exits. */

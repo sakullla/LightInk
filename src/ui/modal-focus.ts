@@ -21,6 +21,8 @@ function isFocusable(element: HTMLElement): boolean {
     getAttribute?: (name: string) => string | null;
   };
   if (shaped.disabled === true || shaped.hidden === true) return false;
+  if (element.checkVisibility?.() === false) return false;
+  if (shaped.getAttribute?.('type') === 'hidden') return false;
   if (shaped.getAttribute?.('tabindex') === '-1') return false;
   const tagName = shaped.tagName?.toUpperCase();
   return (
@@ -36,11 +38,25 @@ function isFocusable(element: HTMLElement): boolean {
 function focusableElements(root: HTMLElement): HTMLElement[] {
   const found: HTMLElement[] = [];
   const visit = (element: HTMLElement): void => {
+    if (element.hidden || element.inert) return;
     if (isFocusable(element)) found.push(element);
     for (const child of elementChildren(element)) visit(child);
   };
   for (const child of elementChildren(root)) visit(child);
   return found;
+}
+
+/** Keep keyboard navigation inside an embedded dialog, including at either end. */
+export function containTabKey(event: KeyboardEvent, dialog: HTMLElement): void {
+  if (event.key !== 'Tab' || event.defaultPrevented) return;
+  const focusable = focusableElements(dialog);
+  const first = focusable[0] ?? dialog;
+  const last = focusable[focusable.length - 1] ?? dialog;
+  const active = dialog.ownerDocument.activeElement;
+  if (active === (event.shiftKey ? first : last) || !focusable.includes(active as HTMLElement)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
 }
 
 /** Connect a dialog title/description without duplicating visible text in aria-label. */
@@ -78,6 +94,11 @@ export function mountModalFocus(
 
   let released = false;
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (overlay.isConnected === false) {
+      doc.removeEventListener('keydown', onKeyDown, true);
+      return;
+    }
+    if (overlay.inert || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();

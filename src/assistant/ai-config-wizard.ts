@@ -36,6 +36,7 @@ import {
   type AiTestResultView,
 } from '../library/ai-config-shared.js';
 import { adoptDialogSurfaceTheme, inferDialogThemeHost } from '../ui/confirm-dialog.js';
+import { createIcon } from '../ui/icons.js';
 import { labelModal, mountModalFocus } from '../ui/modal-focus.js';
 
 /** 向导文案：共享字段/错误标签（AiConfigLabels）+ 向导专属步骤与按钮。 */
@@ -55,6 +56,8 @@ export interface AiWizardLabels extends AiConfigLabels {
   readonly keyHint: string;
   readonly keyPlaceholder: string;
   readonly keySavedHint: string;
+  readonly keyRequired: string;
+  readonly keyReplace: string;
   readonly keyShow: string;
   readonly keyHide: string;
   readonly allowHttpHint: string;
@@ -110,6 +113,8 @@ export function aiWizardLabels(
     keyHint: t('reader.ai.wizard.keyHint'),
     keyPlaceholder: t('reader.ai.wizard.keyPlaceholder'),
     keySavedHint: t('reader.ai.wizard.keySavedHint'),
+    keyRequired: t('reader.ai.wizard.keyRequired'),
+    keyReplace: t('reader.ai.wizard.keyReplace'),
     keyShow: t('reader.ai.keyShow'),
     keyHide: t('reader.ai.keyHide'),
     allowHttpHint: t('reader.ai.wizard.allowHttpHint'),
@@ -192,6 +197,9 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
   let step: WizardStep = 'preset';
   let endpointKind: AiEndpointKindId = snapshot.endpointKind;
   const defaultsByKind = new Map<AiEndpointKindId, string>();
+  let loading = true;
+  let cancelled = false;
+  let writing = false;
   let tested = false;
   let testing = false;
   let saving = false;
@@ -216,7 +224,7 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
   const title = doc.createElement('div');
   title.className = 'lightink-modal-title';
   const dismiss = button(doc, 'lightink-modal-dismiss');
-  dismiss.textContent = '×';
+  dismiss.append(createIcon(doc, 'close'));
   head.append(title, dismiss);
 
   // 步骤指示器（§3.13）：1/4…4/4 计数 + 每步一枚圆点（完成=success、当前=accent）。
@@ -271,6 +279,7 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
   const baseInput = doc.createElement('input');
   baseInput.type = 'url';
   baseInput.name = 'wizardBaseUrl';
+  baseInput.enterKeyHint = 'next';
   baseInput.autocomplete = 'off';
   baseInput.spellcheck = false;
   baseField.append(baseText, baseInput);
@@ -281,6 +290,8 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
   const modelInput = doc.createElement('input');
   modelInput.type = 'text';
   modelInput.name = 'wizardModel';
+  modelInput.enterKeyHint = 'next';
+  modelInput.autocapitalize = 'off';
   modelInput.autocomplete = 'off';
   modelInput.spellcheck = false;
   modelField.append(modelText, modelInput);
@@ -311,6 +322,8 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
   keyInput.type = 'password';
   keyInput.name = 'wizardApiKey';
   keyInput.autocomplete = 'off';
+  keyInput.enterKeyHint = 'next';
+  keyInput.autocapitalize = 'off';
   keyInput.spellcheck = false;
   const keyReveal = button(doc, 'lightink-ai-wizard-key-reveal');
   keyReveal.setAttribute('aria-pressed', 'false');
@@ -329,7 +342,9 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
   const testHint = doc.createElement('p');
   testHint.className = 'lightink-ai-wizard-hint';
   const testSummary = summaryList(doc);
-  testPane.append(testHint, testSummary);
+  const replaceHint = doc.createElement('p');
+  replaceHint.className = 'lightink-ai-wizard-replace';
+  testPane.append(testHint, testSummary, replaceHint);
   const savePane = doc.createElement('section');
   savePane.dataset.wizardPane = 'save';
   const saveHint = doc.createElement('p');
@@ -347,7 +362,7 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
   footer.className = 'lightink-modal-actions lightink-ai-wizard-actions';
   const cancelBtn = button(doc, 'lightink-modal-btn lightink-ai-wizard-cancel');
   const backBtn = button(doc, 'lightink-modal-btn lightink-ai-wizard-back');
-  const testBtn = button(doc, 'lightink-modal-btn lightink-ai-wizard-test');
+  const testBtn = button(doc, 'lightink-modal-btn lightink-modal-btn--primary lightink-ai-wizard-test');
   const nextBtn = button(doc, 'lightink-modal-btn lightink-modal-btn--primary lightink-ai-wizard-next');
   const saveBtn = button(doc, 'lightink-modal-btn lightink-modal-btn--primary lightink-ai-wizard-save');
   footer.append(cancelBtn, backBtn, testBtn, nextBtn, saveBtn);
@@ -356,6 +371,16 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
   body.append(preset, keyPane, testPane, savePane);
   overlay.appendChild(dialog);
   labelModal(dialog, title);
+  status.id = `${title.id}-status`;
+  const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+    const active = doc.activeElement;
+    if (active && body.contains(active)) active.scrollIntoView?.({ block: 'nearest' });
+  });
+  const touched = new Set<HTMLElement>();
+  for (const field of [endpointSelect, baseInput, modelInput, allowHttpInput]) {
+    field.addEventListener('input', () => touched.add(field));
+    field.addEventListener('change', () => touched.add(field));
+  }
 
   // ── 状态读写 ───────────────────────────────────────────────────────
 
@@ -385,8 +410,27 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
   });
 
   /** 任何草稿改动都使既有测试结论失效（下一步重新要求测试）。 */
+  const clearFeedback = (): void => {
+    for (const input of [baseInput, modelInput, keyInput]) {
+      input.removeAttribute('aria-invalid');
+      input.removeAttribute('aria-describedby');
+    }
+    setStatus('', 'info');
+    status.hidden = true;
+  };
+
   const invalidateTest = (): void => {
     tested = false;
+    clearFeedback();
+  };
+
+  const showRequired = (input: HTMLInputElement, message: string): void => {
+    clearFeedback();
+    input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-describedby', status.id);
+    setStatus(message, 'error');
+    render();
+    input.focus();
   };
 
   const rollback = async (): Promise<void> => {
@@ -401,11 +445,15 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
           targetLang: snapshot.targetLang,
         });
       }
-      if (storedDraftKey && !snapshot.hasKey) {
-        await commands.forgetKey();
-      }
     } catch {
-      // 回滚失败不掩盖原错误：交由管理页显示真实落盘状态。
+      // A failed config restore must not prevent removal of a temporary key.
+    }
+    if (storedDraftKey && !snapshot.hasKey) {
+      try {
+        await commands.forgetKey();
+      } catch {
+        // Best effort if the system keychain is unavailable.
+      }
     }
     persistedDraft = false;
     storedDraftKey = false;
@@ -414,18 +462,23 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
   const close = (): void => {
     if (closed) return;
     closed = true;
+    keyInput.value = '';
+    resize?.disconnect();
     releaseModal?.();
     overlay.remove();
   };
 
   const cancel = (): void => {
-    if (closed) return;
-    void rollback().finally(() => close());
+    if (closed || cancelled || saving) return;
+    cancelled = true;
+    // A pending write can finish after Escape. Only restore once the write settles.
+    if (!writing) void rollback().finally(close);
   };
 
   const runTest = async (): Promise<void> => {
-    if (testing || saving) return;
+    if (testing || saving || cancelled || closed || step !== 'test') return;
     testing = true;
+    writing = true;
     tested = false;
     setStatus(labels().testing, 'info');
     render();
@@ -434,25 +487,39 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
       if (key !== '') {
         await commands.storeKey(key);
         storedDraftKey = true;
+        if (cancelled) return;
       }
       await commands.saveConfig(draftInput());
       persistedDraft = true;
+      if (cancelled) return;
+      writing = false;
       const result = await commands.testConnection();
+      if (cancelled) return;
       tested = true;
       setStatus(labels().testOk.replace('{ms}', String(result.latencyMs)), 'success');
     } catch (error) {
+      if (cancelled) return;
+      writing = true;
       tested = false;
       setStatus(aiErrorMessage(labels(), error, draftGaps()), 'error');
       // 试连失败：不留半套草稿配置，回到打开时的快照，可返回修改重试。
       await rollback();
     } finally {
       testing = false;
-      render();
+      if (cancelled && writing) {
+        await rollback();
+        close();
+      }
+      writing = false;
+      if (!closed && !cancelled) {
+        render();
+        (tested ? nextBtn : testBtn).focus();
+      }
     }
   };
 
   const runSave = async (): Promise<void> => {
-    if (testing || saving) return;
+    if (testing || saving || cancelled || closed || !tested || step !== 'save') return;
     saving = true;
     render();
     try {
@@ -476,14 +543,18 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
     }
   };
 
-  const goToStep = (next: WizardStep, focusFirst = true): void => {
+  const goToStep = (next: WizardStep): void => {
+    if (testing || saving || cancelled || closed) return;
+    clearFeedback();
+    keyInput.type = 'password';
+    keyReveal.setAttribute('aria-pressed', 'false');
+    body.scrollTop = 0;
     step = next;
     render();
-    if (!focusFirst) return;
-    const pane = body.querySelector<HTMLElement>(`[data-wizard-pane="${next}"]`);
-    const first =
-      pane?.querySelector<HTMLElement>('select, input, button') ??
-      (next === 'save' ? saveBtn : null);
+    const first = next === 'preset' ? endpointSelect
+      : next === 'key' ? keyInput
+      : next === 'save' ? saveBtn
+      : tested ? nextBtn : testBtn;
     first?.focus();
   };
 
@@ -505,9 +576,20 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
     invalidateTest();
     render();
   });
-  baseInput.addEventListener('input', invalidateTest);
+  const syncHttpOption = (): void => {
+    const http = /^http:\/\//i.test(baseInput.value.trim());
+    allowHttpLabel.hidden = !http && !allowHttpInput.checked;
+    allowHttpHint.hidden = !http;
+  };
+  baseInput.addEventListener('input', () => {
+    invalidateTest();
+    syncHttpOption();
+  });
   modelInput.addEventListener('input', invalidateTest);
-  allowHttpInput.addEventListener('change', invalidateTest);
+  allowHttpInput.addEventListener('change', () => {
+    invalidateTest();
+    syncHttpOption();
+  });
   keyInput.addEventListener('input', () => {
     invalidateTest();
     if (keyInput.value === '') {
@@ -524,6 +606,17 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
     keyInput.focus();
   });
 
+  dialog.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.target === baseInput) {
+      event.preventDefault();
+      modelInput.focus();
+    } else if (event.target === modelInput || event.target === keyInput) {
+      event.preventDefault();
+      nextBtn.click();
+    }
+  });
   cancelBtn.addEventListener('click', cancel);
   dismiss.addEventListener('click', cancel);
   overlay.addEventListener('pointerdown', (event) => {
@@ -541,14 +634,17 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
   nextBtn.addEventListener('click', () => {
     if (step === 'preset') {
       if (baseInput.value.trim() === '' || modelInput.value.trim() === '') {
-        setStatus(labels().fieldRequired, 'error');
-        render();
+        showRequired(baseInput.value.trim() === '' ? baseInput : modelInput, labels().fieldRequired);
         return;
       }
       goToStep('key');
       return;
     }
     if (step === 'key') {
+      if (!snapshot.hasKey && keyInput.value.trim() === '') {
+        showRequired(keyInput, labels().keyRequired);
+        return;
+      }
       goToStep('test');
       return;
     }
@@ -611,6 +707,8 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
       const active = entry.id === step;
       item.classList.toggle('is-active', active);
       item.classList.toggle('is-done', index < activeIndex);
+      const dot = item.querySelector<HTMLElement>('[data-wizard-step-dot]');
+      if (dot !== null) dot.textContent = index < activeIndex ? '✓' : String(index + 1);
       if (active) {
         item.setAttribute('aria-current', 'step');
       } else {
@@ -633,15 +731,18 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
     allowHttpText.textContent = l.allowHttp;
     allowHttpHint.textContent = l.allowHttpHint;
     keyText.textContent = l.aiKey;
-    keyInput.placeholder = snapshot.hasKey ? l.keySavedHint : l.keyPlaceholder;
+    syncHttpOption();
+    keyInput.placeholder = l.keyPlaceholder;
+    replaceHint.textContent = l.keyReplace;
+    replaceHint.hidden = !snapshot.hasKey || keyInput.value.trim() === '';
     keyHint.textContent = snapshot.hasKey ? l.keySavedHint : l.keyHint;
     keyReveal.textContent =
       keyReveal.getAttribute('aria-pressed') === 'true' ? l.keyHide : l.keyShow;
     keyReveal.disabled = keyInput.value === '';
     testHint.textContent = l.testHint;
     saveHint.textContent = l.saveHint;
-    renderSummary(testSummary);
-    renderSummary(saveSummary);
+    if (step === 'test') renderSummary(testSummary);
+    if (step === 'save') renderSummary(saveSummary);
 
     for (const pane of [preset, keyPane, testPane, savePane]) {
       pane.hidden = pane.dataset.wizardPane !== step;
@@ -653,17 +754,20 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
     nextBtn.textContent = l.next;
     saveBtn.textContent = l.save;
     backBtn.hidden = step === 'preset';
-    testBtn.hidden = step !== 'test';
-    nextBtn.hidden = step === 'save';
+    testBtn.hidden = step !== 'test' || tested;
+    nextBtn.hidden = step === 'save' || !testBtn.hidden;
+    backBtn.disabled = testing || saving;
+    cancelBtn.disabled = saving;
+    dismiss.disabled = saving;
     saveBtn.hidden = step !== 'save';
     testBtn.disabled = testing || saving;
     saveBtn.disabled = testing || saving;
     // 测试步：测试通过前「下一步」保持禁用——保存必须先过一次真实试连。
-    nextBtn.disabled = testing || saving || (step === 'test' && !tested);
+    nextBtn.disabled = loading || testing || saving || (step === 'test' && !tested);
 
     status.textContent = statusText;
     status.dataset.kind = statusKind;
-    status.hidden = statusText === '';
+    status.hidden = statusText === '' || testing;
   }
 
   // ── 初始化 ─────────────────────────────────────────────────────────
@@ -676,22 +780,28 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
     for (const entry of snapshot.defaults) {
       defaultsByKind.set(entry.endpointKind, entry.baseUrl);
     }
-    endpointKind = snapshot.endpointKind;
-    endpointSelect.value = endpointKind;
-    baseInput.value = snapshot.baseUrl;
-    modelInput.value = snapshot.model;
-    allowHttpInput.checked = snapshot.allowHttp;
+    if (!touched.has(endpointSelect)) {
+      endpointKind = snapshot.endpointKind;
+      endpointSelect.value = endpointKind;
+    }
+    if (!touched.has(baseInput) && !touched.has(endpointSelect)) {
+      baseInput.value = snapshot.baseUrl.trim() || defaultsByKind.get(endpointKind) || '';
+    }
+    if (!touched.has(modelInput)) modelInput.value = snapshot.model;
+    if (!touched.has(allowHttpInput)) allowHttpInput.checked = snapshot.allowHttp;
     render();
   };
 
-  render();
+  applySnapshot();
   const themeHost = options.themeHost === undefined ? inferDialogThemeHost(doc) : options.themeHost;
   if (themeHost !== null) {
     adoptDialogSurfaceTheme(overlay, themeHost);
   }
   releaseModal = mountModalFocus(doc, overlay, dialog, {
-    onEscape: () => cancel(),
+    initialFocus: endpointSelect,
+    onEscape: cancel,
   });
+  resize?.observe(body);
 
   void (async () => {
     try {
@@ -699,7 +809,8 @@ export function openAiConfigWizard(doc: Document, options: AiConfigWizardOptions
     } catch {
       snapshot = fallbackAiConfigStatus();
     }
-    applySnapshot();
+    loading = false;
+    if (!closed && !cancelled) applySnapshot();
   })();
 
   return {

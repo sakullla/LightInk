@@ -253,6 +253,8 @@ export function docHasMermaid(doc: PMNode): boolean {
   return found;
 }
 
+const viewerDisposers = new WeakMap<Node, () => void>();
+
 /**
  * 为整篇文档构建 mermaid decorations（同步、纯函数）：
  *   - 渲染成功且未在编辑 → 隐藏源码 + 插入 SVG widget（双击进入编辑）；
@@ -310,11 +312,11 @@ export function buildMermaidDecorations(
       }),
     );
     const svg = outcome.svg;
-    const blockPos = pos;
+    const size = node.nodeSize;
     decorations.push(
       Decoration.widget(
         pos + node.nodeSize,
-        () => {
+        (_view, getPos) => {
           const el = document.createElement('div');
           el.className = 'lightink-mermaid';
           el.setAttribute('title', MERMAID_EDIT_TITLE);
@@ -322,17 +324,28 @@ export function buildMermaidDecorations(
           el.innerHTML = svg;
           const renderedSvg = el.querySelector('svg');
           if (renderedSvg !== null) {
-            createMermaidViewer(el, renderedSvg, {
+            const viewer = createMermaidViewer(el, renderedSvg, {
               labels: MERMAID_VIEWER_LABELS,
-              onEdit: () => onEditRequest?.(blockPos),
+              onEdit: () => {
+                const end = getPos();
+                if (end !== undefined) onEditRequest?.(end - size);
+              },
               onExpand: () => {
                 showMermaidLightbox(el.ownerDocument, renderedSvg, MERMAID_VIEWER_LABELS);
               },
             });
+            viewerDisposers.set(el, viewer.destroy);
           }
           return el;
         },
-        { side: 1, key: `lightink-mermaid-${definitionHash(def)}` },
+        {
+          side: 1,
+          key: `lightink-mermaid-${definitionHash(def)}`,
+          destroy(dom) {
+            viewerDisposers.get(dom)?.();
+            viewerDisposers.delete(dom);
+          },
+        },
       ),
     );
     return false; // code_block 只含文本，无需下降

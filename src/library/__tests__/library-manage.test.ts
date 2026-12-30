@@ -258,6 +258,41 @@ afterEach(() => {
 });
 
 describe('unified settings center two-column navigation and persistence (R2)', () => {
+  it('browses the compact category menu without committing until selection, then starts at the top', () => {
+    const { options } = manageOptions();
+    const manage = createLibraryManage(document, options);
+    document.body.appendChild(manage.element);
+    const root = manage.element;
+    const toggle = root.querySelector<HTMLButtonElement>('.lightink-settings-section-toggle')!;
+    const stage = root.querySelector<HTMLElement>('.lightink-settings-stage')!;
+    const press = (key: string) => document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+    );
+    manage.selectSection('general');
+    toggle.click();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(root.querySelector('[data-manage-anchor=general]'));
+    press('End');
+    expect(document.activeElement).toBe(root.querySelector('[data-manage-anchor=updates]'));
+    expect(manage.getActiveSection()).toBe('general');
+    press('Escape');
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    stage.scrollTop = 140;
+    toggle.click();
+    root.querySelector<HTMLButtonElement>('[data-manage-anchor=appearance]')!.click();
+    expect(toggle.textContent).toBe('外观');
+    expect(document.activeElement).toBe(toggle);
+    expect(stage.scrollTop).toBe(0);
+    toggle.click();
+    expect(manage.handleEscape()).toBe(true);
+    expect(manage.handleEscape()).toBe(false);
+    toggle.click();
+    stage.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    manage.destroy();
+  });
+
   it('navigates category sidebar with arrows and Home/End without forced collapsing', () => {
     const { options } = manageOptions();
     const manage = createLibraryManage(document, options);
@@ -456,7 +491,7 @@ describe('manage rows affordance', () => {
     }
     // 清理缓存是动作行：无 chevron，带危险着色标记。
     const clearCache = manage.element.querySelector<HTMLElement>(
-      '[data-manage-group="storage"] .lightink-library-manage-row',
+      '[data-manage-group="storage"] .lightink-library-manage-row:last-child',
     );
     expect(clearCache?.classList.contains('is-danger')).toBe(true);
     expect(clearCache?.querySelector('.lightink-library-manage-row-chevron')).toBeNull();
@@ -1902,6 +1937,25 @@ describe('createLibraryManage 摸鱼段（R2/R5–R10/R13，R12 桌面门控）'
     expect(primary.value).toBe('Alt+Z');
   });
 
+  it('previews dragged opacity in the number field and commits once on release', () => {
+    const conceal = concealDeps();
+    const manage = createLibraryManage(document, manageOptions({ conceal: conceal.deps }).options);
+    const slider = manage.element.querySelector<HTMLInputElement>('.lightink-library-conceal-opacity [type=range]')!;
+    const number = manage.element.querySelector<HTMLInputElement>('[data-conceal-opacity]')!;
+    slider.value = '40';
+    slider.dispatchEvent(new Event('input'));
+    expect(number.value).toBe('40');
+    expect(conceal.updates).toEqual([]);
+    slider.dispatchEvent(new Event('change'));
+    expect(conceal.updates).toEqual([{ contentOpacity: 40 }]);
+    number.value = '64';
+    number.dispatchEvent(new Event('change'));
+    expect(slider.value).toBe('64');
+    const first = manage.element.querySelector<HTMLButtonElement>('[data-conceal-scene="normal"]');
+    expect(first?.tabIndex).toBe(0);
+    manage.destroy();
+  });
+
   it('toggling switches and changing background/opacity route through update()', () => {
     const conceal = concealDeps();
     const manage = createLibraryManage(document, manageOptions({ conceal: conceal.deps }).options);
@@ -2362,7 +2416,7 @@ describe('createLibraryManage anchor navigation and setting search filter (R7)',
     expect(search.getAttribute('aria-activedescendant')).not.toBeNull();
     key('Enter');
     expect(document.activeElement).toBe(root.querySelector('[name=pageTurnStyle]'));
-    find('缓存');
+    find('清理缓存');
     key('Enter');
     expect(document.activeElement).toBe(root.querySelector('[data-manage-group=storage] h2'));
     expect(options.library.clearCache).not.toHaveBeenCalled();

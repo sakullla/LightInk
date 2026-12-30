@@ -7,7 +7,7 @@
  * T2 增补：页锚点块选择器双轨合同——官方 `.pdfViewer .page`（PDF，T3 接线）
  * 与 `.lightink-reader-page-slot`（漫画）同时命中，非页块不被命中。
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { installFontScale } from '../font-scale.js';
 import {
@@ -85,6 +85,21 @@ function fakeRoot(): {
 }
 
 describe('installWheelZoom (R5/T2)', () => {
+  it('applies the first wheel step even before the debounce interval has elapsed', () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const handle = installFontScale(fakeRoot(), null, 1);
+    const target = makeTarget();
+    const listener = installWheelZoom(target, handle);
+    try {
+      target.dispatch({ ctrlKey: true, deltaY: -1 });
+      target.dispatch({ ctrlKey: true, deltaY: -1 });
+      expect(handle.scale).toBe(1.125);
+    } finally {
+      listener.dispose();
+      now.mockRestore();
+    }
+  });
+
   it('zooms in on Ctrl+scroll up and prevents the browser default', () => {
     const handle = installFontScale(fakeRoot(), null, 1);
     const target = makeTarget();

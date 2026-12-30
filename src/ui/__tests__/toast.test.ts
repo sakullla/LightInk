@@ -187,6 +187,53 @@ describe('toast dismissal', () => {
     expect(toasts().length).toBe(0);
   });
 
+  it('continues to pause until hover, focus and open details have all ended', () => {
+    vi.useFakeTimers();
+    showToast('error', 'Could not open', 'Detail', { durationMs: 1000 });
+    const toast = toasts()[0]!;
+    const details = toast.querySelector('details')!;
+    vi.advanceTimersByTime(600);
+    toast.dispatchEvent(new Event('pointerenter'));
+    toast.dispatchEvent(new Event('focusin'));
+    toast.dispatchEvent(new Event('pointerleave'));
+    vi.advanceTimersByTime(1500);
+    expect(toasts()).toHaveLength(1);
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+    toast.dispatchEvent(new Event('focusout'));
+    vi.advanceTimersByTime(5000);
+    expect(toasts()).toHaveLength(1);
+    details.open = false;
+    details.dispatchEvent(new Event('toggle'));
+    vi.advanceTimersByTime(399);
+    expect(toast.classList.contains('lightink-toast-out')).toBe(false);
+    vi.advanceTimersByTime(1 + TOAST_EXIT_MS);
+    expect(toasts()).toHaveLength(0);
+  });
+
+  it('preserves an open disclosure during overflow and restores focus after two Escapes', () => {
+    vi.useFakeTimers();
+    const origin = document.createElement('button');
+    document.body.append(origin);
+    origin.focus();
+    showToast('info', 'Reading', 'Detail');
+    const details = toasts()[0]!.querySelector('details')!;
+    details.open = true;
+    details.querySelector('summary')!.focus();
+    for (const title of ['one', 'two', 'three']) showToast('info', title);
+    expect(toasts()).toHaveLength(3);
+    expect(details.isConnected).toBe(true);
+    const escape = () => document.activeElement!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    escape();
+    expect(details.open).toBe(false);
+    escape();
+    vi.advanceTimersByTime(TOAST_EXIT_MS);
+    expect(details.isConnected).toBe(false);
+    expect(document.activeElement).toBe(origin);
+  });
+
   it('keeps at most three stacked toasts by dropping the oldest', () => {
     for (let index = 0; index < TOAST_MAX_VISIBLE + 2; index += 1) {
       showToast('info', `Toast ${index}`);

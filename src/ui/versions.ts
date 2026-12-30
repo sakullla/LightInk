@@ -6,6 +6,7 @@
  * 经注入的 [`VersionActions`] 与后端 + 编辑器交互。纯逻辑 [`newestFirst`] 可单测。
  */
 
+import { createIcon } from './icons.js';
 import { labelModal, mountModalFocus } from './modal-focus.js';
 
 export interface VersionMeta {
@@ -78,6 +79,17 @@ export function createBoundVersionActions<
 }
 
 export interface VersionModalLabels {
+  readonly fileName?: string;
+  readonly retry?: string;
+  readonly cancel?: string;
+  readonly saveFailed?: string;
+  readonly saved?: string;
+  readonly restoreFailed?: string;
+  readonly confirm?: string;
+  readonly apply?: string;
+  readonly listFailed?: string;
+  readonly unchanged?: string;
+  readonly diffHint?: string;
   readonly title?: string;
   readonly loading?: string;
   readonly pick?: string;
@@ -252,6 +264,45 @@ export function formatRelativeTime(
   return '';
 }
 
+function appendVersionDiff(
+  preview: HTMLElement,
+  lines: readonly DiffLine[],
+  unchanged: string,
+): void {
+  const doc = preview.ownerDocument;
+  // Group adjacent lines so a long document with only one edit needs a handful of nodes.
+  const add = (kind: DiffLine['kind'], text: string[]): void => {
+    const row = doc.createElement('div');
+    row.className = `lightink-diff-line lightink-diff-line--${kind}`;
+    const sign = kind === 'add' ? '+ ' : kind === 'del' ? '− ' : '  ';
+    row.textContent = text.map((line) => sign + line).join('\n');
+    preview.appendChild(row);
+  };
+  for (let start = 0; start < lines.length;) {
+    const kind = lines[start]!.kind;
+    let end = start + 1;
+    while (end < lines.length && lines[end]!.kind === kind) end++;
+    const text = lines.slice(start, end).map((line) => line.text);
+    if (kind === 'same' && text.length > 10) {
+      const before = start === 0 ? 0 : 3;
+      const after = end === lines.length ? 0 : 3;
+      if (before) add(kind, text.slice(0, before));
+      const details = doc.createElement('details');
+      const summary = doc.createElement('summary');
+      summary.textContent = unchanged.replace('{n}', String(text.length - before - after));
+      const block = doc.createElement('div');
+      block.className = 'lightink-diff-line lightink-diff-line--same';
+      block.textContent = text.slice(before, text.length - after).map((line) => '  ' + line).join('\n');
+      details.append(summary, block);
+      preview.append(details);
+      if (after) add(kind, text.slice(-after));
+    } else {
+      add(kind, text);
+    }
+    start = end;
+  }
+}
+
 /** 创建版本历史弹层并挂载到 document.body。 */
 export function showVersionsModal(
   doc: Document,
@@ -260,11 +311,21 @@ export function showVersionsModal(
 ): void {
   const L = {
     title: labels.title ?? 'Version History',
+    retry: labels.retry ?? 'Retry',
+    cancel: labels.cancel ?? 'Cancel',
+    saveFailed: labels.saveFailed ?? 'Could not save a snapshot. Try again.',
+    saved: labels.saved ?? 'Snapshot saved',
+    restoreFailed: labels.restoreFailed ?? 'Could not restore this version. Try again.',
+    confirm: labels.confirm ?? 'Replace the editor text? The file changes only when you save.',
+    apply: labels.apply ?? 'Restore',
+    listFailed: labels.listFailed ?? 'Could not load version history.',
+    unchanged: labels.unchanged ?? 'Show {n} unchanged lines',
+    diffHint: labels.diffHint ?? '+ restored lines, − removed lines',
     loading: labels.loading ?? 'Loading…',
     pick: labels.pick ?? 'Select a version to preview',
-    empty: labels.empty ?? 'No versions yet — snapshots are created when you save.',
+    empty: labels.empty ?? 'No versions yet. Saving your document creates a snapshot.',
     restore: labels.restore ?? 'Restore this version',
-    saveNew: labels.saveNew ?? 'Save current as new version',
+    saveNew: labels.saveNew ?? 'Save snapshot',
     close: labels.close ?? 'Close',
     loadFailed: labels.loadFailed ?? '(Could not read this version)',
     viewFull: labels.viewFull ?? 'Full text',
@@ -278,7 +339,7 @@ export function showVersionsModal(
     daysAgo: labels.daysAgo,
   };
   const overlay = doc.createElement('div');
-  overlay.className = 'lightink-modal-overlay';
+  overlay.className = 'lightink-modal-overlay lightink-versions-overlay';
   const dialog = doc.createElement('div');
   dialog.className = 'lightink-modal-dialog lightink-versions-dialog';
   dialog.setAttribute('role', 'dialog');
@@ -293,8 +354,16 @@ export function showVersionsModal(
   cornerClose.className = 'lightink-modal-dismiss';
   cornerClose.setAttribute('aria-label', L.close);
   cornerClose.title = L.close;
-  cornerClose.textContent = '×';
-  head.append(title, cornerClose);
+  cornerClose.append(createIcon(doc, 'close'));
+  head.append(title);
+  if (labels.fileName) {
+    const name = doc.createElement('span');
+    name.className = 'lightink-versions-file';
+    name.textContent = labels.fileName;
+    name.title = labels.fileName;
+    head.append(name);
+  }
+  head.append(cornerClose);
   labelModal(dialog, title);
 
   // 双栏主体：左版本列表 / 右内容预览（含完整内容 ↔ 对比当前切换）。
@@ -302,17 +371,14 @@ export function showVersionsModal(
   body.className = 'lightink-versions-body';
   const listEl = doc.createElement('div');
   listEl.className = 'lightink-versions-list';
-  const loading = doc.createElement('div');
-  loading.className = 'lightink-versions-empty';
-  loading.textContent = L.loading;
-  listEl.appendChild(loading);
+  listEl.setAttribute('role', 'listbox');
+  listEl.setAttribute('aria-label', L.pick);
 
   const previewPane = doc.createElement('div');
   previewPane.className = 'lightink-versions-preview-pane';
-  const hasDiffSupport = typeof actions.getCurrentContent === 'function';
   const previewToolbar = doc.createElement('div');
   previewToolbar.className = 'lightink-versions-toolbar';
-  previewToolbar.hidden = !hasDiffSupport;
+  previewToolbar.hidden = true;
   const diffMeta = doc.createElement('span');
   diffMeta.className = 'lightink-versions-diff-meta';
   const modeSwitch = doc.createElement('div');
@@ -332,7 +398,9 @@ export function showVersionsModal(
 
   const preview = doc.createElement('pre');
   preview.className = 'lightink-versions-preview';
-  preview.textContent = L.pick;
+  preview.tabIndex = 0;
+  preview.setAttribute('role', 'region');
+  preview.setAttribute('aria-label', L.viewFull);
   previewPane.append(previewToolbar, preview);
   body.append(listEl, previewPane);
 
@@ -345,74 +413,96 @@ export function showVersionsModal(
   saveBtn.type = 'button';
   saveBtn.className = 'lightink-modal-btn lightink-modal-btn--plain';
   saveBtn.textContent = L.saveNew;
-  const closeBtn = doc.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'lightink-modal-btn lightink-modal-btn--plain';
-  closeBtn.textContent = L.close;
+  const feedback = doc.createElement('div');
+  feedback.className = 'lightink-versions-feedback';
+  feedback.setAttribute('role', 'status');
+  feedback.hidden = true;
+  const cancelBtn = doc.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'lightink-modal-btn lightink-versions-cancel';
+  cancelBtn.textContent = L.cancel;
+  cancelBtn.hidden = true;
   const footer = doc.createElement('div');
   footer.className = 'lightink-modal-actions';
-  footer.append(saveBtn, closeBtn, restoreBtn);
-  dialog.append(head, body, footer);
+  footer.append(saveBtn, cancelBtn, restoreBtn);
+  dialog.append(head, body, feedback, footer);
   overlay.appendChild(dialog);
 
   let selectedId: string | null = null;
   let loadedVersionContent: string | null = null;
+  let loadedDiff: LineDiffResult | null = null;
   let previewMode: 'full' | 'diff' = 'full';
   let releaseModal = (): void => overlay.remove();
+  let closed = false;
+  let request = 0;
+  let busy = false;
+  let confirming = false;
+  let buttons: HTMLButtonElement[] = [];
+
+  function notify(message: string, error = false): void {
+    feedback.textContent = message;
+    feedback.hidden = !message;
+    feedback.classList.toggle('is-error', error);
+  }
+
+  function updateActions(): void {
+    restoreBtn.disabled = busy || loadedVersionContent === null || loadedDiff?.identical === true;
+    saveBtn.disabled = busy;
+    saveBtn.hidden = confirming;
+    cancelBtn.hidden = !confirming;
+    cancelBtn.disabled = busy;
+    restoreBtn.textContent = confirming ? L.apply : L.restore;
+    cornerClose.disabled = busy;
+    listEl.inert = busy;
+  }
+
+  function stopConfirming(): void {
+    confirming = false;
+    notify('');
+    updateActions();
+  }
 
   function renderPreview(): void {
-    if (loadedVersionContent === null) {
-      diffMeta.textContent = '';
-      return;
-    }
-    if (!hasDiffSupport) {
-      preview.classList.remove('is-diff');
-      preview.textContent = loadedVersionContent;
-      return;
-    }
-    // Diff direction: currentContent (base) -> loadedVersionContent (what restoring this version changes relative to current, or version -> current).
-    // Showing current -> selected version makes `+` = lines this snapshot restores, `-` = lines added since this snapshot; wait: in Git/VS Code Timeline, comparing Snapshot (before) -> Current (after), or Snapshot vs Current?
-    // Comparing Snapshot (old) -> Current (now) can confuse "restore"; comparing Current -> Snapshot or clearly prefixing:
-    // Actually VS Code Timeline compares Selected Snapshot (left/old) ↔ Current (right/new), OR Snapshot vs Current. Even clearer: compare Current (base) → Selected Version (target)? Wait: if you wrote 3 new lines today and inspect yesterday's snapshot, yesterday's snapshot has 3 fewer lines (`-3` relative to current, or `+3` in current). Comparing `loadedVersionContent` (snapshot) vs `current`: let's check what users expect when clicking "Changes":
-    // If snapshot is older, compared against current (`computeLineDiff(current, loadedVersionContent)`): lines present in snapshot that were deleted in current show `+` (will come back if restored), lines added in current that aren't in snapshot show `-` (will be removed if restored)! That matches "what restoring this version will do" AND `computeLineDiff(current, loadedVersionContent)` is 100% unambiguous!
-    const current = actions.getCurrentContent?.() ?? '';
-    const diff = computeLineDiff(current, loadedVersionContent);
-    diffMeta.textContent = diff.identical
-      ? L.identical
-      : L.diffSummary(diff.added, diff.removed);
-    diffMeta.dataset.identical = diff.identical ? 'true' : 'false';
-
-    if (previewMode === 'full') {
-      preview.classList.remove('is-diff');
-      preview.textContent = loadedVersionContent;
-      return;
-    }
-
-    preview.classList.add('is-diff');
+    preview.scrollTop = 0;
+    preview.scrollLeft = 0;
+    previewToolbar.hidden = loadedDiff === null;
+    preview.classList.remove('is-diff');
     preview.replaceChildren();
-    if (diff.identical) {
+    if (loadedVersionContent === null) return;
+    if (loadedDiff) {
+      diffMeta.textContent = loadedDiff.identical
+        ? L.identical
+        : L.diffSummary(loadedDiff.added, loadedDiff.removed);
+      diffMeta.dataset.identical = String(loadedDiff.identical);
+      diffMeta.title = loadedDiff.identical ? L.identical : L.diffHint;
+    }
+    if (previewMode === 'full' || !loadedDiff) {
+      preview.textContent = loadedVersionContent;
+      return;
+    }
+    preview.classList.add('is-diff');
+    if (loadedDiff.identical) {
       const sameNotice = doc.createElement('div');
       sameNotice.className = 'lightink-versions-diff-identical';
       sameNotice.textContent = L.identical;
       preview.appendChild(sameNotice);
       return;
     }
-    for (const line of diff.lines) {
-      const row = doc.createElement('div');
-      row.className = `lightink-diff-line lightink-diff-line--${line.kind}`;
-      const sign = line.kind === 'add' ? '+ ' : line.kind === 'del' ? '- ' : '  ';
-      row.textContent = `${sign}${line.text}`;
-      preview.appendChild(row);
-    }
+    appendVersionDiff(preview, loadedDiff.lines, L.unchanged);
+    const hint = doc.createElement('div');
+    hint.className = 'lightink-versions-diff-hint';
+    hint.textContent = L.diffHint;
+    preview.prepend(hint);
   }
 
   function setPreviewMode(next: 'full' | 'diff'): void {
+    if (previewMode === next) return;
     previewMode = next;
     const isFull = next === 'full';
     fullModeBtn.classList.toggle('is-active', isFull);
-    fullModeBtn.setAttribute('aria-pressed', isFull ? 'true' : 'false');
+    fullModeBtn.setAttribute('aria-pressed', String(isFull));
     diffModeBtn.classList.toggle('is-active', !isFull);
-    diffModeBtn.setAttribute('aria-pressed', !isFull ? 'true' : 'false');
+    diffModeBtn.setAttribute('aria-pressed', String(!isFull));
     renderPreview();
   }
 
@@ -420,134 +510,206 @@ export function showVersionsModal(
   diffModeBtn.addEventListener('click', () => setPreviewMode('diff'));
 
   function dismiss(): void {
+    if (busy || closed) return;
+    closed = true;
+    request++;
     releaseModal();
   }
+  function escape(): void {
+    if (busy) return;
+    if (!confirming) return dismiss();
+    stopConfirming();
+    restoreBtn.focus();
+  }
+
   overlay.addEventListener('pointerdown', (event) => {
-    if (event.target === overlay) {
-      dismiss();
-    }
+    if (event.target === overlay) escape();
   });
-  closeBtn.addEventListener('click', dismiss);
+  cancelBtn.addEventListener('click', escape);
   cornerClose.addEventListener('click', dismiss);
-  restoreBtn.addEventListener('click', () => {
-    if (selectedId === null) {
+  restoreBtn.addEventListener('click', async () => {
+    if (busy || selectedId === null || restoreBtn.disabled) return;
+    if (!confirming) {
+      confirming = true;
+      notify(L.confirm);
+      updateActions();
+      cancelBtn.focus();
       return;
     }
-    const id = selectedId;
-    dismiss();
-    void actions.restore(id);
+    busy = true;
+    notify(L.loading);
+    updateActions();
+    try {
+      await actions.restore(selectedId);
+      busy = false;
+      dismiss();
+    } catch {
+      busy = false;
+      stopConfirming();
+      notify(L.restoreFailed, true);
+      restoreBtn.focus();
+    }
   });
-  saveBtn.addEventListener('click', () => {
-    saveBtn.disabled = true;
-    void actions
-      .saveCurrent()
-      .then(refresh)
-      .catch(() => undefined)
-      .finally(() => {
-        saveBtn.disabled = false;
-      });
+  saveBtn.addEventListener('click', async () => {
+    if (busy) return;
+    busy = true;
+    updateActions();
+    try {
+      await actions.saveCurrent();
+      notify(L.saved);
+      await refresh();
+    } catch {
+      notify(L.saveFailed, true);
+    } finally {
+      busy = false;
+      updateActions();
+      saveBtn.focus();
+    }
   });
 
-  function selectRow(id: string, row: HTMLButtonElement): void {
+  function failed(message: string, retry: () => void): void {
+    const action = doc.createElement('button');
+    action.type = 'button';
+    action.className = 'lightink-modal-btn';
+    action.textContent = L.retry;
+    action.addEventListener('click', retry);
+    const notice = doc.createElement('div');
+    notice.className = 'lightink-versions-empty';
+    notice.setAttribute('role', 'alert');
+    notice.append(message, action);
+    preview.replaceChildren(notice);
+  }
+
+  async function selectRow(id: string, row: HTMLButtonElement, clearStatus = true): Promise<void> {
+    const current = ++request;
+    if (clearStatus) stopConfirming();
     selectedId = id;
     loadedVersionContent = null;
-    for (const el of listEl.querySelectorAll('.lightink-versions-item')) {
-      el.classList.remove('selected');
+    loadedDiff = null;
+    for (const item of buttons) {
+      const selected = row === item;
+      item.classList.toggle('selected', selected);
+      item.tabIndex = selected ? 0 : -1;
+      item.setAttribute('aria-selected', String(selected));
     }
-    row.classList.add('selected');
-    restoreBtn.disabled = false;
-    preview.classList.remove('is-diff');
+    row.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    updateActions();
+    renderPreview();
     preview.textContent = L.loading;
-    diffMeta.textContent = '';
-    void actions
-      .read(id)
-      .then((content) => {
-        if (selectedId !== id) return;
-        loadedVersionContent = content;
-        renderPreview();
-      })
-      .catch(() => {
-        if (selectedId !== id) return;
-        loadedVersionContent = null;
-        preview.classList.remove('is-diff');
-        preview.textContent = L.loadFailed;
+    preview.setAttribute('aria-busy', 'true');
+    try {
+      const content = await actions.read(id);
+      if (current !== request) return;
+      // Positive lines return on restore. Negative lines leave the current document.
+      loadedDiff = actions.getCurrentContent ? computeLineDiff(actions.getCurrentContent(), content) : null;
+      loadedVersionContent = content;
+      renderPreview();
+    } catch {
+      if (current !== request) return;
+      loadedVersionContent = null;
+      loadedDiff = null;
+      failed(L.loadFailed, () => {
+        row.focus();
+        void selectRow(id, row);
       });
+    } finally {
+      if (current === request) {
+        preview.removeAttribute('aria-busy');
+        updateActions();
+      }
+    }
   }
 
   function renderRows(metas: readonly VersionMeta[]): void {
     listEl.replaceChildren();
-    if (metas.length === 0) {
+    buttons = [];
+    listEl.hidden = !metas.length;
+    if (!metas.length) {
       const empty = doc.createElement('div');
       empty.className = 'lightink-versions-empty';
       empty.textContent = L.empty;
-      listEl.appendChild(empty);
+      preview.replaceChildren(empty);
       return;
     }
     const now = Date.now();
     const sorted = newestFirst(metas);
-    const rows: Array<{ meta: VersionMeta; row: HTMLButtonElement }> = [];
     for (const meta of sorted) {
       const row = doc.createElement('button');
       row.type = 'button';
       row.className = 'lightink-versions-item';
-      const rel = doc.createElement('span');
-      rel.className = 'lightink-versions-item-rel';
+      row.setAttribute('role', 'option');
       const relative = formatRelativeTime(meta.created_at_ms, now, {
         justNow: L.justNow,
         minutesAgo: L.minutesAgo,
         hoursAgo: L.hoursAgo,
         daysAgo: L.daysAgo,
       });
-      // 超出相对时间范围（>7 天）：主行直接显示绝对时间，不再重复副行。
-      rel.textContent = relative !== '' ? relative : formatVersionTime(meta.created_at_ms);
+      const stamp = formatVersionTime(meta.created_at_ms);
+      const rel = doc.createElement('span');
+      rel.className = 'lightink-versions-item-rel';
+      rel.textContent = relative || stamp;
       row.appendChild(rel);
-      if (relative !== '') {
+      row.title = stamp;
+      if (relative) {
         const abs = doc.createElement('span');
         abs.className = 'lightink-versions-item-abs';
-        abs.textContent = formatVersionTime(meta.created_at_ms);
+        abs.textContent = stamp;
         row.appendChild(abs);
       }
-      row.addEventListener('click', () => selectRow(meta.id, row));
+      row.addEventListener('click', () => {
+        if (!busy && (meta.id !== selectedId || loadedVersionContent === null)) void selectRow(meta.id, row);
+      });
       listEl.appendChild(row);
-      rows.push({ meta, row });
+      buttons.push(row);
     }
-    // 自动选中最新快照（或保留已选中项），打开即预览，无需额外点击。
-    const target = rows.find((entry) => entry.meta.id === selectedId) ?? rows[0];
-    if (target !== undefined) {
-      selectRow(target.meta.id, target.row);
-    }
+    void selectRow(sorted[0]!.id, buttons[0]!, false);
+    if (doc.activeElement === cornerClose) buttons[0]!.focus();
   }
 
-  listEl.addEventListener('keydown', (event: KeyboardEvent) => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const items = Array.from(listEl.querySelectorAll<HTMLButtonElement>('.lightink-versions-item'));
-    if (items.length === 0) return;
-    event.preventDefault();
-    const currentIdx = items.findIndex((el) => el.classList.contains('selected'));
-    const delta = event.key === 'ArrowDown' ? 1 : -1;
-    const nextIdx = currentIdx < 0 ? 0 : (currentIdx + delta + items.length) % items.length;
-    const nextEl = items[nextIdx];
-    if (nextEl !== undefined) {
-      nextEl.focus();
-      nextEl.click();
+  listEl.addEventListener('keydown', (event) => {
+    if (!buttons.length || event.isComposing || busy) return;
+    const current = buttons.findIndex((row) => row.tabIndex === 0);
+    let next = current;
+    switch (event.key) {
+      case 'Home': next = 0; break;
+      case 'End': next = buttons.length - 1; break;
+      case 'ArrowDown':
+      case 'ArrowRight': next++; break;
+      case 'ArrowUp':
+      case 'ArrowLeft': next--; break;
+      default: return;
     }
+    event.preventDefault();
+    const target = buttons[(next + buttons.length) % buttons.length]!;
+    target.focus();
+    target.click();
   });
 
-  function refresh(): void {
-    void actions
-      .list()
-      .then(renderRows)
-      .catch(() => renderRows([]));
+  async function refresh(): Promise<void> {
+    const current = ++request;
+    selectedId = null;
+    loadedVersionContent = null;
+    loadedDiff = null;
+    updateActions();
+    renderPreview();
+    preview.textContent = L.loading;
+    try {
+      const versions = await actions.list();
+      if (current === request) renderRows(versions);
+    } catch {
+      if (current !== request) return;
+      listEl.hidden = true;
+      failed(L.listFailed, () => void refresh());
+    }
   }
 
   releaseModal = mountModalFocus(doc, overlay, dialog, {
-    initialFocus: closeBtn,
-    onEscape: dismiss,
+    initialFocus: cornerClose,
+    onEscape: escape,
   });
-  refresh();
+  void refresh();
 }
 
-/** 把毫秒时间戳格式化为本地可读串（运行时 UI，非单测对象）。 */
 function formatVersionTime(ms: number): string {
   try {
     return new Date(ms).toLocaleString();

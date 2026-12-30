@@ -3228,6 +3228,40 @@ describe('CBZ chrome overlay and system bars (R4)', () => {
     await handle.destroy();
   });
 
+  it('moves page navigation to the scrubber and restores focus after closing additional tools', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    sizeCanvas(container, 480, 640);
+    const handle = await renderCbzInto(await buildCbz(4), container, undefined, {
+      preferenceStorage: pagedStorage(),
+      onOpenSettings: vi.fn(),
+    });
+    const get = (part: string) => container.querySelector<HTMLElement>('.lightink-reader-comic-' + part)!;
+    try {
+      expect(get('bottombar').contains(get('page'))).toBe(true);
+      expect(get('slider').getAttribute('aria-valuetext')).toBe(get('page').textContent);
+      get('more').focus();
+      const key = (value: string) => document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: value, cancelable: true, bubbles: true }),
+      );
+      key('ArrowDown');
+      expect(get('more').getAttribute('aria-expanded')).toBe('true');
+      expect(document.activeElement).toBe(get('settings'));
+      key('ArrowDown');
+      expect(document.activeElement).toBe(get('immersive'));
+      key('Escape');
+      expect(document.activeElement).toBe(get('more'));
+      expect(get('more').getAttribute('aria-expanded')).toBe('false');
+      get('more').click();
+      handle.hideChrome();
+      expect(get('chrome').inert).toBe(true);
+      expect(get('more').getAttribute('aria-expanded')).toBe('false');
+    } finally {
+      await handle.destroy();
+      container.remove();
+    }
+  });
+
   it('keeps comic chrome visible while an external overlay (bookmarks/typography) opens and closes (R8)', async () => {
     let overlayOpen = false;
     const container = document.createElement('div');
@@ -3264,7 +3298,7 @@ describe('CBZ chrome overlay and system bars (R4)', () => {
     await handle.destroy();
   });
 
-  it('styles comic chrome as floating glass bars over the near-black canvas with narrow-screen ribbon scroll', () => {
+  it('keeps the artwork between the bars and hides duplicate shortcuts in narrow panes', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/reader/reader.css'), 'utf-8');
     expect(css).toMatch(/\.lightink-reader-pages\[data-comic-reader='true'\]\s*\{[^}]*--lightink-comic-canvas:\s*#111/);
     expect(css).toMatch(
@@ -3272,8 +3306,9 @@ describe('CBZ chrome overlay and system bars (R4)', () => {
     );
     expect(css).toMatch(/\.lightink-reader-comic-typography::before\s*\{[^}]*mask-image:/);
     expect(css).toMatch(
-      /@media\s*\(max-width:\s*640px\)\s*\{[\s\S]*?\.lightink-reader-comic-modes\s*\{[^}]*flex-wrap:\s*nowrap[^}]*overflow-x:\s*auto/,
+      /@container comic-tools \(max-width: 579px\)[\s\S]*?\.lightink-reader-comic-modes\s*\{[^}]*display:\s*none/,
     );
+    expect(css).toMatch(/\[data-comic-chrome='visible'\] > \.lightink-reader-comic-pages\s*\{[^}]*margin-block:/);
   });
 
   it('wraps touch/Android comic topbar, collapses back button to 48px icon, and offsets floating bars outside safe areas', async () => {

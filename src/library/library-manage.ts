@@ -11,6 +11,7 @@
  */
 
 import { invoke } from '@tauri-apps/api/core';
+import { createIcon } from '../ui/icons.js';
 import { showConfirmDialog } from '../ui/confirm-dialog.js';
 import type { LibraryClient } from './library-client.js';
 import type { ConcealBossKeysStatus } from '../conceal/conceal-client.js';
@@ -345,6 +346,8 @@ export interface LibraryManageView {
   showHome(): void;
   /** Switch to a settings category and persist it. */
   selectSection(id: SettingsSectionId): void;
+  /** Focus and select the settings search box unless its dialog is open. */
+  focusSearch(): boolean;
   /** Current active settings category. */
   getActiveSection(): SettingsSectionId;
   /** Overlay Escape semantics: closes the open dialog; true when consumed. */
@@ -537,15 +540,15 @@ function cacheClearPrompt(l: LibraryManageLabels): { title: string; message: str
 function aiFieldHints(l: LibraryManageLabels): { baseUrl: string; model: string; key: string } {
   if (manageLabelsAreEnglish(l)) {
     return {
-      baseUrl: 'https://api.openai.com/v1 or a compatible service address',
-      model: 'Provider id such as gpt-4o-mini',
-      key: 'Paste the provider key. Leave blank to keep a saved key.',
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'e.g. gpt-4o-mini',
+      key: 'Paste your API key',
     };
   }
   return {
-    baseUrl: '例如 https://api.openai.com/v1，或兼容服务的地址',
-    model: '服务商给出的模型标识，例如 gpt-4o-mini',
-    key: '粘贴服务商密钥。留空则保留已经保存的密钥。',
+    baseUrl: 'https://api.openai.com/v1',
+    model: '例如 gpt-4o-mini',
+    key: '粘贴服务商提供的密钥',
   };
 }
 
@@ -560,7 +563,7 @@ interface ManageNavTexts {
 function manageNavTexts(l: LibraryManageLabels): ManageNavTexts {
   if (manageLabelsAreEnglish(l)) {
     return {
-      searchPlaceholder: 'Filter settings…',
+      searchPlaceholder: 'Search settings',
       clearSearch: 'Clear',
       anchorsLabel: 'Settings sections',
       emptyTitle: 'No matching settings',
@@ -568,9 +571,9 @@ function manageNavTexts(l: LibraryManageLabels): ManageNavTexts {
     };
   }
   return {
-    searchPlaceholder: '筛选设置项…',
+    searchPlaceholder: '搜索设置',
     clearSearch: '清除',
-    anchorsLabel: '设置分组导航',
+    anchorsLabel: '设置分类',
     emptyTitle: '没有匹配的设置项',
     clearFilter: '清空筛选',
   };
@@ -642,9 +645,9 @@ function settingsExtraTexts(l: LibraryManageLabels): SettingsExtraTexts {
       startupShelf: 'Bookshelf',
       startupEditor: 'Markdown editor',
       closeToTray: 'Minimize to system tray on close',
-      closeToTrayHint: 'Works independently even when stealth mode is turned off.',
+      closeToTrayHint: 'LightInk will keep running in the background.',
       editorTheme: 'Editor theme',
-      readerTheme: 'Reader paper theme',
+      readerTheme: 'Reader theme',
       editorThemeWarm: 'Warm Light',
       editorThemeCool: 'Cool Light',
       editorThemeDark: 'Ink Dark',
@@ -654,15 +657,15 @@ function settingsExtraTexts(l: LibraryManageLabels): SettingsExtraTexts {
       readerThemeGray: 'Graphite',
       readerThemeNight: 'Night',
       editorGroup: 'Editor',
-      editorHint: 'Markdown writing surface preferences.',
-      paperCard: 'Paper card page layout',
+      editorHint: 'Adjust your writing layout and how documents are saved.',
+      paperCard: 'Show documents on a sheet of paper',
       autosave: 'Auto-save documents',
       defaultOutline: 'Show outline sidebar by default',
       updatesGroup: 'Updates & About',
       updatesHint: 'Application updates, project homepage, license, and quick help.',
       currentVersion: 'Current version',
       autoCheckUpdates: 'Automatically check for updates',
-      autoCheckUpdatesHint: 'When disabled, LightInk makes zero update network requests.',
+      autoCheckUpdatesHint: 'Turn this off to check for updates only when you choose to.',
       checkUpdatesNow: 'Check for updates now',
       checkingUpdates: 'Checking for updates…',
       upToDate: 'You are using the latest version.',
@@ -682,18 +685,18 @@ function settingsExtraTexts(l: LibraryManageLabels): SettingsExtraTexts {
     };
   }
   return {
-    title: '设置中心',
+    title: '设置',
     back: '返回',
     generalGroup: '通用',
-    generalHint: '界面语言、启动默认页面与桌面窗口关闭行为。',
+    generalHint: '选择界面语言和打开轻墨时显示的页面。',
     language: '界面语言',
-    startupSurface: '启动默认表面',
+    startupSurface: '启动时打开',
     startupShelf: '书架',
     startupEditor: 'Markdown 编辑器',
     closeToTray: '关闭窗口时最小化到托盘',
-    closeToTrayHint: '独立于摸鱼模式生效，关闭摸鱼总开关不影响托盘常驻。',
+    closeToTrayHint: '关闭窗口后，轻墨会继续在后台运行。',
     editorTheme: '编辑器主题',
-    readerTheme: '阅读器纸张主题',
+    readerTheme: '阅读器主题',
     editorThemeWarm: '浅白纸墨',
     editorThemeCool: '云白浅色',
     editorThemeDark: '墨夜深色',
@@ -703,15 +706,15 @@ function settingsExtraTexts(l: LibraryManageLabels): SettingsExtraTexts {
     readerThemeGray: '石墨',
     readerThemeNight: '夜间',
     editorGroup: '编辑',
-    editorHint: 'Markdown 写作界面与编辑行为偏好。',
-    paperCard: '纸卡版心模式',
+    editorHint: '调整写作界面和文稿保存方式。',
+    paperCard: '以纸张样式显示文稿',
     autosave: '自动保存文稿',
     defaultOutline: '默认展开大纲侧栏',
     updatesGroup: '更新与关于',
-    updatesHint: '软件版本检测、项目主页、开源许可与常用帮助入口。',
+    updatesHint: '查看版本信息，获取更新和使用帮助。',
     currentVersion: '当前版本',
     autoCheckUpdates: '自动检测更新',
-    autoCheckUpdatesHint: '关闭后启动与运行期间不发起任何更新检测网络请求。',
+    autoCheckUpdatesHint: '关闭后，只有你手动检查更新时才会连接服务器。',
     checkUpdatesNow: '立即检查更新',
     checkingUpdates: '正在检查更新…',
     upToDate: '当前已是最新版本。',
@@ -765,7 +768,7 @@ function matchingSettings(section: HTMLElement, query: string): SettingHit[] {
   const hits: SettingHit[] = [];
   const heading = section.querySelector<HTMLElement>(':scope > h2')!;
   const includes = (text: string): boolean => text.toLocaleLowerCase().includes(query);
-  const groupMatch = includes(heading.textContent ?? '');
+  const groupMatch = includes(heading.dataset.searchLabel ?? heading.textContent ?? '');
   const enabled = (element: HTMLElement): boolean => {
     for (let node: HTMLElement | null = element; node && node !== section; node = node.parentElement) {
       if (node.hidden) return false;
@@ -774,13 +777,13 @@ function matchingSettings(section: HTMLElement, query: string): SettingHit[] {
   };
   for (const field of section.querySelectorAll<HTMLElement>(
     'label, .lightink-library-manage-row, .lightink-library-theme-swatch, ' +
-    '.lightink-library-conceal-swatch-chip, button.lightink-library-conceal-scene, ' +
+    'button.lightink-library-conceal-swatch, button.lightink-library-conceal-scene, ' +
     '.lightink-settings-action-btn',
   )) {
     if (!enabled(field)) continue;
     const control = field.querySelector<HTMLElement>('input,select') ?? field;
     const name = (
-      field.querySelector(':scope > span')?.textContent?.trim() ||
+      field.querySelector(':scope > span:not([aria-hidden="true"])')?.textContent?.trim() ||
       field.getAttribute('aria-label') ||
       control.getAttribute('aria-label') ||
       (field.matches('button') ? field.textContent?.trim() : '')
@@ -998,6 +1001,8 @@ function mountConcealSection(doc: Document, deps: ConcealManageDeps): ConcealSec
     sceneButton.dataset.concealScene = choice;
     sceneButton.setAttribute('role', 'radio');
     const sceneResult = doc.createElement('p');
+    sceneResult.id = 'lightink-conceal-result-' + choice;
+    sceneButton.setAttribute('aria-describedby', sceneResult.id);
     sceneResult.className = 'lightink-library-conceal-scene-result';
     sceneResult.dataset.concealSceneResult = choice;
     sceneButton.addEventListener('click', () => {
@@ -1187,6 +1192,7 @@ function mountConcealSection(doc: Document, deps: ConcealManageDeps): ConcealSec
 
   const swatchRow = doc.createElement('div');
   swatchRow.className = 'lightink-library-conceal-swatches';
+  swatchRow.setAttribute('role', 'group');
   const backgroundText = doc.createElement('span');
   backgroundText.className = 'lightink-library-conceal-field-label';
   const swatches = new Map<
@@ -1198,6 +1204,7 @@ function mountConcealSection(doc: Document, deps: ConcealManageDeps): ConcealSec
     swatch.dataset.concealBackground = value;
     const chip = doc.createElement('span');
     chip.className = 'lightink-library-conceal-swatch-chip';
+    chip.setAttribute('aria-hidden', 'true');
     if (value === 'theme') {
       chip.classList.add('is-theme');
     }
@@ -1258,6 +1265,8 @@ function mountConcealSection(doc: Document, deps: ConcealManageDeps): ConcealSec
   customFrom.addEventListener('change', commitCustomColors);
   customTo.addEventListener('change', commitCustomColors);
 
+  const opacityControl = doc.createElement('div');
+  opacityControl.className = 'lightink-library-conceal-opacity';
   const opacityField = doc.createElement('label');
   opacityField.className = 'lightink-library-conceal-opacity-field';
   const opacityText = doc.createElement('span');
@@ -1271,7 +1280,24 @@ function mountConcealSection(doc: Document, deps: ConcealManageDeps): ConcealSec
   const opacityScale = doc.createElement('span');
   opacityScale.className = 'lightink-library-conceal-opacity-scale';
   opacityScale.dataset.concealOpacityScale = 'true';
-  opacityField.append(opacityText, opacityInput, opacityScale);
+  const opacityRange = doc.createElement('input');
+  opacityRange.type = 'range';
+  opacityRange.min = opacityInput.min;
+  opacityRange.max = opacityInput.max;
+  opacityRange.step = opacityInput.step;
+  opacityScale.id = 'lightink-conceal-opacity-scale';
+  opacityRange.setAttribute('aria-describedby', opacityScale.id);
+  opacityInput.setAttribute('aria-describedby', opacityScale.id);
+  opacityField.append(opacityText, opacityInput);
+  opacityControl.append(opacityField, opacityRange, opacityScale);
+  // Keep the number in sync during a drag. Apply the window preference once on release.
+  opacityRange.addEventListener('input', () => {
+    opacityInput.value = opacityRange.value;
+  });
+  opacityRange.addEventListener('change', () => {
+    deps.update({ contentOpacity: opacityRange.valueAsNumber });
+    render();
+  });
   opacityInput.addEventListener('change', () => {
     const raw = opacityInput.value.trim();
     const saved = String(deps.getPrefs().contentOpacity);
@@ -1352,7 +1378,7 @@ function mountConcealSection(doc: Document, deps: ConcealManageDeps): ConcealSec
     gradientNote,
     customRow,
     toggleWrap('transparentMode'),
-    opacityField,
+    opacityControl,
     toggleWrap('hideTop'),
     toggleWrap('hideBody'),
     toggleWrap('hideBottom'),
@@ -1392,13 +1418,18 @@ function mountConcealSection(doc: Document, deps: ConcealManageDeps): ConcealSec
     enabledInput.checked = prefs.enabled;
     body.hidden = !prefs.enabled;
     const scene = concealSceneOf(prefs);
-    title.textContent = `${texts.group} · ${texts.scenes[scene]} · ${prefs.bossPrimary}`;
+    title.dataset.searchLabel = texts.group;
+    const currentScene = doc.createElement('span');
+    currentScene.textContent = texts.scenes[scene];
+    const hotkey = doc.createElement('kbd');
+    hotkey.textContent = prefs.bossPrimary;
+    title.replaceChildren(texts.group, currentScene, hotkey);
     for (const [choice, sceneButton] of sceneButtons) {
       const selected = scene === choice;
       sceneButton.setAttribute('aria-checked', String(selected));
       sceneButton.classList.toggle('is-active', selected);
       // radiogroup 惯例：仅选中项进 Tab 序，其余走方向键。
-      sceneButton.tabIndex = selected ? 0 : -1;
+      sceneButton.tabIndex = selected || (scene === 'custom' && choice === 'normal') ? 0 : -1;
     }
     customScene.classList.toggle('is-active', scene === 'custom');
     customScene.setAttribute('aria-current', scene === 'custom' ? 'true' : 'false');
@@ -1406,6 +1437,7 @@ function mountConcealSection(doc: Document, deps: ConcealManageDeps): ConcealSec
       result.textContent = concealSceneResult(choice, texts.sceneResults);
     }
     const showCustomEffect = scene === 'custom';
+    customItem.hidden = !showCustomEffect;
     customEffect.hidden = !showCustomEffect;
     customEffect.textContent = showCustomEffect ? concealCustomEffect(prefs, texts.effects) : '';
 
@@ -1473,6 +1505,7 @@ function mountConcealSection(doc: Document, deps: ConcealManageDeps): ConcealSec
     }
     if (opacityInput.dataset.recording !== 'true') {
       opacityInput.value = String(prefs.contentOpacity);
+      opacityRange.value = opacityInput.value;
     }
   }
 
@@ -1615,6 +1648,7 @@ function mountConcealSection(doc: Document, deps: ConcealManageDeps): ConcealSec
       opacityText.textContent = labels.contentOpacity;
       opacityScale.textContent = labels.opacityScale;
       opacityInput.setAttribute('aria-label', labels.contentOpacity);
+      opacityRange.setAttribute('aria-label', labels.contentOpacity);
       for (const [prefKey, toggle] of toggles) {
         toggle.text.textContent = texts.toggles[prefKey];
       }
@@ -1653,6 +1687,7 @@ export function createLibraryManage(
   settingsTopbar.className = 'lightink-settings-topbar';
   const settingsBackBtn = button(doc, '', 'lightink-settings-back-btn');
   settingsBackBtn.dataset.settingsBack = 'true';
+  settingsBackBtn.append(createIcon(doc, 'arrowLeft'));
   settingsBackBtn.hidden = options.onBack === undefined;
   settingsBackBtn.addEventListener('click', () => options.onBack?.());
   const settingsHeading = doc.createElement('h1');
@@ -1781,6 +1816,8 @@ export function createLibraryManage(
   const appearanceSummary = groupSummary(doc);
   const appearanceHint = doc.createElement('p');
   appearanceHint.className = 'lightink-library-appearance-hint';
+  const themeLabel = doc.createElement('h3');
+  themeLabel.className = 'lightink-settings-theme-label';
   const themeSwatches = doc.createElement('div');
   themeSwatches.className = 'lightink-library-theme-swatches';
   themeSwatches.setAttribute('role', 'radiogroup');
@@ -1841,6 +1878,7 @@ export function createLibraryManage(
     appearanceTitle,
     appearanceHint,
     appearanceSummary,
+    themeLabel,
     themeSwatches,
     editorThemeField,
     readerThemeField,
@@ -1992,8 +2030,8 @@ export function createLibraryManage(
     aiHint,
     aiSummary,
     aiEndpointField,
-    aiBaseField,
     aiModelField,
+    aiBaseField,
     aiKeyRow,
     aiAllowHttpLabel,
     aiTargetLangField,
@@ -2222,11 +2260,12 @@ export function createLibraryManage(
   cacheSummary.className = 'lightink-library-cache-summary';
   cacheSummary.hidden = true;
   const cacheUsage = doc.createElement('span');
+  const cachePercent = doc.createElement('strong');
   const cacheTrack = doc.createElement('i');
   cacheTrack.className = 'lightink-library-cache-track';
   cacheTrack.setAttribute('aria-hidden', 'true');
   cacheTrack.append(doc.createElement('b'));
-  cacheSummary.append(cacheUsage, cacheTrack);
+  cacheSummary.append(cacheUsage, cachePercent, cacheTrack);
   // 清理缓存是动作（弹确认后直接执行）：红色文字、无 ›；
   // 调整缓存上限打开弹层：给 › 指示去向。
   const clearCacheRow = manageRow(doc, 'is-danger', false);
@@ -2237,8 +2276,8 @@ export function createLibraryManage(
     storageTitle,
     storageSummary,
     cacheSummary,
-    clearCacheButton,
     cacheLimitButton,
+    clearCacheButton,
   );
 
   // 同步：WebDAV 同步入口（deps 缺省时整组抑制）。
@@ -2247,6 +2286,8 @@ export function createLibraryManage(
   let syncLabel: HTMLSpanElement | null = null;
   let syncTitle: HTMLHeadingElement | null = null;
   let syncSummary: HTMLParagraphElement | null = null;
+  const syncHint = doc.createElement('p');
+  syncHint.className = 'lightink-settings-hint';
   if (options.onOpenSyncPanel !== undefined) {
     sync = doc.createElement('section');
     sync.className = 'lightink-library-manage-group';
@@ -2257,7 +2298,7 @@ export function createLibraryManage(
     const syncRow = manageRow(doc, 'lightink-library-sync-entry', true);
     syncButton = syncRow.button;
     syncLabel = syncRow.label;
-    sync.append(syncTitle, syncSummary, syncButton);
+    sync.append(syncTitle, syncSummary, syncHint, syncButton);
   }
 
   // 4. 编辑器偏好（仅桌面端显示，Android 隐藏）。
@@ -2356,8 +2397,10 @@ export function createLibraryManage(
   const versionValue = doc.createElement('code');
   versionValue.className = 'lightink-settings-version-value';
   versionValue.dataset.settingsVersion = '';
-  versionValue.textContent = 'v0.3.11';
-  versionRow.append(versionLabel, versionValue);
+  versionValue.textContent = '—';
+  const versionName = doc.createElement('strong');
+  versionName.textContent = 'LightInk';
+  versionRow.append(versionName, versionLabel, versionValue);
 
   const autoCheckWrap = doc.createElement('div');
   autoCheckWrap.className = 'lightink-settings-toggle-block';
@@ -2560,15 +2603,23 @@ export function createLibraryManage(
   searchInput.spellcheck = false;
   const searchClear = button(
     doc,
-    '×',
+    '',
     'lightink-library-icon-button lightink-library-manage-search-clear',
   );
   searchClear.dataset.manageSearchClear = '';
   searchClear.hidden = true;
-  searchWrap.append(searchInput, searchClear);
+  searchClear.append(createIcon(doc, 'close'));
+  searchWrap.append(createIcon(doc, 'search'), searchInput, searchClear);
   const anchorsNav = doc.createElement('nav');
   anchorsNav.className = 'lightink-library-manage-anchors';
   anchorsNav.dataset.manageAnchors = '';
+  anchorsNav.id = 'lightink-settings-sections';
+  const sectionToggle = button(doc, '', 'lightink-settings-section-toggle');
+  sectionToggle.setAttribute('aria-controls', anchorsNav.id);
+  sectionToggle.setAttribute('aria-expanded', 'false');
+  const sectionName = doc.createElement('span');
+  sectionToggle.append(sectionName, createIcon(doc, 'chevronRight'));
+  settingsTopbar.append(sectionToggle);
   const results = doc.createElement('div');
   results.className = 'lightink-library-setting-results';
   results.id = 'lightink-library-setting-results';
@@ -2578,10 +2629,19 @@ export function createLibraryManage(
   searchInput.setAttribute('aria-autocomplete', 'list');
   searchInput.setAttribute('aria-expanded', 'false');
   searchInput.setAttribute('aria-controls', results.id);
-  navBar.append(searchWrap, results, anchorsNav);
+  navBar.append(settingsTopbar, searchWrap, results, anchorsNav);
 
   const stage = doc.createElement('div');
   stage.className = 'lightink-settings-stage';
+  // An edge-to-edge Android keyboard can appear after the field already has focus.
+  const keyboardResize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+    const field = doc.activeElement;
+    if (doc.documentElement.hasAttribute('data-keyboard') && field instanceof HTMLElement &&
+        stage.contains(field) && field.matches('input, textarea, select')) {
+      field.scrollIntoView?.({ block: 'nearest' });
+    }
+  });
+  keyboardResize?.observe(stage);
 
   const manageEmpty = doc.createElement('div');
   manageEmpty.className = 'lightink-library-manage-empty';
@@ -2675,6 +2735,8 @@ export function createLibraryManage(
       entry.section.hidden = !isCurrent;
       if (isCurrent) {
         entry.section.dataset.active = 'true';
+        sectionName.textContent = entry.getLabel();
+        sectionToggle.setAttribute('aria-label', manageNavTexts(labels()).anchorsLabel + ' · ' + entry.getLabel());
       } else {
         delete entry.section.dataset.active;
       }
@@ -2688,15 +2750,62 @@ export function createLibraryManage(
     }
   };
 
+  const closeSections = (restoreFocus = false): boolean => {
+    if (!navBar.classList.contains('is-choosing-section')) return false;
+    navBar.classList.remove('is-choosing-section');
+    sectionToggle.setAttribute('aria-expanded', 'false');
+    doc.removeEventListener('pointerdown', dismissSections, true);
+    if (restoreFocus) sectionToggle.focus({ preventScroll: true });
+    return true;
+  };
+
+  function dismissSections(event: Event): void {
+    if (event.target instanceof Node &&
+        !anchorsNav.contains(event.target) && !sectionToggle.contains(event.target)) {
+      closeSections();
+    }
+  }
+
+  const openSections = (): void => {
+    if (searchInput.value) clearManageFilter();
+    navBar.classList.add('is-choosing-section');
+    sectionToggle.setAttribute('aria-expanded', 'true');
+    doc.addEventListener('pointerdown', dismissSections, true);
+    anchorButtons.get(activeSectionId)?.focus();
+  };
+  sectionToggle.addEventListener('click', () => {
+    if (!closeSections()) openSections();
+  });
+  sectionToggle.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      openSections();
+    }
+  });
+  anchorsNav.addEventListener('focusout', (event) => {
+    if (event.relatedTarget instanceof Node && event.relatedTarget !== sectionToggle &&
+        !anchorsNav.contains(event.relatedTarget)) closeSections();
+  });
+  navBar.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && closeSections(true)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
+
   const selectSection = (id: SettingsSectionId, persist = true): void => {
     const target = mountedGroups.find((entry) => entry.id === id && isGroupAvailable(entry));
     if (target === undefined) return;
+    closeSections(true);
+    stage.scrollTop = 0;
     activeSectionId = target.id;
     if (persist) {
       writeStorageItem(prefsStorage, SETTINGS_LAST_SECTION_KEY, activeSectionId);
     }
     if (searchInput.value.trim() !== '') {
       searchInput.value = '';
+      navBar.classList.remove('is-searching');
+      searchInput.removeAttribute('aria-activedescendant');
       results.replaceChildren();
       results.hidden = true;
       searchInput.setAttribute('aria-expanded', 'false');
@@ -2709,12 +2818,7 @@ export function createLibraryManage(
   for (const entry of mountedGroups) {
     const pill = button(doc, '', 'lightink-library-manage-anchor');
     pill.dataset.manageAnchor = entry.id;
-    pill.addEventListener('click', () => {
-      selectSection(entry.id, true);
-      if (typeof entry.section.scrollIntoView === 'function') {
-        entry.section.scrollIntoView({ block: 'nearest' });
-      }
-    });
+    pill.addEventListener('click', () => selectSection(entry.id));
     pill.addEventListener('keydown', (event) => {
       if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
         return;
@@ -2737,7 +2841,9 @@ export function createLibraryManage(
       const nextPill = visiblePills[nextIdx];
       if (nextPill !== undefined) {
         const nextId = nextPill.dataset.manageAnchor;
-        if (isSettingsSectionId(nextId)) selectSection(nextId, true);
+        if (!navBar.classList.contains('is-choosing-section') && isSettingsSectionId(nextId)) {
+          selectSection(nextId);
+        }
         nextPill.focus();
       }
     });
@@ -2770,6 +2876,8 @@ export function createLibraryManage(
     searchInput.setAttribute('aria-expanded', 'false');
     selectResult(-1);
     const query = searchInput.value.trim().toLocaleLowerCase();
+    navBar.classList.toggle('is-searching', query !== '');
+    stage.scrollTop = 0;
     syncManageSearchClear();
     if (query === '') {
       manageEmpty.hidden = true;
@@ -2868,7 +2976,7 @@ export function createLibraryManage(
   }
 
   activeSectionId = resolveInitialSection();
-  element.append(settingsTopbar, home);
+  element.append(home);
 
   const cacheLimitOverlay = doc.createElement('div');
   cacheLimitOverlay.className = 'lightink-modal-overlay lightink-library-cache-limit-modal';
@@ -2924,6 +3032,8 @@ export function createLibraryManage(
   }
 
   function renderThemeSwatches(): void {
+    const restoreFocus = themeSwatches.contains(doc.activeElement);
+    themeLabel.textContent = labels().libraryTheme;
     themeSwatches.replaceChildren();
     themeSwatches.setAttribute('aria-label', labels().libraryTheme);
     setGroupSummary(appearanceSummary, options.themeLabel(currentLibraryTheme));
@@ -2936,9 +3046,14 @@ export function createLibraryManage(
       preview.className = 'lightink-library-theme-preview';
       preview.style.backgroundColor = theme.page;
       preview.style.borderColor = theme.border;
-      const accent = doc.createElement('i');
-      accent.style.backgroundColor = theme.accent;
-      preview.append(accent);
+      preview.setAttribute('aria-hidden', 'true');
+      preview.style.setProperty('--preview-nav', theme.sunken);
+      preview.style.setProperty('--preview-ink', theme.ink);
+      preview.style.setProperty('--preview-soft', theme.accentSoft);
+      preview.style.setProperty('--preview-accent', theme.accent);
+      const covers = doc.createElement('i');
+      covers.append(doc.createElement('b'), doc.createElement('b'), doc.createElement('b'));
+      preview.append(covers, createIcon(doc, 'check'));
       const name = doc.createElement('span');
       name.className = 'lightink-library-theme-swatch-name';
       name.textContent = options.themeLabel(theme.id);
@@ -2959,6 +3074,9 @@ export function createLibraryManage(
         );
       });
       themeSwatches.append(swatch);
+    }
+    if (restoreFocus) {
+      themeSwatches.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
     }
   }
 
@@ -3153,7 +3271,7 @@ export function createLibraryManage(
     } else if (versionMaybe !== undefined) {
       void versionMaybe
         .then((v: string) => {
-          if (v && versionValue.isConnected) versionValue.textContent = v;
+          if (v) versionValue.textContent = v;
         })
         .catch(() => undefined);
     }
@@ -3163,11 +3281,13 @@ export function createLibraryManage(
     const l = labels();
     const extra = settingsExtraTexts(l);
     settingsHeading.textContent = extra.title;
-    settingsBackBtn.textContent = `← ${extra.back}`;
+    settingsBackBtn.title = extra.back;
     settingsBackBtn.setAttribute('aria-label', extra.back);
 
     generalTitle.textContent = extra.generalGroup;
-    generalHint.textContent = extra.generalHint;
+    generalHint.textContent = isAndroid()
+      ? (manageLabelsAreEnglish(l) ? 'Choose the app language or import local books.' : '选择界面语言或从本机导入书籍。')
+      : extra.generalHint;
     localeText.textContent = extra.language;
     localeSelect.setAttribute('aria-label', extra.language);
     startupText.textContent = extra.startupSurface;
@@ -3247,6 +3367,9 @@ export function createLibraryManage(
     cacheLimitButton.title = l.changeCacheLimit;
     cacheLimitButton.setAttribute('aria-label', l.changeCacheLimit);
     if (syncTitle !== null) syncTitle.textContent = l.syncGroup;
+    syncHint.textContent = manageLabelsAreEnglish(l)
+      ? 'Connect your WebDAV server to sync app data and selected documents across devices.'
+      : '连接 WebDAV 服务器，在多台设备间同步应用数据和加入同步空间的文稿。';
     if (syncSummary !== null) setGroupSummary(syncSummary, l.webdavSync);
     if (syncButton !== null && syncLabel !== null) {
       syncLabel.textContent = l.webdavSync;
@@ -3316,18 +3439,32 @@ export function createLibraryManage(
   const view: LibraryManageView = {
     element,
     showHome(): void {
+      closeSections();
       setSubpage('home');
+      if (searchInput.value) clearManageFilter();
       syncExtraControlValues();
       syncSectionVisibility();
     },
     selectSection(id: SettingsSectionId): void {
       selectSection(id, true);
     },
+    focusSearch(): boolean {
+      if (subpage !== 'home') return false;
+      closeSections();
+      searchInput.focus();
+      searchInput.select();
+      return true;
+    },
     getActiveSection(): SettingsSectionId {
       return activeSectionId;
     },
     handleEscape(): boolean {
-      if (subpage === 'home') return false;
+      if (subpage === 'home') {
+        if (closeSections(true)) return true;
+        if (!searchInput.value) return false;
+        clearManageFilter();
+        return true;
+      }
       setSubpage('home');
       cacheLimitButton.focus();
       return true;
@@ -3343,6 +3480,7 @@ export function createLibraryManage(
             ? Math.min(1, Math.max(0, cache.bytesCached / cache.limitBytes))
             : 0;
         cacheSummary.style.setProperty('--lightink-cache-ratio', ratio.toFixed(4));
+        cachePercent.textContent = cache.limitBytes > 0 ? Math.round(ratio * 100) + '%' : '';
         if (doc.activeElement !== cacheLimitInput) {
           cacheLimitInput.value = String(cache.limitBytes / 1024 ** 3);
         }
@@ -3359,6 +3497,8 @@ export function createLibraryManage(
     destroy(): void {
       doc.removeEventListener('lightink:library-theme', onLibraryThemeChange);
       prefsTarget.removeEventListener('lightink:syncable-storage-change', onSyncableStorageChange);
+      closeSections();
+      keyboardResize?.disconnect();
       concealUi?.destroy();
       cacheLimitOverlay.remove();
       element.remove();

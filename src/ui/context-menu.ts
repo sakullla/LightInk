@@ -13,6 +13,7 @@
  */
 
 import type { MessageKey } from '../i18n/messages.js';
+import { adoptDialogSurfaceTheme, inferDialogThemeHost } from './confirm-dialog.js';
 import { isImeComposing } from './shortcuts.js';
 
 export interface MenuItem {
@@ -39,6 +40,8 @@ export interface ContextMenuHandle {
 export interface ContextMenuOptions {
   /** Called once when the menu is closed (item click, outside pointer, Esc, or close()). */
   onClose?: () => void;
+  /** Button menus move keyboard focus into the list. Editor context menus keep the selection. */
+  trigger?: HTMLElement;
 }
 
 /**
@@ -55,6 +58,8 @@ export function allowEditorContextMenu(
   return !root.hasAttribute('data-android') && !root.hasAttribute('data-touch-primary');
 }
 
+const openMenus = new WeakMap<Document, ContextMenuHandle>();
+
 /** 在 (x,y) 处渲染一个浮动上下文菜单；外部 pointerdown / Esc / 滚动关闭。 */
 export function createContextMenu(
   items: MenuItem[],
@@ -62,13 +67,18 @@ export function createContextMenu(
   doc: Document = document,
   options: ContextMenuOptions = {},
 ): ContextMenuHandle {
+  openMenus.get(doc)?.close();
+  const origin = options.trigger ?? (doc.activeElement as HTMLElement | null);
+  const choices: HTMLButtonElement[] = [];
   const element = doc.createElement('div');
   element.className = 'lightink-context-menu';
+  const host = doc.defaultView ? inferDialogThemeHost(doc) : null;
+  if (host !== null) adoptDialogSurfaceTheme(element, host);
   element.setAttribute('role', 'menu');
   element.style.position = 'fixed';
   element.style.left = `${position.x}px`;
   element.style.top = `${position.y}px`;
-  element.style.zIndex = '2000';
+  element.style.zIndex = 'var(--lightink-z-menu, 10050)';
   let closed = false;
 
   for (const item of items) {
@@ -82,6 +92,8 @@ export function createContextMenu(
     btn.type = 'button';
     btn.className = 'lightink-context-menu__item';
     btn.setAttribute('role', 'menuitem');
+    btn.setAttribute('data-menu-item', item.id);
+    btn.tabIndex = -1;
     btn.textContent = item.label;
     if (item.shortcut !== undefined && item.shortcut !== '') {
       const hint = doc.createElement('span');
@@ -98,9 +110,12 @@ export function createContextMenu(
     const isEnabled = item.enabled ? item.enabled() : true;
     btn.disabled = !isEnabled;
     if (isEnabled) {
+      choices.push(btn);
+      // Right-click actions use the existing selection until keyboard navigation starts.
+      if (!options.trigger) btn.addEventListener('mousedown', (event) => event.preventDefault());
       btn.addEventListener('click', () => {
-        item.action();
         close();
+        item.action();
       });
     }
     element.appendChild(btn);
@@ -110,6 +125,11 @@ export function createContextMenu(
     if (event.target instanceof Node && element.contains(event.target)) return;
     close();
   };
+  // Shift+F10 can scroll the caret into view while dispatching contextmenu.
+  // Only a wheel gesture outside the menu should dismiss it.
+  const onWheel = (event: WheelEvent): void => {
+    if (event.target instanceof Node && !element.contains(event.target)) close();
+  };
   const onKeyDown = (event: KeyboardEvent): void => {
     // A host may replace the surface without calling close(). Its detached
     // menu no longer owns keyboard input.
@@ -117,9 +137,28 @@ export function createContextMenu(
       close();
       return;
     }
-    if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)) return;
-    // Focus stays in the editor. Consume Escape before removing the menu so
-    // the same keystroke cannot also exit focus writing or return to the shelf.
+    if (event.defaultPrevented || isImeComposing(event)) return;
+    if (event.key === 'Tab') {
+      close();
+      return;
+    }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && choices.length > 0) {
+      const index = choices.indexOf(doc.activeElement as HTMLButtonElement);
+      let next: number | undefined;
+      if (event.key === 'Home') next = 0;
+      if (event.key === 'End') next = choices.length - 1;
+      if (event.key === 'ArrowDown') next = (index + 1) % choices.length;
+      if (event.key === 'ArrowUp') next = index <= 0 ? choices.length - 1 : index - 1;
+      if (index === -1 && (event.key === 'Enter' || event.key === ' ')) next = 0;
+      if (next !== undefined) {
+        event.preventDefault();
+        event.stopPropagation();
+        choices[next]?.focus();
+        return;
+      }
+    }
+    if (event.key !== 'Escape') return;
+    // A single Escape must not also exit focus writing or return to the shelf.
     event.preventDefault();
     event.stopPropagation();
     close();
@@ -129,25 +168,36 @@ export function createContextMenu(
       return;
     }
     closed = true;
+    const restore = element.contains(doc.activeElement);
+    openMenus.delete(doc);
     element.remove();
+    options.trigger?.setAttribute('aria-expanded', 'false');
+    if (restore && origin?.isConnected) origin.focus({ preventScroll: true });
+    doc.removeEventListener('wheel', onWheel, true);
     doc.removeEventListener('pointerdown', onPointerDown, true);
     doc.removeEventListener('keydown', onKeyDown, true);
     options.onClose?.();
   };
 
+  doc.addEventListener('wheel', onWheel, true);
   doc.addEventListener('pointerdown', onPointerDown, true);
   doc.addEventListener('keydown', onKeyDown, true);
   doc.body.appendChild(element);
   // 右键点在视口边缘时把菜单拉回视口内。
   const rect = element.getBoundingClientRect();
-  if (rect.right > window.innerWidth) {
-    element.style.left = `${Math.max(0, window.innerWidth - rect.width - 4)}px`;
-  }
-  if (rect.bottom > window.innerHeight) {
-    element.style.top = `${Math.max(0, window.innerHeight - rect.height - 4)}px`;
-  }
+  const view = doc.defaultView ?? window;
+  const width = element.offsetWidth || rect.width;
+  const height = element.offsetHeight || rect.height;
+  element.style.left = `${Math.max(8, Math.min(position.x, view.innerWidth - width - 8))}px`;
+  element.style.top = `${Math.max(8, Math.min(position.y, view.innerHeight - height - 8))}px`;
 
-  return { element, close };
+  if (options.trigger) {
+    options.trigger.setAttribute('aria-expanded', 'true');
+    choices[0]?.focus({ preventScroll: true });
+  }
+  const handle = { element, close };
+  openMenus.set(doc, handle);
+  return handle;
 }
 
 // ---------------------------------------------------------------------------
@@ -204,9 +254,9 @@ export function buildEditorContextMenuItems(
   const t = ctx.t ?? ((key: MessageKey) => key);
   const sc = ctx.formatShortcut ?? ((combo: string) => combo);
   const clipboardItems: MenuItem[] = [
-    { id: 'cut', label: t('ctx.cut'), action: actions.cut, enabled: () => ctx.hasSelection },
-    { id: 'copy', label: t('ctx.copy'), action: actions.copy, enabled: () => ctx.hasSelection },
-    { id: 'paste', label: t('ctx.paste'), action: actions.paste },
+    { id: 'cut', label: t('ctx.cut'), shortcut: sc('Ctrl+X'), action: actions.cut, enabled: () => ctx.hasSelection },
+    { id: 'copy', label: t('ctx.copy'), shortcut: sc('Ctrl+C'), action: actions.copy, enabled: () => ctx.hasSelection },
+    { id: 'paste', label: t('ctx.paste'), shortcut: sc('Ctrl+V'), action: actions.paste },
     { id: 'paste-plain', label: t('ctx.pastePlain'), action: actions.pastePlain },
     // T6/R10：全选（双模式可用——源码模式仅返回 clipboardItems，故放在此处）。
     {
